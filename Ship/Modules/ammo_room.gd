@@ -43,6 +43,17 @@ func draw_ammo(count: int) -> int:
 	return granted
 
 
+# Returns how many rounds it took.
+func add_ammo(count: int) -> int:
+	var taken := clampi(capacity - rounds, 0, count)
+
+	if taken > 0:
+		rounds += taken
+		contents_changed.emit()
+
+	return taken
+
+
 func restock() -> void:
 	rounds = capacity
 	contents_changed.emit()

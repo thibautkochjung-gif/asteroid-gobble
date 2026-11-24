@@ -1,9 +1,28 @@
 extends Camera2D
 
+# Follows the ship it's a child of. On top of the player's own zoom (mouse wheel):
+# - Mouse look: the view leans toward the mouse, so the player sees more of where they aim. The lean
+#   is a share of the mouse's distance from the screen centre, capped so the ship never leaves the view.
+# - Speed zoom: the faster the ship goes, the wider the view, so there's time to see what's coming.
+# Both live outside target_zoom: the player's chosen zoom comes back as soon as the ship slows down.
+
 var target_zoom = Vector2(1.0, 1.0)
 @export var min_zoom = 0.3
 @export var max_zoom = 2
 @export var zoom_sensitivity = 0.1
+@export var zoom_speed := 6.0 # How fast the zoom catches up with its target. Higher = snappier
+
+@export_group("Mouse look")
+@export var look_strength := 0.3 # Share of the mouse's distance from the screen centre the view leans by
+@export var max_look_share := 0.35 # Cap, as a share of the half-screen on each axis. Below 1, the ship stays in view
+@export var look_speed := 5.0 # How fast the lean follows the mouse. Higher = snappier
+
+@export_group("Speed zoom")
+@export var speed_zoom_start := 140.0 # px/s. Below this, no extra zoom out
+@export var speed_zoom_full := 566.0 # px/s. Full extra zoom out (ShipDamage's lethal_speed)
+@export var max_speed_zoom_out := 0.25 # At full speed the zoom is multiplied by 1 - this (0.25: view 1.33x wider)
+@export var speed_zoom_speed := 1.5 # How fast the speed zoom follows the speed. Low, so bumps don't make it pump
+@export_group("")
 
 @export var max_jitter_offset := 20.0
 @export var jitter_decay_speed := 1.2 # Trauma lost per second. At 1.2, a full shake lasts ~0.8 s
@@ -25,6 +44,8 @@ var noise_seed_y := 100.0  # offset so X and Y don't move in lockstep
 var recoil_offset := Vector2.ZERO
 var recoil_velocity := Vector2.ZERO
 var ambient_trauma := 0.0 # Steady shake floor, doesn't decay. Set every frame by its owner (SpeedFx)
+var look_offset := Vector2.ZERO # World px
+var speed_zoom_factor := 1.0 # Multiplies target_zoom. 1 at rest, 1 - max_speed_zoom_out at full speed
 
 
 # Called when the node enters the scene tree for the first time.
@@ -33,21 +54,26 @@ func _ready() -> void:
 	Fx.screenshake_requested.connect(_on_screenshake_requested)
 	Fx.recoil_requested.connect(_on_recoil_requested)
 
+
 # Called every frame. 'delta' is the elapsed time since the previous frame.
 func _process(delta: float) -> void:
 	target_zoom.x = clamp(target_zoom.x, min_zoom, max_zoom)
 	target_zoom.y = clamp(target_zoom.y, min_zoom, max_zoom)
 
-	zoom = lerp(zoom, target_zoom, zoom_sensitivity)
-	
+	_update_speed_zoom(delta)
+	var final_zoom := maxf(target_zoom.x * speed_zoom_factor, min_zoom) # Never wider than the widest manual zoom (the tractor beam's release distance relies on it)
+	zoom = zoom.lerp(Vector2(final_zoom, final_zoom), 1.0 - exp(-zoom_speed * delta))
+
+	_update_look_offset(delta)
+
 	trauma = max(trauma - jitter_decay_speed * minf(delta, max_decay_step), 0.0)
-	
+
 	kick_offset = kick_offset.lerp(Vector2.ZERO, kick_decay_speed * delta)
 	var spring_force = -recoil_stiffness * recoil_offset
 	var damping_force = -recoil_damping * recoil_velocity
 	recoil_velocity += (spring_force + damping_force) * delta
 	recoil_offset += recoil_velocity * delta
-	
+
 	# Jitter: noise-driven, scaled by trauma squared
 	var shaking := maxf(trauma, ambient_trauma)
 	var shake_amount = shaking * shaking * 4
@@ -55,8 +81,34 @@ func _process(delta: float) -> void:
 	noise_seed_y += delta * 60.0
 	var jitter_x = clampf(noise.get_noise_1d(noise_seed_x) * noise_gain, -1.0, 1.0) * max_jitter_offset * shake_amount
 	var jitter_y = clampf(noise.get_noise_1d(noise_seed_y) * noise_gain, -1.0, 1.0) * max_jitter_offset * shake_amount
-	
-	offset = Vector2(jitter_x, jitter_y) + kick_offset + recoil_offset
+
+	offset = look_offset + Vector2(jitter_x, jitter_y) + kick_offset + recoil_offset
+
+
+func _update_speed_zoom(delta: float) -> void:
+	var ship := get_parent() as RigidBody2D
+	var speed := 0.0 if ship == null else ship.linear_velocity.length()
+
+	var target_factor := 1.0 - max_speed_zoom_out * smoothstep(speed_zoom_start, speed_zoom_full, speed)
+	speed_zoom_factor = lerpf(speed_zoom_factor, target_factor, 1.0 - exp(-speed_zoom_speed * delta))
+
+
+func _update_look_offset(delta: float) -> void:
+	var viewport_size := get_viewport().get_visible_rect().size
+	var half_size := viewport_size / 2.0
+	var from_centre := get_viewport().get_mouse_position() - half_size
+
+	# Screen px. Capped on an ellipse that fits the screen's shape, so the cap is the same share on both axes
+	var lean := from_centre * look_strength
+	var max_lean := half_size * max_look_share
+	var lean_on_ellipse := Vector2(lean.x / max_lean.x, lean.y / max_lean.y)
+	if lean_on_ellipse.length() > 1.0:
+		lean /= lean_on_ellipse.length()
+
+	# offset is in world units: a screen px is 1 / zoom world px
+	var target_offset := lean / zoom
+	look_offset = look_offset.lerp(target_offset, 1.0 - exp(-look_speed * delta))
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
@@ -69,7 +121,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_screenshake_requested(amount: float, direction: Vector2) -> void:
 	trauma = clamp(trauma + amount, 0.0, 1.0)
 	kick_offset += direction * (max_jitter_offset * kick_relative_force) * amount
-	
+
+
 func _on_recoil_requested(amount: float, direction: Vector2) -> void:
 	recoil_velocity += direction * (max_jitter_offset * kick_relative_force) * amount * recoil_strength
 

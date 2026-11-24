@@ -50,6 +50,12 @@ extends Room
 #
 # The chamber fills the room, inside its walls, minus one texel at the back for the furnace grate.
 # So a bigger slot gives a bigger chamber: more chunks fit, and bigger ones, and a bigger pool.
+#
+# What to smelt (ship menu, Modules tab): the player can untick materials (skipped_materials).
+# A chunk with even one cell of a skipped material is turned away (fits_chunk), so it counts as too
+# big and the grinder breaks it down: the pieces made only of ticked materials come back here, the
+# rest go where loose cells go (ShipRooms.store_loose_cell). Untick water ice to feed an ice still.
+# Goes by what the cells really are, seen or not, like the grinder's triage.
 
 const WALL_LAYER: int = 1
 const CHUNK_LAYER: int = 2
@@ -94,6 +100,7 @@ var chunks: Array[SmelterChunk] = []
 var incoming: CarriedChunk # On the conveyor, heading for the entry spot
 var heat: float = 0.0 # 0..1
 var is_working: bool = false
+var skipped_materials: Array[int] = [] # CellMaterials.Id the smelter turns away. Saved in the settings
 
 var _melt_progress: float = 0.0 # 0..1 toward the next cell
 var _pool_volume: float = 0.0 # Molten cells waiting to be refined
@@ -209,7 +216,11 @@ func takes_chunks() -> bool:
 
 
 # True if the chunk could go in an empty chamber, at its current angle. Ignores what's inside.
+# Never a chunk with a gem in it: gems go to a specimen room whole.
 func fits_chunk(asteroid: Asteroid) -> bool:
+	if asteroid.has_gem_cells() or _has_skipped_cells(asteroid):
+		return false
+
 	return _fits(_get_footprint(asteroid))
 
 
@@ -252,6 +263,36 @@ func receive_chunk(asteroid: Asteroid) -> bool:
 
 func get_fill_ratio() -> float:
 	return heat
+
+
+# --- Settings (ship menu, Modules tab): what to smelt
+
+
+func get_settings() -> Dictionary:
+	return { "skipped": skipped_materials }
+
+
+func apply_settings(settings: Dictionary) -> void:
+	super(settings)
+	skipped_materials.clear()
+
+	for id in settings.get("skipped", []):
+		skipped_materials.append(int(id)) # JSON gives floats back
+
+
+func accepts_material(material_id: int) -> bool:
+	return not skipped_materials.has(material_id)
+
+
+func _has_skipped_cells(asteroid: Asteroid) -> bool:
+	if skipped_materials.is_empty():
+		return false
+
+	for cell in asteroid.cells:
+		if skipped_materials.has(asteroid.cells[cell]):
+			return true
+
+	return false
 
 
 # Centre of the pile, each chunk weighted by its cell count. Room centre when empty.
@@ -700,6 +741,18 @@ func _melt(chunk: SmelterChunk, cell: Vector2i) -> void:
 	if chunk.get_cell_count() == 0:
 		chunks.erase(chunk)
 		chunk.queue_free()
+
+
+# A loose cell poured straight into the pool, already broken up (ShipRooms.store_loose_cell).
+# False if the pool is full or the smelter turns this material away.
+func pour_cell(material_id: int, ore_type: int) -> bool:
+	if _is_pool_full() or CellMaterials.is_gem(material_id) or not accepts_material(material_id):
+		return false
+
+	var ore_id := material_id if CellMaterials.is_ore(material_id) else ore_type
+	_pool_ore[ore_id] = _pool_ore.get(ore_id, 0.0) + _get_yield(material_id)
+	_pool_volume += 1.0
+	return true
 
 
 # Ore units a cell of this material gives once refined.

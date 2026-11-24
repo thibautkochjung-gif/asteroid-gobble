@@ -3,14 +3,24 @@ extends HubPanel
 
 # The mechanic: fit the ship, buy modules, sell spares, repair the hull.
 # Left: the ship as it is (ShipPreview) with a marker on each slot, then the same slots as a list
-# of buttons (what's fitted in each), and the ship's stats. Click a slot, on the ship or in the list.
-# Right: what can go in the selected slot, then the spares in storage.
+# of buttons (what's fitted in each), the ship's stats and the repairs. Click a slot, on the ship or
+# in the list. The balance toggle sits on the ship view; the lever arms show over it.
+# Right: what can go in the selected slot, then the spares in storage, each list in its own recessed
+# box that scrolls on its own. The panel as a whole never scrolls (scrolls_body), so there's never a
+# scroll box inside another: the left column sets the panel's height, the lists share what's left.
 #
 # Rooms take the size of their slot: they're bought for a slot (price scaled by its area) and the
 # old one is sold back when replaced. Hardpoints and soft points move to and from the spares.
 # All the rules (prices, what goes where) are in GameState; this panel only shows and asks.
 
-const KIND_NAMES := ["Room slot", "Hardpoint", "Soft point mount", "Computer"]
+const BalanceMath := preload("res://Ship/balance_math.gd")
+const KIND_NAMES := ["Room slot", "Hardpoint", "Soft point mount", "Computer", "Main engine", "RCS set"]
+const BALANCE_TIP := "Show balance: each input's lever arm, how far its push misses the centre of mass"
+const PREVIEW_SIZE := Vector2(600.0, 300.0) # Kept short so the panel fits the stage
+const OPTIONS_MIN_HEIGHT: float = 200.0
+const SPARES_MIN_HEIGHT: float = 90.0
+const OPTIONS_SHARE: float = 2.0 # The options list gets twice the spares' height
+const CORNER_MARGIN: float = 8.0 # px between the ship view's edge and what sits in its corners
 
 var _preview: ShipPreview
 var _slot_list: VBoxContainer
@@ -18,15 +28,24 @@ var _slot_group := ButtonGroup.new()
 var _stats: Label
 var _hull_label: Label
 var _repair: Button
+var _slot_caption: Label
 var _slot_title: Label
 var _options: VBoxContainer
 var _spares: VBoxContainer
 var _kind: int = GameState.Kind.ROOM
 var _index: int = 0
+var _balance_button: Button
+var _balance_box: PanelContainer
+var _balance_grid: GridContainer
+var _ballast_mass: float = BallastPod.DEFAULT_MASS # The weight the slider shows for the selected mount
+var _ballast_status: Label
+var _ballast_button: Button
+var _ballast_popup: AcceptDialog
 
 
 func _init() -> void:
-	super("MECHANIC")
+	super("MECHANIC", "Rim deck · repair hangar")
+	scrolls_body = false
 	custom_minimum_size = Vector2(1180.0, 0.0)
 	size = custom_minimum_size
 
@@ -35,52 +54,136 @@ func _build() -> void:
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override(&"separation", 20)
 	body.add_child(columns)
+	columns.add_child(_build_ship_column())
+	columns.add_child(_build_list_column())
 
-	# Left: ship, stats, repairs
+	GameState.loadout_changed.connect(_on_loadout_changed)
+	GameState.credits_changed.connect(refresh)
+
+	_ballast_popup = AcceptDialog.new()
+	_ballast_popup.title = "Ballast"
+	_ballast_popup.ok_button_text = "Got it"
+	add_child(_ballast_popup)
+
+
+# Left: the ship, its slots, its stats, the repairs.
+func _build_ship_column() -> VBoxContainer:
 	var left := VBoxContainer.new()
-	left.add_theme_constant_override(&"separation", 8)
-	columns.add_child(left)
+	left.add_theme_constant_override(&"separation", 10)
 
 	var frame := PanelContainer.new()
-	frame.add_theme_stylebox_override(&"panel", HubStyle.box(Color(0.03, 0.03, 0.05), CockpitPalette.OUTLINE, 3, 0))
+	frame.add_theme_stylebox_override(&"panel", HubStyle.frame())
 	left.add_child(frame)
 	_preview = ShipPreview.new()
-	_preview.custom_minimum_size = Vector2(600.0, 340.0)
+	_preview.custom_minimum_size = PREVIEW_SIZE
 	_preview.slot_pressed.connect(_on_slot_pressed)
 	_preview.built.connect(_refresh_stats)
 	frame.add_child(_preview)
+	_add_balance_overlay()
 
-	left.add_child(HubStyle.label("Click a slot, on the ship or below, to change what's fitted there.", 15, HubStyle.ACCENT))
 	_slot_list = VBoxContainer.new()
-	_slot_list.add_theme_constant_override(&"separation", 4)
+	_slot_list.add_theme_constant_override(&"separation", 0)
 	left.add_child(_slot_list)
-	_stats = HubStyle.label("", 15)
+
+	_stats = HubStyle.figure("", 13, HubStyle.MUTED)
+	_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_stats.mouse_filter = Control.MOUSE_FILTER_PASS # For its tooltip
+	_stats.tooltip_text = "Grinder: one model for now."
 	left.add_child(_stats)
-	left.add_child(HubStyle.label("Grinder and thrusters: one model each for now.", 13, HubStyle.DIM))
 
 	var repair_row := HBoxContainer.new()
 	repair_row.add_theme_constant_override(&"separation", 12)
 	left.add_child(repair_row)
-	_hull_label = HubStyle.label("", 17)
+	_hull_label = HubStyle.label("", 16)
+	_hull_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	repair_row.add_child(_hull_label)
-	_repair = HubStyle.button("", 15)
+	_repair = HubStyle.primary("", 15)
 	_repair.pressed.connect(func() -> void: GameState.repair_hull())
 	repair_row.add_child(_repair)
+	return left
 
-	# Right: the selected slot, then the spares
+
+# Right: what can go in the selected slot, then the spares.
+func _build_list_column() -> VBoxContainer:
 	var right := VBoxContainer.new()
 	right.add_theme_constant_override(&"separation", 8)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	columns.add_child(right)
 
-	_slot_title = HubStyle.label("", 18, HubStyle.GOOD)
-	right.add_child(_slot_title)
-	right.add_child(_scrolling(260.0, func(box: VBoxContainer) -> void: _options = box))
-	right.add_child(HubStyle.label("SPARES IN STORAGE (sell for %d%% of the price)" % roundi(GameState.ECONOMY.sell_back_rate * 100.0), 13, HubStyle.DIM))
-	right.add_child(_scrolling(150.0, func(box: VBoxContainer) -> void: _spares = box))
+	var slot_name := VBoxContainer.new()
+	slot_name.add_theme_constant_override(&"separation", 0)
+	right.add_child(slot_name)
+	_slot_caption = HubStyle.caption("")
+	slot_name.add_child(_slot_caption)
+	_slot_title = HubStyle.strong("", 22)
+	slot_name.add_child(_slot_title)
+	_options = _add_list(right, OPTIONS_MIN_HEIGHT, OPTIONS_SHARE)
 
-	GameState.loadout_changed.connect(_on_loadout_changed)
-	GameState.credits_changed.connect(refresh)
+	var spares_title := HBoxContainer.new()
+	right.add_child(spares_title)
+	var spares_caption := HubStyle.caption("Spares in storage")
+	spares_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spares_title.add_child(spares_caption)
+	spares_title.add_child(HubStyle.label("sell for %d%% of the price" % roundi(GameState.ECONOMY.sell_back_rate * 100.0), 13, HubStyle.DIM))
+	_spares = _add_list(right, SPARES_MIN_HEIGHT, 1.0)
+	return right
+
+
+# A list in a recessed box (HubStyle.well) that scrolls on its own. It takes `share` of the column's
+# free height, and never asks for more than `min_height`: the left column sets the panel's height.
+func _add_list(column: VBoxContainer, min_height: float, share: float) -> VBoxContainer:
+	var well := PanelContainer.new()
+	well.add_theme_stylebox_override(&"panel", HubStyle.well())
+	well.custom_minimum_size = Vector2(0.0, min_height)
+	well.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	well.size_flags_stretch_ratio = share
+	column.add_child(well)
+
+	var scroll := HubStyle.scroll()
+	well.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override(&"separation", 0)
+	scroll.add_child(list)
+	return list
+
+
+# The balance toggle in the ship view's top right corner and, while it's on, the lever arms in its
+# bottom left corner. Drawn over the view so the panel keeps its height.
+func _add_balance_overlay() -> void:
+	_balance_button = HubStyle.icon_button(HubIcon.Glyph.BALANCE, BALANCE_TIP)
+	_balance_button.toggle_mode = true
+	_balance_button.toggled.connect(_on_balance_toggled)
+	_preview.add_child(_balance_button)
+	_pin_to_corner(_balance_button, Control.PRESET_TOP_RIGHT)
+
+	_balance_box = PanelContainer.new()
+	_balance_box.add_theme_stylebox_override(&"panel", HubStyle.box(Color(0.0, 0.0, 0.0, 0.7), HubStyle.FAINT_LINE, 1, 6))
+	_balance_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_balance_box.visible = false
+	_preview.add_child(_balance_box)
+	_pin_to_corner(_balance_box, Control.PRESET_BOTTOM_LEFT)
+	_balance_grid = GridContainer.new()
+	_balance_grid.columns = 2
+	_balance_grid.add_theme_constant_override(&"h_separation", 14)
+	_balance_grid.add_theme_constant_override(&"v_separation", 0)
+	_balance_box.add_child(_balance_grid)
+
+
+# Pins `control` in a corner of the ship view, CORNER_MARGIN in, growing away from the corner as
+# big as its minimum size. Offsets are set by hand: the preset helpers read the minimum size, which
+# isn't known yet when the control has just been made.
+func _pin_to_corner(control: Control, corner: Control.LayoutPreset) -> void:
+	control.set_anchors_preset(corner)
+	var is_right := control.anchor_left > 0.5
+	var is_bottom := control.anchor_top > 0.5
+	var x := -CORNER_MARGIN if is_right else CORNER_MARGIN
+	var y := -CORNER_MARGIN if is_bottom else CORNER_MARGIN
+	control.offset_left = x
+	control.offset_right = x
+	control.offset_top = y
+	control.offset_bottom = y
+	control.grow_horizontal = Control.GROW_DIRECTION_BEGIN if is_right else Control.GROW_DIRECTION_END
+	control.grow_vertical = Control.GROW_DIRECTION_BEGIN if is_bottom else Control.GROW_DIRECTION_END
 
 
 func _ready() -> void:
@@ -94,14 +197,25 @@ func refresh() -> void:
 		return
 
 	var repair_cost := GameState.get_repair_cost()
-	_hull_label.text = "Hull %d%%" % roundi(GameState.hull_ratio * 100.0)
+	var is_damaged := GameState.hull_ratio < 1.0
+	_hull_label.text = "Hull %d%%" % roundi(GameState.hull_ratio * 100.0) + ("" if is_damaged else " · no repairs needed")
 	_hull_label.add_theme_color_override(&"font_color", HubStyle.BAD if GameState.needs_repair() else HubStyle.TEXT)
-	_repair.text = "REPAIR   %s" % HubStyle.format_credits(repair_cost) if repair_cost > 0 else "NO REPAIRS NEEDED"
-	_repair.disabled = repair_cost <= 0 or not GameState.can_afford(repair_cost)
+	# Only there when there's something to repair: then it's the panel's main action.
+	_repair.visible = is_damaged
+	_repair.text = "REPAIR · %s" % HubStyle.format_credits(repair_cost)
+	_repair.disabled = not GameState.can_afford(repair_cost)
+	var repair_floor := GameState.loadout.repair_floor
+
+	if is_damaged and repair_floor < 1.0:
+		_repair.tooltip_text = "You pay up to %d%%. The insurer covers the rest." % roundi(repair_floor * 100.0)
+		_hull_label.text += " · insured from %d%%" % roundi(repair_floor * 100.0)
+	else:
+		_repair.tooltip_text = ""
 
 	_refresh_slot_list()
 	_refresh_options()
 	_refresh_spares()
+	_refresh_balance()
 
 
 func _on_loadout_changed() -> void:
@@ -113,6 +227,10 @@ func _on_loadout_changed() -> void:
 func _on_slot_pressed(kind: int, index: int) -> void:
 	_kind = kind
 	_index = index
+
+	if kind == GameState.Kind.SOFT_POINT:
+		_ballast_mass = GameState.get_ballast_mass(index)
+
 	_preview.select(kind, index)
 	refresh()
 
@@ -127,33 +245,41 @@ func _refresh_slot_list() -> void:
 		[GameState.Kind.SOFT_POINT, "SOFT POINTS"],
 		[GameState.Kind.ROOM, "ROOMS"],
 		[GameState.Kind.COMPUTER, "COMPUTER"],
+		[GameState.Kind.MAIN_THRUSTER, "MAIN ENGINE"],
+		[GameState.Kind.RCS_THRUSTER, "RCS"],
 	]
 
 	for row_info in rows:
 		var kind: int = row_info[0]
+		var line := PanelContainer.new()
+		line.add_theme_stylebox_override(&"panel", HubStyle.row(3))
+		_slot_list.add_child(line)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override(&"separation", 8)
-		_slot_list.add_child(row)
+		line.add_child(row)
 
-		var title := HubStyle.label(row_info[1], 13, ShipPreview.KIND_COLORS[kind])
-		title.custom_minimum_size = Vector2(100.0, 0.0)
+		var title := HubStyle.caption(row_info[1], ShipPreview.KIND_COLORS[kind])
+		title.custom_minimum_size = Vector2(110.0, 0.0)
+		title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		row.add_child(title)
 
 		var flow := HFlowContainer.new()
 		flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		flow.add_theme_constant_override(&"h_separation", 4)
-		flow.add_theme_constant_override(&"v_separation", 4)
+		flow.add_theme_constant_override(&"h_separation", 14)
+		flow.add_theme_constant_override(&"v_separation", 0)
 		row.add_child(flow)
 
 		var slots := GameState.get_slots(kind)
 
 		for index in slots.size():
 			var type: int = slots[index]
-			var name := "empty" if type == ShipLoadout.EMPTY else GameState.get_type_name(kind, type)
-			var button := HubStyle.choice("%s%d  %s" % [ShipPreview.KIND_LETTERS[kind], index + 1, name], _slot_group)
+			var type_name := "empty" if type == ShipLoadout.EMPTY else GameState.get_type_name(kind, type)
+			# Text with a line under it, green once picked: a tab, but in the normal text colour.
+			var button := HubStyle.tab("%s%d  %s" % [ShipPreview.KIND_LETTERS[kind], index + 1, type_name], _slot_group)
 			button.custom_minimum_size = Vector2(0.0, 28.0)
-			button.add_theme_font_size_override(&"font_size", 13)
-			button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			button.add_theme_font_size_override(&"font_size", 15)
+			button.add_theme_font_override(&"font", HubStyle.body_font())
+			button.add_theme_color_override(&"font_color", HubStyle.TEXT if type != ShipLoadout.EMPTY else HubStyle.MUTED)
 			button.set_pressed_no_signal(kind == _kind and index == _index)
 			button.pressed.connect(_on_slot_pressed.bind(kind, index))
 			flow.add_child(button)
@@ -176,46 +302,222 @@ func _refresh_options() -> void:
 	var current: int = slots[_index]
 	var title := "%s %d" % [KIND_NAMES[_kind], _index + 1]
 
+	if GameState.is_thruster_kind(_kind):
+		title = KIND_NAMES[_kind] + " · every nozzle at once"
+
 	if _kind == GameState.Kind.ROOM:
 		var slot_size: Vector2 = GameState.get_hull_layout().room_sizes[_index] / Room.TEXEL
-		title += " (%d×%d)" % [slot_size.x, slot_size.y]
+		title += " · %d×%d" % [slot_size.x, slot_size.y]
 
-	_slot_title.text = "%s: %s" % [title, "empty" if current == ShipLoadout.EMPTY else GameState.get_type_name(_kind, current)]
+	_slot_caption.text = title.to_upper()
+	_slot_title.text = "Empty" if current == ShipLoadout.EMPTY else GameState.get_type_name(_kind, current)
 
 	if GameState.is_slot_fixed(_kind, _index):
-		_slot_title.text += " (built into the hull)"
+		_options.add_child(_note("Built into the hull: it stays."))
 		return
 
-	if current != ShipLoadout.EMPTY and _kind != GameState.Kind.COMPUTER: # A ship always has a computer: swap it, don't take it off
-		var take_off := "Sell it back   +%s" % HubStyle.format_credits(GameState.get_module_sell_price(_kind, current, _index)) if _kind == GameState.Kind.ROOM else "Take it off (to the spares)"
-		_add_option(take_off, ShipLoadout.EMPTY)
+	if GameState.is_thruster_kind(_kind):
+		_options.add_child(_note(_get_thruster_text(current)))
 
-	for type in GameState.get_types(_kind):
-		if type == current:
+	var always_fitted := _kind == GameState.Kind.COMPUTER or GameState.is_thruster_kind(_kind) # Swapped, never taken off
+
+	if current != ShipLoadout.EMPTY and not always_fitted:
+		if _kind == GameState.Kind.ROOM:
+			_add_option("Sell it back", "+%s" % HubStyle.format_credits(GameState.get_module_sell_price(_kind, current, _index)), "Sell", ShipLoadout.EMPTY, true)
+		else:
+			_add_option("Take it off", "to the spares", "Remove", ShipLoadout.EMPTY, true)
+
+	for group in GameState.get_type_groups(_kind):
+		var listed := []
+
+		for type in group[1]:
+			if _is_listed(type, current):
+				listed.append(type)
+
+		if listed.is_empty():
 			continue
 
-		var cost := GameState.get_fit_cost(_kind, _index, type)
-		var name := GameState.get_type_name(_kind, type)
+		var group_caption := HubStyle.caption(group[0])
+		group_caption.custom_minimum_size = Vector2(0.0, 28.0)
+		group_caption.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		_options.add_child(group_caption)
 
-		var text := ""
+		for type in listed:
+			_add_type_option(type)
 
-		if _kind != GameState.Kind.ROOM and GameState.get_spare_count(_kind, type) > 0:
-			text = "Fit %s from the spares" % name
-		elif cost < 0:
-			text = "Fit %s   +%s back" % [name, HubStyle.format_credits(-cost)]
+	if _kind == GameState.Kind.SOFT_POINT and GameState.is_for_sale(_kind, SoftPoint.Type.BALLAST):
+		_add_ballast_controls(current)
+
+
+func _on_balance_toggled(on: bool) -> void:
+	_preview.set_balance_shown(on)
+	_balance_button.tooltip_text = "Hide balance" if on else BALANCE_TIP
+	_refresh_balance()
+
+
+func _refresh_balance() -> void:
+	var is_shown := _preview.is_balance_shown()
+	_balance_box.visible = is_shown
+
+	for child in _balance_grid.get_children():
+		_balance_grid.remove_child(child)
+		child.queue_free()
+
+	if not is_shown:
+		return
+
+	var levers := _preview.get_levers()
+
+	for role in BalanceMath.INPUT_ROLES:
+		var lever: float = levers[role]
+		var is_balanced := absf(lever) < 1.0
+		var text := "balanced" if is_balanced else "lever %.0f px %s" % [absf(lever), "cw" if lever > 0.0 else "ccw"]
+		_balance_grid.add_child(HubStyle.label(BalanceView.ROLE_NAMES[role], 13, HubStyle.DIM))
+		_balance_grid.add_child(HubStyle.label(text, 13, HubStyle.GOOD if is_balanced else HubStyle.TEXT))
+
+
+# A ballast balances the ship as it is now. Whatever in the ship changes weight during a run drifts the
+# balance away from it. "" when nothing does.
+func _ballast_warning_text() -> String:
+	var names := _preview.get_variable_mass_names()
+
+	if names.is_empty():
+		return ""
+
+	return "Warning: a ballast balances the ship only as it is now. These change weight during a run, so the balance drifts as they fill and empty:\n- " + "\n- ".join(names)
+
+
+# A ballast pod is fitted by its weight: a slider, what that weight does to the balance, AUTO-BALANCE
+# (the weight that leaves the ship closest to balanced) and FIT or SET WEIGHT.
+func _add_ballast_controls(current: int) -> void:
+	var is_fitted := current == SoftPoint.Type.BALLAST
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override(&"separation", 6)
+	_options.add_child(box)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 8)
+	box.add_child(row)
+	row.add_child(HubStyle.label("Ballast weight", 15))
+	var slider := HSlider.new()
+	slider.min_value = BallastPod.MIN_MASS
+	slider.max_value = BallastPod.MAX_MASS
+	slider.step = 0.5
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.value = _ballast_mass
+	row.add_child(slider)
+	var value_label := HubStyle.label("", 15)
+	value_label.custom_minimum_size = Vector2(56.0, 0.0)
+	row.add_child(value_label)
+
+	_ballast_status = HubStyle.label("", 14)
+	box.add_child(_ballast_status)
+
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override(&"separation", 8)
+	box.add_child(buttons)
+
+	var auto := HubStyle.button("Auto-balance", 15)
+	auto.tooltip_text = "The weight that leaves the ship closest to balanced, with this ballast on this mount"
+	auto.pressed.connect(func() -> void: slider.value = _preview.find_ballast_mass(_index))
+	buttons.add_child(auto)
+
+	var cost := GameState.get_fit_cost(GameState.Kind.SOFT_POINT, _index, SoftPoint.Type.BALLAST)
+	_ballast_button = HubStyle.button("", 15)
+	buttons.add_child(_ballast_button)
+
+	if is_fitted:
+		_ballast_button.pressed.connect(func() -> void: GameState.set_ballast_mass(_index, _ballast_mass))
+	else:
+		_ballast_button.pressed.connect(_on_fit_ballast)
+		_ballast_button.disabled = cost > 0 and not GameState.can_afford(cost)
+
+	var show_weight := func(value: float) -> void:
+		_ballast_mass = value
+		value_label.text = "%.1f" % value
+		var largest := BalanceMath.get_largest_lever(_preview.get_ballast_levers(_index, value))
+		_ballast_status.text = "Balanced" if largest < 1.0 else "Largest lever arm %.0f px" % largest
+
+		if is_fitted:
+			_ballast_button.text = "Set weight"
+			_ballast_button.disabled = is_equal_approx(value, GameState.get_ballast_mass(_index))
+		elif GameState.get_spare_count(GameState.Kind.SOFT_POINT, SoftPoint.Type.BALLAST) > 0:
+			_ballast_button.text = "Fit ballast from the spares"
 		else:
-			text = "Fit %s   %s" % [name, HubStyle.format_credits(cost)]
+			_ballast_button.text = "Fit ballast · %s" % HubStyle.format_credits(cost) if cost > 0 else "Fit ballast"
 
-		_add_option(text, type)
+	slider.value_changed.connect(show_weight)
+	show_weight.call(_ballast_mass)
 
 
-func _add_option(text: String, type: int) -> void:
-	var button := HubStyle.choice(text, null)
-	button.toggle_mode = false
+# Types the mechanic lists for the selected slot: not the fitted one, and not sold here.
+# The ballast pod has its own controls below the list.
+func _is_listed(type: int, current: int) -> bool:
+	if type == current or not GameState.is_for_sale(_kind, type):
+		return false
+
+	return _kind != GameState.Kind.SOFT_POINT or type != SoftPoint.Type.BALLAST
+
+
+func _add_type_option(type: int) -> void:
+	var cost := GameState.get_fit_cost(_kind, _index, type)
+	var type_name := GameState.get_type_name(_kind, type)
+
+	if not GameState.can_fit_in_slot(_kind, _index, type):
+		HubStyle.add_action_row(_options, type_name, "needs a slot on the hull's edge", "", "")
+		return
+
+	var detail := ""
+	var tooltip := ""
+
+	if GameState.is_thruster_kind(_kind):
+		var model := ThrusterModel.load_type(type)
+		detail = model.get_summary()
+		tooltip = _get_thruster_text(type)
+
+	var button: Button
+
+	if not GameState.is_sold_back(_kind) and GameState.get_spare_count(_kind, type) > 0:
+		button = _add_option(type_name, "from the spares", "Fit", type, false, detail)
+	elif cost < 0:
+		button = _add_option(type_name, "+%s back" % HubStyle.format_credits(-cost), "Fit", type, false, detail)
+	else:
+		button = _add_option(type_name, HubStyle.format_credits(cost), "Fit", type, false, detail)
+
+	if button != null:
+		button.get_parent().get_parent().tooltip_text = tooltip
+
+
+# What a thruster model does, in two lines: its description, then how it compares to stock.
+func _get_thruster_text(type: int) -> String:
+	var model := ThrusterModel.load_type(type)
+	var maker := model.maker + ". " if not model.maker.is_empty() else ""
+	return "%s%s\nThrust %d%% of stock, fuel efficiency %d%%." % [maker, model.description, roundi(model.thrust_ratio * 100.0), roundi(model.get_efficiency() * 100.0)]
+
+
+# Fitting a ballast: the first time, explain that its balance drifts during a run. Shown once, never again.
+func _on_fit_ballast() -> void:
+	var fitted := GameState.fit(GameState.Kind.SOFT_POINT, _index, SoftPoint.Type.BALLAST, _ballast_mass)
+
+	if fitted and not PlayerSettings.is_ballast_warning_seen() and not _preview.get_variable_mass_names().is_empty():
+		PlayerSettings.mark_ballast_warning_seen()
+		_ballast_popup.dialog_text = _ballast_warning_text()
+		_ballast_popup.popup_centered()
+
+
+# A line of the options list: what it is, what it costs, and the button that does it.
+func _add_option(text: String, figure_text: String, action: String, type: int, is_danger: bool = false, detail: String = "") -> Button:
+	var button := HubStyle.add_action_row(_options, text, detail, figure_text, action, is_danger)
 	var cost := GameState.get_fit_cost(_kind, _index, type)
 	button.disabled = cost > 0 and not GameState.can_afford(cost)
 	button.pressed.connect(func() -> void: GameState.fit(_kind, _index, type))
-	_options.add_child(button)
+	return button
+
+
+func _note(text: String) -> Label:
+	var result := HubStyle.label(text, 15, HubStyle.MUTED)
+	result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return result
 
 
 func _refresh_spares() -> void:
@@ -223,7 +525,7 @@ func _refresh_spares() -> void:
 		child.queue_free()
 
 	if GameState.spares.is_empty():
-		_spares.add_child(HubStyle.label("Nothing in storage.", 15, HubStyle.DIM))
+		_spares.add_child(_note("Nothing in storage."))
 		return
 
 	for kind in [GameState.Kind.HARDPOINT, GameState.Kind.SOFT_POINT, GameState.Kind.COMPUTER]:
@@ -233,20 +535,7 @@ func _refresh_spares() -> void:
 			if count <= 0:
 				continue
 
-			var button := HubStyle.choice("%s ×%d   sell one for %s" % [GameState.get_type_name(kind, type), count, HubStyle.format_credits(GameState.get_module_sell_price(kind, type))], null)
-			button.toggle_mode = false
+			var text := "%s ×%d" % [GameState.get_type_name(kind, type), count]
+			var price := HubStyle.format_credits(GameState.get_module_sell_price(kind, type))
+			var button := HubStyle.add_action_row(_spares, text, "", price, "Sell one")
 			button.pressed.connect(func() -> void: GameState.sell_spare(kind, type))
-			_spares.add_child(button)
-
-
-# A scroll box of `height` px holding a VBoxContainer, handed to `keep` so the caller can fill it.
-func _scrolling(height: float, keep: Callable) -> ScrollContainer:
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0.0, height)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	var box := VBoxContainer.new()
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_theme_constant_override(&"separation", 4)
-	scroll.add_child(box)
-	keep.call(box)
-	return scroll

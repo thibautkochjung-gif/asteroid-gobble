@@ -9,6 +9,8 @@ extends Control
 # - precision: cyan brackets, a scan line going over the rock, and a data block: the ore, how many
 #   ore cells have been found, what they're worth, and how much of the rock has been scanned.
 # It lives on a CanvasLayer under the scanner, so it goes away with it.
+# scanner: a Scanner, or the Sparrowhawk's SideScanArray. Both have readout_rocks, precise,
+# get_progress(), is_fully_scanned(), get_probable_ores() and get_found_value().
 
 const BRACKET_ARM: float = 9.0
 const BRACKET_MARGIN: float = 6.0
@@ -31,7 +33,7 @@ const BAR_HEIGHT: float = 4.0
 @export var tech_dim_color: Color = Color(0.4, 0.95, 1.0, 0.35)
 @export var scan_line_period: float = 1.6 # s for the scan line to cross the rock
 
-var scanner: Scanner
+var scanner: Node
 
 var _time: float = 0.0
 
@@ -68,7 +70,7 @@ func _draw() -> void:
 func _draw_basic(rock: Asteroid, bounds: Rect2) -> void:
 	_draw_brackets(bounds, tick_color, BRACKET_ARM * 0.7)
 
-	var is_complete := scanner.is_fully_scanned(rock)
+	var is_complete: bool = scanner.is_fully_scanned(rock)
 	var line: String
 
 	if rock.scan_found_ore:
@@ -132,14 +134,23 @@ func _draw_precise(rock: Asteroid, bounds: Rect2) -> void:
 	var lines: Array[String] = []
 	var dim_lines: Array[String] = []
 
-	if rock.scan_found_ore or not rock.revealed_ore.is_empty():
+	var found := rock.get_revealed_ore_count()
+	var gems := rock.get_revealed_gem_cells()
+
+	if found > 0:
 		lines.append(ore_name)
-		lines.append("%d ORE CELLS FOUND" % rock.revealed_ore.size())
+		lines.append("%d ORE CELLS FOUND" % found)
 		lines.append("VALUE FOUND  %s CR" % _format_credits(scanner.get_found_value(rock)))
-	elif scanner.is_fully_scanned(rock):
+
+	# Each gem as one stone: what it would sell for whole, once cut free.
+	for gem in gems:
+		lines.append("%s  %d CELLS" % [CellMaterials.get_material(gem).display_name.to_upper(), gems[gem]])
+		lines.append("STONE VALUE  %s CR" % _format_credits(CellMaterials.get_gem_value(gem, gems[gem])))
+
+	if lines.is_empty() and scanner.is_fully_scanned(rock):
 		lines.append("NO ORE DETECTED")
 		dim_lines.append("TRACES  " + ore_name)
-	else:
+	elif lines.is_empty():
 		lines.append("SCANNING...")
 
 	for line in lines:
@@ -151,7 +162,7 @@ func _draw_precise(rock: Asteroid, bounds: Rect2) -> void:
 		_draw_tech_text(font, at, line, small_font_size, tech_dim_color)
 		at.y += small_font_size + 5.0
 
-	var progress := scanner.get_progress(rock)
+	var progress: float = scanner.get_progress(rock)
 	_draw_tech_text(font, at, "SCANNED %d%%" % roundi(progress * 100.0), small_font_size, tech_dim_color)
 	var bar := Rect2(at.x, at.y + 4.0, 90.0, 4.0)
 	draw_rect(bar, tech_dim_color, false, 1.0)

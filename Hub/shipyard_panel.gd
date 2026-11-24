@@ -6,6 +6,8 @@ extends HubPanel
 # soft points (that's the mechanic's job). Right: your ships.
 # Switching ships asks whether the hardpoints and soft points come along (GameState.switch_ship).
 
+const SHIP_LIST_HEIGHT: float = 380.0
+
 var _hull_buttons: Array[Button] = []
 var _hull_group := ButtonGroup.new()
 var _preview: ShipPreview
@@ -17,7 +19,7 @@ var _pending_switch: int = -1 # Ship waiting for the "bring the modules?" answer
 
 
 func _init() -> void:
-	super("SHIPYARD")
+	super("SHIPYARD", "Outer drydock")
 	custom_minimum_size = Vector2(1180.0, 0.0)
 	size = custom_minimum_size
 
@@ -30,15 +32,22 @@ func _build() -> void:
 	var left := VBoxContainer.new()
 	left.add_theme_constant_override(&"separation", 8)
 	columns.add_child(left)
-	left.add_child(HubStyle.label("HULLS FOR SALE (delivered with their rooms, nothing else fitted)", 13, HubStyle.DIM))
+	var hulls_title := HBoxContainer.new()
+	left.add_child(hulls_title)
+	var hulls_caption := HubStyle.caption("Hulls for sale")
+	hulls_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hulls_title.add_child(hulls_caption)
+	hulls_title.add_child(HubStyle.label("delivered with their rooms, nothing else fitted", 13, HubStyle.DIM))
 
-	var list := HBoxContainer.new()
-	list.add_theme_constant_override(&"separation", 6)
+	# Wraps onto more lines as hulls are added, instead of widening the panel.
+	var list := HFlowContainer.new()
+	list.add_theme_constant_override(&"h_separation", 6)
+	list.add_theme_constant_override(&"v_separation", 6)
 	left.add_child(list)
 
 	for i in GameState.ECONOMY.hulls.size():
 		var hull := GameState.ECONOMY.hulls[i]
-		var button := HubStyle.choice("%s   %s" % [hull.display_name, HubStyle.format_credits(hull.price)], _hull_group)
+		var button := HubStyle.segment("%s · %s" % [hull.display_name, HubStyle.format_credits(hull.price)], _hull_group)
 		button.toggled.connect(func(on: bool) -> void:
 			if on:
 				_select_hull(i))
@@ -46,18 +55,18 @@ func _build() -> void:
 		_hull_buttons.append(button)
 
 	var frame := PanelContainer.new()
-	frame.add_theme_stylebox_override(&"panel", HubStyle.box(Color(0.03, 0.03, 0.05), CockpitPalette.OUTLINE, 3, 0))
+	frame.add_theme_stylebox_override(&"panel", HubStyle.frame())
 	left.add_child(frame)
 	_preview = ShipPreview.new()
 	_preview.custom_minimum_size = Vector2(600.0, 320.0)
 	frame.add_child(_preview)
 
-	_hull_info = HubStyle.label("", 15)
+	_hull_info = HubStyle.label("", 15, HubStyle.MUTED)
 	_hull_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_hull_info.custom_minimum_size = Vector2(600.0, 0.0)
 	left.add_child(_hull_info)
 
-	_buy = HubStyle.button("", 18)
+	_buy = HubStyle.primary("", 17)
 	_buy.pressed.connect(_on_buy)
 	left.add_child(_buy)
 
@@ -65,10 +74,14 @@ func _build() -> void:
 	right.add_theme_constant_override(&"separation", 8)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	columns.add_child(right)
-	right.add_child(HubStyle.label("YOUR SHIPS", 13, HubStyle.DIM))
+	right.add_child(HubStyle.caption("Your ships"))
+	# Scrolls once the fleet outgrows it, so the panel doesn't get taller than the stage.
+	var scroll := HubStyle.scroll(SHIP_LIST_HEIGHT)
+	right.add_child(scroll)
 	_ships = VBoxContainer.new()
-	_ships.add_theme_constant_override(&"separation", 6)
-	right.add_child(_ships)
+	_ships.add_theme_constant_override(&"separation", 0)
+	_ships.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_ships)
 
 	GameState.credits_changed.connect(refresh)
 	GameState.loadout_changed.connect(refresh)
@@ -84,7 +97,7 @@ func refresh() -> void:
 		return
 
 	var hull := GameState.ECONOMY.hulls[_selected_hull]
-	_buy.text = "BUY %s   %s" % [hull.display_name.to_upper(), HubStyle.format_credits(hull.price)]
+	_buy.text = "BUY %s · %s" % [hull.display_name.to_upper(), HubStyle.format_credits(hull.price)]
 	_buy.disabled = not GameState.can_afford(hull.price)
 	_refresh_ships()
 
@@ -109,31 +122,44 @@ func _refresh_ships() -> void:
 		var ship := GameState.ships[i]
 		var hull := GameState.ECONOMY.get_hull(ship.hull_id)
 		var fitted := ship.hardpoints.filter(func(t: int) -> bool: return t != ShipLoadout.EMPTY).size() + ship.soft_points.filter(func(t: int) -> bool: return t != ShipLoadout.EMPTY).size()
+		var line := PanelContainer.new()
+		line.add_theme_stylebox_override(&"panel", HubStyle.row(10))
+		_ships.add_child(line)
 		var row := VBoxContainer.new()
-		row.add_theme_constant_override(&"separation", 4)
-		_ships.add_child(row)
-		row.add_child(HubStyle.label("%s   hull %d%%   %d modules fitted" % [hull.display_name, roundi(ship.hull_ratio * 100.0), fitted], 17))
+		row.add_theme_constant_override(&"separation", 6)
+		line.add_child(row)
+		row.add_child(_wrapped(HubStyle.strong(hull.display_name, 17)))
+		row.add_child(_wrapped(HubStyle.label("Hull %d%% · %d modules fitted" % [roundi(ship.hull_ratio * 100.0), fitted], 14, HubStyle.MUTED)))
 
 		if i == GameState.active_ship:
 			row.add_child(HubStyle.label("You're flying this one.", 14, HubStyle.GOOD))
 		elif i == _pending_switch:
-			row.add_child(HubStyle.label("Bring your hardpoints and soft points over? What doesn't fit goes to the spares.", 14, HubStyle.TEXT))
+			row.add_child(_wrapped(HubStyle.label("Bring your hardpoints and soft points over? What doesn't fit goes to the spares.", 14, HubStyle.TEXT)))
 			var answers := HBoxContainer.new()
 			answers.add_theme_constant_override(&"separation", 6)
 			row.add_child(answers)
-			_add_answer(answers, "BRING THEM", func() -> void: _switch(i, true))
-			_add_answer(answers, "LEAVE THEM", func() -> void: _switch(i, false))
-			_add_answer(answers, "CANCEL", func() -> void:
+			_add_answer(answers, "Bring them", func() -> void: _switch(i, true))
+			_add_answer(answers, "Leave them", func() -> void: _switch(i, false))
+			_add_answer(answers, "Cancel", func() -> void:
 				_pending_switch = -1
 				refresh())
 		else:
-			_add_answer(row, "FLY THIS ONE", func() -> void:
+			_add_answer(row, "Fly this one", func() -> void:
 				_pending_switch = i
 				refresh())
 
 
+# Labels in the ship list wrap, so a long hull name can't push the panel wider.
+func _wrapped(label: Label) -> Label:
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return label
+
+
 func _add_answer(parent: Container, text: String, action: Callable) -> void:
 	var button := HubStyle.button(text, 14)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	button.custom_minimum_size.x = 100.0
 	button.pressed.connect(action)
 	parent.add_child(button)
 

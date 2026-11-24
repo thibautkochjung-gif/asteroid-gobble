@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="ThrusterModel" format=3]
+
+[ext_resource type="Script" path="res://Ship/Thrusters/thruster_model.gd" id="1_model"]
+
+[resource]
+script = ExtResource("1_model")
+model = 7
+display_name = "Brakeman"
+maker = "Garrow"
+maker_short = "Garrow"
+fits = 1
+description = "Stock push, plus clamshell reversers: hold back to brake with the main engine at half its push."
+price_ratio = 2.0
+reverse_ratio = 0.5
+mass_per_kilothrust = 0.1

@@ -9,13 +9,15 @@ extends Node
 #   chunks of a rock already counted don't count again).
 # - Specimen tow: the biggest uncut field rock within tow_range of the ship, right now.
 # - Claim markers: beacons in space, each within claim_range of a different rock that holds ore, right now.
+# - Core sample: the most seen cells of its ore in one chunk in the specimen rooms, right now. At
+#   docking (finish), the guild takes the samples of the done ones.
 # - Deliveries: the ore aboard, for the readout only. They're handed in on docking.
 
 signal message(text: String) # For the cockpit terminal. RunLink sends it through the dispatch
 
 @export var update_interval: float = 0.25 # s between two checks of the slow contracts
 @export var tow_range: float = 450.0 # px from the ship to a specimen's centre
-@export var claim_range: float = 160.0 # px from a beacon to a rock's surface
+@export var claim_range: float = 350.0 # px from a beacon to a rock's surface (roughly: a circle around the rock)
 
 var ship: RigidBody2D
 var hardpoints: ShipHardpoints
@@ -68,9 +70,13 @@ func _physics_process(delta: float) -> void:
 	_announce_done()
 
 
-# Last check before docking settles the run.
+# Last check before docking settles the run. The guild takes its samples now, so they aren't
+# also counted as cargo.
 func finish() -> void:
 	_update_slow_contracts()
+
+	if ship_rooms != null:
+		ship_rooms.hand_in_samples(_contracts)
 
 
 func _update_slow_contracts() -> void:
@@ -82,6 +88,8 @@ func _update_slow_contracts() -> void:
 				contract.progress = _get_biggest_specimen()
 			Contract.Type.CLAIM_MARKERS:
 				contract.progress = _count_claims()
+			Contract.Type.CORE_SAMPLE:
+				contract.progress = ship_rooms.get_best_sample(contract.ore_id) if ship_rooms != null else 0
 			Contract.Type.DELIVERY, Contract.Type.RUSH_DELIVERY:
 				pass
 
@@ -142,6 +150,6 @@ func _announce_done() -> void:
 		if contract.is_delivery() or _announced.has(contract):
 			continue
 
-		if contract.is_done() and (contract.type == Contract.Type.SPEED_TRIAL or contract.type == Contract.Type.SURVEY):
+		if contract.is_done() and (contract.type == Contract.Type.SPEED_TRIAL or contract.type == Contract.Type.SURVEY or contract.type == Contract.Type.CORE_SAMPLE):
 			_announced[contract] = true
 			message.emit("Guild: %s done. Paid when you dock" % contract.get_title().to_lower())

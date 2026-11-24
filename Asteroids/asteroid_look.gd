@@ -4,12 +4,14 @@ extends RefCounted
 # How an Asteroid looks, kept apart from how it behaves.
 #
 # Each 4 px cell is drawn as 2x2 texels of 2 px, the size of the ship's pixel art.
-# Two textures feed asteroid.gdshader:
+# Three textures feed asteroid.gdshader:
 # - look: one pixel per texel. RGB = colour (material, flecks, facets, cracks). A = crater shade.
 #   Painted once when the body is created (or copied from the parent, for a chunk), then only
 #   touched where ore gets revealed.
 # - cells: one pixel per cell. R = filled, G = in the core. Patched where cells changed: a giant
 #   has ~72 000 cells, too many to loop over after every laser shot.
+# - shine: one pixel per cell. R = how the cell catches the light (CellMaterial.shine): 0 none,
+#   SHINE_METAL, SHINE_GEM. Painted with the look, from what the player sees (hidden ore doesn't shine).
 # The shader works out holes, the outline, the darker inner edge and the darker core from them,
 # on the GPU, so a laser shot never repaints thousands of texels.
 #
@@ -24,6 +26,7 @@ const FACET_LIGHTEN: float = 0.09
 const CRACK_DARKEN: float = 0.45
 const CRACK_WIDTH: float = 0.04 # Noise band drawn as a crack. Wider = more, thicker cracks
 const FACET_THRESHOLD: float = 0.15 # Noise above this is a lighter facet. Lower = more facets
+const SHINE_VALUES: Array[float] = [0.0, 0.5, 1.0] # CellMaterial.shine -> R of the shine texture. Keep in step with the shader
 
 var material: ShaderMaterial
 var grid_origin: Vector2i # Cell under the grid's top-left pixel: one empty cell of margin, for the outline
@@ -34,6 +37,8 @@ var _look_image: Image
 var _look_texture: ImageTexture
 var _cells_image: Image
 var _cells_texture: ImageTexture
+var _shine_image: Image
+var _shine_texture: ImageTexture
 var _cells_data := PackedByteArray() # The cells image's bytes, kept so a cut only patches a few of them
 var _facet_noise := FastNoiseLite.new()
 var _crack_noise := FastNoiseLite.new()
@@ -64,6 +69,7 @@ func _init(cell_list: Array, look_seed: int) -> void:
 	_look_image = Image.create_empty(grid_size.x * TEXELS_PER_CELL, grid_size.y * TEXELS_PER_CELL, false, Image.FORMAT_RGBA8)
 	_cells_data.resize(grid_size.x * grid_size.y * 2)
 	_cells_data.fill(0)
+	_shine_image = Image.create_empty(grid_size.x, grid_size.y, false, Image.FORMAT_R8)
 
 
 # Textures and material, from the images as they are now. Main thread only.
@@ -71,17 +77,25 @@ func create_gpu_resources() -> void:
 	_look_texture = ImageTexture.create_from_image(_look_image)
 	_cells_image = Image.create_from_data(grid_size.x, grid_size.y, false, Image.FORMAT_RG8, _cells_data)
 	_cells_texture = ImageTexture.create_from_image(_cells_image)
+	_shine_texture = ImageTexture.create_from_image(_shine_image)
 
 	material = ShaderMaterial.new()
 	material.shader = SHADER
 	material.set_shader_parameter("look", _look_texture)
 	material.set_shader_parameter("cells", _cells_texture)
+	material.set_shader_parameter("shine", _shine_texture)
 
 
 func set_shades(outline_color: Color, core_shade: float, edge_shade: float) -> void:
 	material.set_shader_parameter("outline_color", outline_color)
 	material.set_shader_parameter("core_shade", core_shade)
 	material.set_shader_parameter("edge_shade", edge_shade)
+
+
+# Where the texture is drawn in the body's space (get_draw_rect): the shader needs it to place the
+# sheen in world space, so it lines up across rocks and moves as a rock turns.
+func set_draw_rect(rect: Rect2) -> void:
+	material.set_shader_parameter("draw_rect", Vector4(rect.position.x, rect.position.y, rect.size.x, rect.size.y))
 
 
 func get_texture() -> Texture2D:
@@ -112,6 +126,7 @@ func paint_all(materials: Dictionary[Vector2i, int], revealed: Dictionary[Vector
 func copy_from(parent: AsteroidLook) -> void:
 	var source_position := (grid_origin - parent.grid_origin) * TEXELS_PER_CELL
 	_look_image.blit_rect(parent.get_look_image(), Rect2i(source_position, _look_image.get_size()), Vector2i.ZERO)
+	_shine_image.blit_rect(parent._shine_image, Rect2i(grid_origin - parent.grid_origin, grid_size), Vector2i.ZERO)
 	_push_look()
 
 
@@ -164,6 +179,7 @@ func _set_cell_bytes(cell: Vector2i, materials: Dictionary[Vector2i, int], band:
 func _push_look() -> void:
 	if _look_texture != null:
 		_look_texture.update(_look_image)
+		_shine_texture.update(_shine_image)
 
 
 func _push_cells() -> void:
@@ -187,6 +203,9 @@ func _paint_cell(cell: Vector2i, display_id: int, keep_shade: bool) -> void:
 				color.a = _look_image.get_pixelv(pixel).a
 
 			_look_image.set_pixelv(pixel, color)
+
+	var shine := SHINE_VALUES[CellMaterials.get_material(display_id).shine]
+	_shine_image.set_pixelv(cell - grid_origin, Color(shine, 0.0, 0.0))
 
 
 # texel: in the body's texel coordinates (cell * TEXELS_PER_CELL + position in the cell).

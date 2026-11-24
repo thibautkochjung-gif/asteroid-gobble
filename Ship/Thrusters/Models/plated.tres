@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="ThrusterModel" format=3]
+
+[ext_resource type="Script" path="res://Ship/Thrusters/thruster_model.gd" id="1_model"]
+
+[resource]
+script = ExtResource("1_model")
+model = 8
+display_name = "Plated"
+maker = "Ceres Defence Surplus"
+maker_short = "CDS"
+fits = 2
+description = "Armoured housings: three times as tough, a little weaker, heavier."
+price_ratio = 2.0
+thrust_ratio = 0.9
+toughness_ratio = 3.0
+mass_per_kilothrust = 0.6

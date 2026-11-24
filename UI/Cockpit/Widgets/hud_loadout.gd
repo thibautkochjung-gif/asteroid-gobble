@@ -16,6 +16,18 @@ const LABEL_GAP: float = 6.0
 @export var margin_vertical: float = 30.0 # Room for the key caps above and below the hull
 @export var outline_color: Color = Color(CockpitPalette.CREAM, 0.55)
 
+@export_group("Colours")
+@export var accent_color: Color = CockpitPalette.YELLOW # Mount marks, leaders, engaged modules, a healthy part
+@export var text_color: Color = CockpitPalette.CREAM
+@export var off_text_color: Color = CockpitPalette.TILE_OFF_TEXT # Empty slots
+@export var hull_title_color: Color = CockpitPalette.YELLOW
+@export var hull_ok_color: Color = CockpitPalette.YELLOW
+@export var warn_color: Color = CockpitPalette.PRIMER # Under half health
+@export var alarm_color: Color = CockpitPalette.ALARM # Broken, or the hull under a quarter
+@export var shadow_color: Color = CockpitPalette.SHADOW
+@export var mark_outline_color: Color = CockpitPalette.OUTLINE # Around the damage marks
+@export var uppercase: bool = true # Garrow shouts its labels; Meridian writes them in sentence case
+
 @export_group("Text")
 @export var font: Font
 @export var font_size: int = 16
@@ -139,7 +151,7 @@ func _draw_hull() -> void:
 		for point in polygon:
 			points.append(_to_view(point))
 
-		draw_colored_polygon(points, Color(CockpitPalette.CREAM, 0.04))
+		draw_colored_polygon(points, Color(text_color, 0.04))
 		points.append(points[0])
 		draw_polyline(points, Color(0.0, 0.0, 0.0, 0.5), 3.0)
 		draw_polyline(points, outline_color, 1.5)
@@ -155,29 +167,29 @@ func _draw_damaged_parts() -> void:
 		for point in ShipDamage.get_damage_points(part):
 			var at := _to_view(ship.to_local(point))
 			var mark := Rect2(at - Vector2.ONE * PART_MARK_SIZE / 2.0, Vector2.ONE * PART_MARK_SIZE)
-			draw_rect(mark.grow(1.0), CockpitPalette.OUTLINE)
+			draw_rect(mark.grow(1.0), mark_outline_color)
 			draw_rect(mark, _get_health_color(health))
 
 
 func _draw_hull_readout() -> void:
 	var ratio := ship_damage.get_hull_ratio()
 	var middle := _origin.y + _bounds.size.y * _scale / 2.0
-	var color := CockpitPalette.YELLOW
+	var color := hull_ok_color
 
 	if ratio < 0.25:
-		color = CockpitPalette.ALARM
+		color = alarm_color
 	elif ratio < 0.5:
-		color = CockpitPalette.PRIMER
+		color = warn_color
 
-	_draw_text(_font_or_default(title_font), "HULL", Vector2(0.0, middle - 26.0), title_size, CockpitPalette.YELLOW)
+	_draw_text(_font_or_default(title_font), _case("Hull"), Vector2(0.0, middle - 26.0), title_size, hull_title_color)
 	_draw_text(_font_or_default(font), "%d%%" % roundi(ratio * 100.0), Vector2(0.0, middle + 12.0), hull_size, color)
 
 	var worst := _find_worst_part()
 
 	if worst != null:
 		var health := ShipDamage.get_health(worst)
-		var state := "BROKEN" if health.is_broken() else "%d%%" % roundi(health.get_ratio() * 100.0)
-		var text := "%s %s" % [ShipDamage.get_part_name(worst).to_upper(), state]
+		var state := _case("Broken") if health.is_broken() else "%d%%" % roundi(health.get_ratio() * 100.0)
+		var text := "%s %s" % [_case(ShipDamage.get_part_name(worst)), state]
 		_draw_text(_font_or_default(small_font), text, Vector2(0.0, middle + 28.0), small_size, _get_health_color(health))
 
 
@@ -194,26 +206,26 @@ func _draw_soft_points() -> void:
 		var key_rect := Rect2(at.x - KEY_SIZE.x / 2.0, key_y, KEY_SIZE.x, KEY_SIZE.y)
 		var leader_end := key_rect.end.y if is_port else key_rect.position.y
 
-		draw_line(at, Vector2(at.x, leader_end), Color(CockpitPalette.YELLOW, 0.5), 1.0)
-		draw_rect(Rect2(at - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), CockpitPalette.YELLOW)
+		draw_line(at, Vector2(at.x, leader_end), Color(accent_color, 0.5), 1.0)
+		_draw_mount_mark(at)
 
 		var module := soft_points.get_module(i)
 		var key_text := soft_key_texts[i] if i < soft_key_texts.size() else "?"
 		_draw_key(key_rect, key_text, module != null)
 
-		var text := "EMPTY"
-		var color := CockpitPalette.TILE_OFF_TEXT
+		var text := _case("Empty")
+		var color := off_text_color
 
 		if module != null:
-			text = module.get_type_name().to_upper()
-			color = CockpitPalette.CREAM
+			text = _case(module.get_type_name())
+			color = text_color
 
 			if module.get_part_health().is_broken():
-				text += " · BROKEN"
-				color = CockpitPalette.ALARM
+				text += " · " + _case("Broken")
+				color = alarm_color
 			elif module.is_engaged():
-				text += " · " + module.get_status_text().to_upper()
-				color = CockpitPalette.YELLOW
+				text += " · " + (module.get_status_text().to_upper() if uppercase else module.get_status_text())
+				color = accent_color
 
 		var used_font := _font_or_default(font)
 		var baseline := key_rect.position.y + KEY_SIZE.y - 3.0
@@ -232,21 +244,27 @@ func _draw_hardpoints() -> void:
 		var at := _to_view(ship.to_local(hardpoints.slots[i].global_position))
 		var weapon := hardpoints.get_weapon(i)
 		var key_text := hard_key_texts[i] if i < hard_key_texts.size() else "?"
-		var text := "%s  %s" % [key_text, weapon.get_part_name().to_upper() if weapon != null else "EMPTY"]
-		var color := CockpitPalette.CREAM
+		var text := "%s  %s" % [key_text, _case(weapon.get_part_name()) if weapon != null else _case("Empty")]
+		var color := text_color
 
 		if weapon == null:
-			color = CockpitPalette.TILE_OFF_TEXT
+			color = off_text_color
 		elif weapon.get_part_health().is_broken():
-			color = CockpitPalette.ALARM
+			color = alarm_color
 
 		if not hardpoints.is_slot_active(i):
 			color.a *= 0.4 # The other pair: LMB and RMB don't fire it right now
 
-		draw_line(at, Vector2(label_x - 4.0, at.y), Color(CockpitPalette.CREAM, 0.3), 1.0)
+		draw_line(at, Vector2(label_x - 4.0, at.y), Color(text_color, 0.3), 1.0)
 		_draw_text(_font_or_default(font), text, Vector2(label_x, at.y + 5.0), font_size, color)
 
 
+# A small square on the hull where a soft point is mounted.
+func _draw_mount_mark(at: Vector2) -> void:
+	draw_rect(Rect2(at - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), accent_color)
+
+
+# The key cap of a soft point. Override for another brand's look.
 func _draw_key(rect: Rect2, text: String, is_used: bool) -> void:
 	var face := CockpitPalette.YELLOW if is_used else CockpitPalette.LED_OFF
 	var side := CockpitPalette.YELLOW_DARK if is_used else CockpitPalette.OUTLINE
@@ -259,7 +277,7 @@ func _draw_key(rect: Rect2, text: String, is_used: bool) -> void:
 
 
 func _draw_text(used_font: Font, text: String, baseline_left: Vector2, used_size: int, color: Color) -> void:
-	draw_string(used_font, baseline_left + Vector2(0.0, 1.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, used_size, CockpitPalette.SHADOW)
+	draw_string(used_font, baseline_left + Vector2(0.0, 1.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, used_size, shadow_color)
 	draw_string(used_font, baseline_left, text, HORIZONTAL_ALIGNMENT_LEFT, -1, used_size, color)
 
 
@@ -328,12 +346,23 @@ func _find_worst_part() -> Node:
 
 func _get_health_color(health: PartHealth) -> Color:
 	if health.is_broken():
-		return CockpitPalette.ALARM
+		return alarm_color
 
 	if health.get_ratio() < 0.5:
-		return CockpitPalette.PRIMER
+		return warn_color
 
-	return CockpitPalette.YELLOW
+	return accent_color
+
+
+# A label in this diagram's lettering: all caps, or sentence case.
+func _case(text: String) -> String:
+	if uppercase:
+		return text.to_upper()
+
+	if text.is_empty():
+		return text
+
+	return text.substr(0, 1).to_upper() + text.substr(1).to_lower()
 
 
 func _font_or_default(used_font: Font) -> Font:

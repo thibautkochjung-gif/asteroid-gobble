@@ -14,11 +14,13 @@ extends Control
 signal slot_pressed(kind: int, index: int)
 signal built
 
+const BalanceMath := preload("res://Ship/balance_math.gd")
 const MARKER_SIZE := Vector2(34.0, 24.0)
 const PULSE_PERIOD: float = 1.6 # s
 const PULSE_MIN_ALPHA: float = 0.55
-const KIND_LETTERS := ["R", "H", "S", "C"] # GameState.Kind order. The computer has no marker on the ship
-const KIND_COLORS := [Color(0.38, 0.69, 0.77), Color(0.94, 0.75, 0.29), Color(0.62, 0.84, 0.48), Color(0.78, 0.62, 0.92)]
+const KIND_LETTERS := ["R", "H", "S", "C", "E", "T"] # GameState.Kind order. The computer has no marker on the ship
+const KIND_COLORS := [Color(0.38, 0.69, 0.77), Color(0.94, 0.75, 0.29), Color(0.62, 0.84, 0.48), Color(0.78, 0.62, 0.92), Color(0.96, 0.52, 0.3), Color(0.62, 0.72, 0.9)]
+const KIND_TITLES := ["Room", "Hardpoint", "Soft point", "Computer", "Main engine", "RCS set"]
 
 @export var max_fit_zoom: float = 2.0 # A small ship isn't blown up past this when fitted
 @export var fit_margin: float = 48.0 # px kept free around the ship when fitted, for the markers
@@ -37,6 +39,7 @@ var _pulse_time: float = 0.0
 var _bounds := Rect2() # The ship's extent, in its own space
 var _pan := Vector2.ZERO # px. Where the view's centre is, in ship space times zoom, from the bounds' centre
 var _is_dragging: bool = false
+var _balance_shown: bool = false # The balance view (see BalanceView) drawn over the ship
 
 
 func _init() -> void:
@@ -68,6 +71,12 @@ func _process(delta: float) -> void:
 		var is_selected: bool = marker.get_meta(&"slot") == _selected
 		marker.modulate.a = 1.0 if is_selected or marker.is_hovered() else alpha
 
+	# No physics runs in the preview, so the balance view (which only redraws itself in flight) is redrawn here.
+	var balance := _get_balance_view() if _balance_shown else null
+
+	if balance != null:
+		balance.queue_redraw()
+
 
 func show_loadout(loadout: ShipLoadout) -> void:
 	_loadout = loadout
@@ -92,12 +101,87 @@ func show_loadout(loadout: ShipLoadout) -> void:
 	_bounds = _measure_ship()
 	_fit_view()
 	_build_markers()
+
+	var balance := _get_balance_view()
+
+	if balance != null:
+		balance.visible = _balance_shown
+
 	built.emit()
 
 
 func select(kind: int, index: int) -> void:
 	_selected = Vector2i(kind, index)
 	_refresh_markers()
+
+
+# What in the ship changes weight during a run (see ShipMass.get_variable_mass_names()).
+func get_variable_mass_names() -> PackedStringArray:
+	return (ship.get_node("ShipMass") as ShipMass).get_variable_mass_names()
+
+
+# --- Balance
+
+
+func set_balance_shown(on: bool) -> void:
+	_balance_shown = on
+	var balance := _get_balance_view()
+
+	if balance != null:
+		balance.visible = on
+
+
+func is_balance_shown() -> bool:
+	return _balance_shown
+
+
+# Lever arm of each input role with the ship as it is (see BalanceMath.get_levers()).
+func get_levers() -> Dictionary:
+	var pushes := BalanceMath.get_role_pushes(ship, ship.get_node("Thrusters"))
+	return BalanceMath.get_levers(pushes, _get_ship_center())
+
+
+# The levers the ship would have with a ballast of `ballast_mass` on mount `mount_index`.
+func get_ballast_levers(mount_index: int, ballast_mass: float) -> Dictionary:
+	var pushes := BalanceMath.get_role_pushes(ship, ship.get_node("Thrusters"))
+	var context := _get_ballast_context(mount_index)
+	var center: Vector2 = (context.moment + context.at * ballast_mass) / (context.mass + ballast_mass)
+	return BalanceMath.get_levers(pushes, center)
+
+
+# The ballast mass that leaves the ship closest to balanced on mount `mount_index`.
+func find_ballast_mass(mount_index: int) -> float:
+	var pushes := BalanceMath.get_role_pushes(ship, ship.get_node("Thrusters"))
+	var context := _get_ballast_context(mount_index)
+	return BalanceMath.find_ballast_mass(pushes, context.mass, context.moment, context.at, BallastPod.MIN_MASS, BallastPod.MAX_MASS)
+
+
+func _get_balance_view() -> BalanceView:
+	if ship == null:
+		return null
+
+	return ship.get_node_or_null("BalanceView") as BalanceView
+
+
+func _get_ship_center() -> Vector2:
+	return (ship.get_node("ShipMass") as ShipMass).get_center_of_mass()
+
+
+# Everything but the part on mount `mount_index`: its mass and mass x position (ship space), and where a
+# ballast sits on that mount (ship space).
+func _get_ballast_context(mount_index: int) -> Dictionary:
+	var mass := ship.get_node("ShipMass") as ShipMass
+	var soft_points := ship.get_node("SoftPoints") as ShipSoftPoints
+	var total := mass.get_total_mass()
+	var moment := mass.get_center_of_mass() * total
+	var current := soft_points.get_module(mount_index)
+
+	if current != null:
+		total -= current.get_mass()
+		moment -= ship.to_local(current.get_mass_center()) * current.get_mass()
+
+	var at := ship.to_local(soft_points.mounts[mount_index].global_transform * BallastPod.FOOTPRINT.get_center())
+	return { "mass": total, "moment": moment, "at": at }
 
 
 # What the mechanic shows under the preview.
@@ -211,11 +295,18 @@ func _apply_view() -> void:
 # --- Markers
 
 
+# Indexed by GameState.Kind. A thruster set has one marker, on its first nozzle.
 func _get_slot_nodes() -> Array:
+	var thrusters: Array = ship.get_node("Thrusters").get_children().filter(func(n: Node) -> bool: return n is Thruster)
+	var mains := thrusters.filter(func(t: Thruster) -> bool: return t.is_main())
+	var rcs := thrusters.filter(func(t: Thruster) -> bool: return not t.is_main())
 	return [
 		ship.get_node("Rooms").get_children().filter(func(n: Node) -> bool: return n is RoomSlot),
 		ship.get_node("Hardpoints").get_children().filter(func(n: Node) -> bool: return n is Node2D),
 		ship.get_node("SoftPoints").get_children().filter(func(n: Node) -> bool: return n is SoftPointMount),
+		[],
+		mains.slice(0, 1),
+		rcs.slice(0, 1),
 	]
 
 
@@ -281,7 +372,11 @@ func _refresh_markers() -> void:
 
 
 func _get_slot_tooltip(kind: int, index: int) -> String:
-	var slots: Array[int] = [_loadout.rooms, _loadout.hardpoints, _loadout.soft_points][kind]
+	var slots: Array[int] = [_loadout.rooms, _loadout.hardpoints, _loadout.soft_points, _loadout.computers, _loadout.main_thrusters, _loadout.rcs_thrusters][kind]
 	var type: int = slots[index] if index < slots.size() else ShipLoadout.EMPTY
 	var type_name := "empty" if type == ShipLoadout.EMPTY else GameState.get_type_name(kind, type)
-	return "%s %d: %s" % [["Room", "Hardpoint", "Soft point"][kind], index + 1, type_name]
+
+	if GameState.is_thruster_kind(kind):
+		return "%s: %s" % [KIND_TITLES[kind], type_name]
+
+	return "%s %d: %s" % [KIND_TITLES[kind], index + 1, type_name]

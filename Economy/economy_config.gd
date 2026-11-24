@@ -10,7 +10,7 @@ extends Resource
 
 @export_group("Market")
 ## Units of an ore the market absorbs before its price has dropped by price_drop_per_depth.
-## Keys are CellMaterials.Id values: 2 water ice, 3 nickel-iron, 4 cobalt, 5 gold, 6 platinum.
+## Keys are CellMaterials.Id values: 2 water ice, 3 iron, 4 cobalt, 5 gold, 6 platinum.
 @export var market_depth: Dictionary[int, float] = {}
 @export_range(0.0, 1.0) var price_drop_per_depth: float = 0.5 # Selling one full depth takes this share off the base price
 @export_range(0.0, 1.0) var price_floor: float = 0.4 # Selling never pushes a price below this share of what the market pays
@@ -30,6 +30,9 @@ extends Resource
 @export_group("Services")
 @export var fuel_price: float = 2.0 # Credits per fuel unit
 @export var ammo_price: float = 3.0 # Credits per round
+@export var beacon_price: float = 60.0 # Credits per beacon, bought at undock like fuel
+@export var drone_price: float = 450.0 # Credits per mule (mule bay), bought at undock like beacons
+@export var canister_price: float = 120.0 # Credits per cache chute canister, bought at undock like beacons
 @export var pickup_fee_multiplier: float = 1.5 # Pickup call fee = the run's drop fee × this
 @export_range(0.0, 1.0) var repair_cost_ratio: float = 0.3 # Repairing a fully broken hull costs this share of its value
 @export_range(0.0, 1.0) var repair_reminder_threshold: float = 0.7 # The undock screen warns below this hull ratio
@@ -47,7 +50,11 @@ extends Resource
 @export var room_reference_area: float = 3840.0 # px². The Bucket's middle slot (64x60)
 @export var hardpoint_prices: Dictionary[int, int] = {}
 @export var soft_point_prices: Dictionary[int, int] = {}
-@export var computer_prices: Dictionary[int, int] = {} # ComputerModule.Type values
+@export var computer_prices: Dictionary[int, int] = {} # ComputerModule.Type values. A model left out isn't sold: it only comes built into a hull (the trim computer, Meridian ships)
+## A set of thrusters is priced from the hull's stock set: credits per unit of its total stock
+## thrust, times the model's price_ratio (ThrusterModel). Bigger engines cost more to replace.
+@export var main_thruster_price_per_thrust: float = 0.7
+@export var rcs_thruster_price_per_thrust: float = 0.6
 @export_range(0.0, 1.0) var sell_back_rate: float = 0.8 # Share of the price paid back for a module in perfect condition
 
 @export_group("Guild")
@@ -55,6 +62,8 @@ extends Resource
 ## start). The rank sets how big the offers are (the "tier" below).
 @export var rank_contracts: Array[int] = [0, 0, 3, 8]
 @export var delivery_value_per_tier: float = 600.0 # Market value of the ore a delivery asks for, at tier I (grows as tier^1.3)
+@export var sample_premium: float = 3.0 # Core sample: the seen ore cells asked for × their base price × this…
+@export var sample_base_reward: float = 250.0 # … plus this × tier
 @export var delivery_premium: float = 1.6 # A delivery pays its ore's base value × this
 @export var rush_premium: float = 2.4
 @export_range(0.1, 1.0) var rush_amount_ratio: float = 0.6 # Rush deliveries ask for less
@@ -79,6 +88,18 @@ extends Resource
 
 @export_group("Run options")
 @export var insurance_plans: Array[InsurancePlan] = []
+
+@export_group("Office")
+@export var credit_base_limit: int = 30000 # Credit limit = this + the resale value of the player's ships
+@export_range(0.0, 1.0) var credit_interest: float = 0.05 # Added to the debt at each undock
+## The Belt Ledger, by tier (0 = not subscribed): price of an issue, and the chance each call is right.
+@export var newsletter_prices: Array[int] = [0, 300, 1100, 3200]
+@export var newsletter_accuracy: Array[float] = [0.0, 0.6, 0.75, 0.9]
+## Cartography upgrades, by chart level (0 = the chart the office comes with): credits, and ore taken
+## from the station's storage (CellMaterials.Id -> units).
+@export var chart_prices: Array[int] = [0, 6000, 18000, 40000]
+@export var chart_ores: Array[Dictionary] = [{}, { 3: 60, 4: 20 }, { 4: 60, 5: 10 }, { 5: 30, 6: 8 }]
+@export var lead_lifetime_runs: int = 3 # A bought prospector's tip can be used for this many runs
 
 
 func get_market_depth(ore_id: int) -> float:

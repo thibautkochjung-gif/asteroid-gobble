@@ -5,11 +5,12 @@
 [resource]
 script = ExtResource("1_mat")
 display_name = "Platinum"
-color = Color(0.92, 0.91, 0.86, 1)
+color = Color(0.88, 0.9, 0.95, 1)
 hardness = 3.0
 is_ore = true
 value = 100.0
 spawn_weight = 8.0
-dark_chance = 0.25
-light_chance = 0.15
+dark_chance = 0.12
+light_chance = 0.3
 has_facets = false
+shine = 1

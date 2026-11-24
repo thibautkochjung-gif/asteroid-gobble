@@ -555,24 +555,27 @@ ship = NodePath("..")
 starting_layout = Array[int]([4, 4, 4, 2])
 
 [node name="Slot1" type="Marker2D" parent="Rooms" unique_id=1100166300]
-position = Vector2(0, -59)
+position = Vector2(0, -68)
 script = ExtResource("18_slot")
-size = Vector2(68, 62)
+size = Vector2(48, 44)
+opening = 1
 
 [node name="Slot2" type="Marker2D" parent="Rooms" unique_id=1100174219]
-position = Vector2(0, 59)
+position = Vector2(0, 68)
 script = ExtResource("18_slot")
-size = Vector2(68, 62)
+size = Vector2(48, 44)
+opening = 2
 
 [node name="Slot3" type="Marker2D" parent="Rooms" unique_id=1100182138]
 position = Vector2(-14, 0)
 script = ExtResource("18_slot")
-size = Vector2(40, 36)
+size = Vector2(28, 24)
 
 [node name="Slot4" type="Marker2D" parent="Rooms" unique_id=552306340]
 position = Vector2(-57, 0)
 script = ExtResource("18_slot")
 size = Vector2(26, 26)
+opening = 3
 
 [node name="Hangar" type="Node2D" parent="." unique_id=1100190057 node_paths=PackedStringArray("ship", "rooms", "intake", "left_door_collision", "right_door_collision")]
 script = ExtResource("12_hangar")
@@ -603,6 +606,8 @@ ship = NodePath("..")
 hangar = NodePath("../Hangar")
 rooms = NodePath("../Rooms")
 soft_points = NodePath("../SoftPoints")
+starting_layout = Array[int]([5, 1, 0, -1])
+fixed_slots = Array[int]([0])
 
 [node name="LeftHardpoint" type="Node2D" parent="Hardpoints" unique_id=1100221733]
 position = Vector2(48, -36)

@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="ThrusterModel" format=3]
+
+[ext_resource type="Script" path="res://Ship/Thrusters/thruster_model.gd" id="1_model"]
+
+[resource]
+script = ExtResource("1_model")
+model = 1
+display_name = "Econ"
+maker = "Meridian"
+maker_short = "Meridian"
+description = "Same push, about a third less fuel. Cool, clean flame."
+price_ratio = 2.5
+fuel_ratio = 0.65
+flame_length = 0.85
+recolor = true
+core_color = Color(0.949, 0.988, 1.0, 1)
+mid_color = Color(0.624, 0.91, 1.0, 1)
+outer_color = Color(0.247, 0.561, 0.816, 1)
+hot_mid_color = Color(0.784, 0.949, 1.0, 1)
+hot_outer_color = Color(0.353, 0.659, 0.878, 1)
+flicker = 0.05
+distortion = 0.15

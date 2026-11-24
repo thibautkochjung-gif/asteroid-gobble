@@ -4,8 +4,11 @@ extends Node
 # Connects a run in the field (main.tscn) to the station (GameState).
 # At the start: fits the ship with the player's loadout, sets the field to the drop point (belt,
 # seed), the drop heading and the pickup fee,
-# and puts the ship back in the state it was left in (fuel, ammo, hull). At the end: reports the ore
-# aboard on docking, or the loss.
+# and puts the ship back in the state it was left in (fuel, ammo, beacons, hull). At the end: reports
+# the ore aboard on docking, or the loss.
+# A run to a beacon loads the beacon's own field (its seeds and drop point) with what the player
+# changed there, and the mothership drops the ship off near the beacon. BeaconKeeper looks after
+# beacons during the run and saves the field when the run ends.
 #
 # With no run started (main.tscn launched on its own, F6), this is a test run: full ship, the field
 # set in the scene, and docking still takes the ore to the station.
@@ -26,6 +29,8 @@ extends Node
 var _pickup_fees: int = 0
 var _is_ending: bool = false
 var _contracts: ContractTracker
+var _beacons: BeaconKeeper # Null in test runs
+var _soft_points: ShipSoftPoints
 
 
 func _ready() -> void:
@@ -34,19 +39,45 @@ func _ready() -> void:
 	if GameState.is_run_active or use_loadout_in_test_runs:
 		_fit_ship()
 
+	_soft_points = ship_rooms.get_parent().get_node_or_null("SoftPoints") as ShipSoftPoints
+
 	if GameState.is_run_active:
 		var drop := GameState.run_drop
+		var beacon := GameState.run_beacon
 
 		# The field's origin is the drop point: the belt around it sets the rocks (BeltSampler).
 		# Its rocks come from the run seed and the drop point. The starter cluster is for test runs.
+		# A beacon's field keeps the seeds and drop point of the run it was dropped on.
 		if field != null:
-			field.run_seed = GameState.run_seed
-			field.drop_km = drop.point
-			field.world_seed = hash([GameState.run_seed, roundi(drop.point.x * 10.0), roundi(drop.point.y * 10.0)])
-			field.starter_cluster = null
+			if beacon != null:
+				field.run_seed = beacon.run_seed
+				field.drop_km = beacon.drop_km
+				field.world_seed = beacon.world_seed
+			else:
+				field.run_seed = GameState.run_seed
+				field.drop_km = drop.point
+				field.world_seed = hash([GameState.run_seed, roundi(drop.point.x * 10.0), roundi(drop.point.y * 10.0)])
 
-		# The ship leaves the mothership where the route passed nearest: heading along that leg.
-		dispatch.drop_off_heading = rad_to_deg(drop.hop.heading.angle())
+			field.starter_cluster = null
+			field.leads = GameState.prospecting.get_active_real(GameState.run_count)
+			GameState.run_field_seed = field.world_seed
+
+			# Before the field's _ready(): it puts the rocks back as they were left
+			var changes := FieldChanges.load_field(field.world_seed)
+			field.saved = changes
+			_beacons = BeaconKeeper.new()
+			_beacons.setup(field, ship_rooms.get_parent() as RigidBody2D, changes)
+			add_child(_beacons)
+
+		if beacon != null:
+			# Any heading: the route doesn't matter, the mothership goes to the beacon.
+			dispatch.drop_off_heading = randf_range(-180.0, 180.0)
+			dispatch.has_drop_off_target = true
+			dispatch.drop_off_target = field.to_global(beacon.field_position) if field != null else beacon.field_position
+		else:
+			# The ship leaves the mothership where the route passed nearest: heading along that leg.
+			dispatch.drop_off_heading = rad_to_deg(drop.hop.heading.angle())
+
 		dispatch.call_fee = GameState.get_pickup_fee()
 		_apply_condition.call_deferred()
 
@@ -78,6 +109,13 @@ func _fit_ship() -> void:
 func _apply_condition() -> void:
 	ship_rooms.draw_fuel(GameState.fuel_missing)
 	hardpoints.draw_ammo(GameState.ammo_missing)
+
+	if _soft_points != null:
+		_soft_points.remove_beacons(GameState.get_beacons_missing())
+
+	ship_rooms.remove_canisters(GameState.get_canisters_missing())
+	ship_rooms.remove_drones(GameState.get_drones_missing())
+
 	ship_damage.hull = ship_damage.max_hull * GameState.hull_ratio
 	ship_damage.hull_changed.emit()
 
@@ -96,9 +134,20 @@ func _on_docked() -> void:
 	var ore := get_ore_aboard()
 	var fuel_missing := ship_rooms.get_fuel_capacity() - ship_rooms.get_fuel()
 	var ammo_missing := hardpoints.get_ammo_capacity() - hardpoints.get_ammo()
+	var beacons_missing := 0
+
+	if _soft_points != null:
+		beacons_missing = _soft_points.get_beacon_capacity() - _soft_points.get_beacon_count()
+
 	var hull := ship_damage.get_hull_ratio()
+
+	if _beacons != null:
+		_beacons.save_field()
+
 	await get_tree().create_timer(return_delay).timeout
-	GameState.end_run_docked(ore, fuel_missing, ammo_missing, hull, _pickup_fees)
+	GameState.loadout.canisters_missing = ship_rooms.get_canister_capacity() - ship_rooms.get_canister_count()
+	GameState.loadout.drones_missing = ship_rooms.get_drone_capacity() - ship_rooms.get_drone_count()
+	GameState.end_run_docked(ore, ship_rooms.get_stones(), fuel_missing, ammo_missing, beacons_missing, hull, _pickup_fees)
 
 
 func _on_destroyed() -> void:
@@ -106,6 +155,10 @@ func _on_destroyed() -> void:
 		return
 
 	_is_ending = true
+
+	if _beacons != null:
+		_beacons.save_field()
+
 	await get_tree().create_timer(loss_delay).timeout
 	GameState.end_run_lost(_pickup_fees)
 

@@ -24,23 +24,23 @@ func _add_mothership(column: VBoxContainer) -> void:
 	var card := add_card(column)
 
 	if dispatch == null:
-		card.body.add_child(VectorStyle.make_heading_row("Mothership"))
-		card.body.add_child(VectorStyle.make_label("No radio contact in this scene.", &"VectorSmall"))
+		card.body.add_child(style.make_heading_row("Mothership"))
+		card.body.add_child(style.make_label("No radio contact in this scene.", &"MenuSmall"))
 		return
 
 	var pickup := dispatch.get_pickup()
 	var status := _get_status(dispatch, pickup)
 	var tip := "She turns up already moving, away from you or across your path, and waits %d minutes. Miss her and you pay again." % roundi(dispatch.wait_time / 60.0)
-	card.body.add_child(VectorStyle.make_heading_row("Mothership", tip, VectorStyle.make_lamp(status.color, status.text)))
+	card.body.add_child(style.make_heading_row("Mothership", tip, style.make_lamp(status.color, status.text)))
 
 	var call_button := Button.new()
-	call_button.theme_type_variation = &"VectorBig"
-	call_button.text = "CALL THE MOTHERSHIP" if pickup == null else "MOTHERSHIP CALLED"
+	call_button.theme_type_variation = &"MenuBig"
+	call_button.text = style.shout("Call the mothership") if pickup == null else style.shout("Mothership called")
 	call_button.disabled = not dispatch.can_call()
 	call_button.focus_mode = Control.FOCUS_NONE
 	call_button.pressed.connect(_on_call_pressed)
 	card.body.add_child(call_button)
-	card.body.add_child(make_line("Pickup fee", VectorStyle.format_credits(dispatch.call_fee), VectorStyle.ACCENT))
+	card.body.add_child(make_line("Pickup fee", MenuSkin.format_credits(dispatch.call_fee), style.accent))
 
 	var stats := HBoxContainer.new()
 	stats.add_theme_constant_override("separation", 10)
@@ -60,25 +60,25 @@ func _add_mothership(column: VBoxContainer) -> void:
 
 func _get_status(dispatch: MothershipDispatch, pickup: Mothership) -> Dictionary:
 	if dispatch.is_home:
-		return { "text": "Docked", "color": VectorStyle.ACCENT }
+		return { "text": "Docked", "color": style.accent }
 
 	if pickup == null:
-		return { "text": "Not called", "color": VectorStyle.DIM }
+		return { "text": "Not called", "color": style.dim }
 
 	match pickup.state:
 		Mothership.State.LEAVING:
-			return { "text": "Leaving", "color": VectorStyle.BAD }
+			return { "text": "Leaving", "color": style.bad }
 		Mothership.State.DOCKING:
-			return { "text": "Docking", "color": VectorStyle.ACCENT }
+			return { "text": "Docking", "color": style.accent }
 
-	return { "text": "Waiting", "color": VectorStyle.WARN }
+	return { "text": "Waiting", "color": style.warn }
 
 
-func _make_stat(title: String, value: String) -> VectorCard:
-	var card := VectorCard.new()
+func _make_stat(title: String, value: String) -> MenuCard:
+	var card := MenuCard.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.body.add_child(VectorStyle.make_label(title, &"VectorSmall"))
-	card.body.add_child(VectorStyle.make_label(value, &"VectorValue"))
+	card.body.add_child(style.make_label(title, &"MenuSmall"))
+	card.body.add_child(style.make_label(value, &"MenuValue"))
 	return card
 
 
@@ -91,17 +91,17 @@ func _add_insurance(column: VBoxContainer) -> void:
 	var card := add_card(column)
 
 	if not GameState.is_run_active:
-		card.body.add_child(VectorStyle.make_heading_row("Insurance", "", VectorStyle.make_label("None (test run)", &"VectorValue")))
+		card.body.add_child(style.make_heading_row("Insurance", "", style.make_label("None (test run)", &"MenuValue")))
 		return
 
 	var plan := GameState.ECONOMY.insurance_plans[GameState.run_insurance_index]
-	card.body.add_child(VectorStyle.make_heading_row("Insurance", plan.description, VectorStyle.make_label(plan.display_name, &"VectorValue", VectorStyle.ACCENT)))
+	card.body.add_child(style.make_heading_row("Insurance", plan.description, style.make_label(plan.display_name, &"MenuValue", style.accent)))
 
 
 func _add_log(column: VBoxContainer) -> void:
 	var card := add_card(column)
 	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	card.body.add_child(VectorStyle.make_heading_row("Radio log", "Everything the cockpit terminal showed this run."))
+	card.body.add_child(style.make_heading_row("Radio log", "Everything the cockpit terminal showed this run."))
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -113,7 +113,7 @@ func _add_log(column: VBoxContainer) -> void:
 	if menu.cockpit != null:
 		lines = menu.cockpit.get_history()
 
-	var log_label := VectorStyle.make_label("\n".join(PackedStringArray(lines)) if not lines.is_empty() else "Nothing yet.", &"VectorSmall", VectorStyle.ACCENT)
+	var log_label := style.make_label("\n".join(PackedStringArray(lines)) if not lines.is_empty() else "Nothing yet.", &"MenuSmall", style.accent)
 	log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	log_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(log_label)

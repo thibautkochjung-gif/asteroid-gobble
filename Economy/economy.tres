@@ -7,13 +7,14 @@
 
 [sub_resource type="Resource" id="Hull_bucket"]
 script = ExtResource("5_hull")
-description = "Industrial, rugged, a bit shabby. Turns unevenly."
+description = "Industrial, rugged, a bit shabby. One room, fuel in two tanks strapped to the flanks. Turns unevenly."
 scene_path = "res://Ship/Hulls/bucket.tscn"
 
 [sub_resource type="Resource" id="Hull_commuter"]
 script = ExtResource("5_hull")
 id = &"commuter"
 display_name = "Meridian Commuter"
+brand = &"meridian"
 description = "Meridian's mid-range miner. Clean, balanced, no handling quirks. Four big rooms, two hardpoints, a wider mouth than the Bucket and a built-in trim computer."
 scene_path = "res://Ship/Hulls/meridian.tscn"
 price = 27000
@@ -23,7 +24,7 @@ integrated_computer = true
 script = ExtResource("5_hull")
 id = &"crab"
 display_name = "The Crab"
-description = "Army surplus manipulator. A wide flat slab with a big hold, four hardpoints across the nose and wingtip jets: it turns and strafes like a much smaller ship."
+description = "Army surplus mining rig. A wide flat slab with four hardpoints across the nose, one of them a net launcher built into the hull, and wingtip jets: it turns and strafes like a much smaller ship. The rooms are small, so it cuts and gathers well but carries little home."
 scene_path = "res://Ship/Hulls/crab.tscn"
 price = 52000
 
@@ -31,10 +32,29 @@ price = 52000
 script = ExtResource("5_hull")
 id = &"harvester"
 display_name = "Meridian Harvester"
+brand = &"meridian"
 description = "Meridian's long-haul processor, built to stay out for a long time. The flash smelter in the front drum comes with the hull and two big ingot holds sit in the drums behind it. Wide hammer head with a big mouth, four forward hardpoints, six soft points and a built-in trim computer. Slow to turn once the holds fill up."
 scene_path = "res://Ship/Hulls/meridian_harvester.tscn"
 price = 110000
 integrated_computer = true
+
+[sub_resource type="Resource" id="Hull_sparrowhawk"]
+script = ExtResource("5_hull")
+id = &"sparrowhawk"
+display_name = "Kestrel Sparrowhawk"
+brand = &"kestrel"
+description = "Kestrel's scout. A carbon-fibre airframe with far too much engine. The side-scan pods at the wingtips survey every rock within 1 600 px on either side, but see nothing straight ahead. A beacon rack, a tiny ore bin for samples, one hardpoint pair. What it scans stays in the field for the ship you come back with."
+scene_path = "res://Ship/Hulls/sparrowhawk.tscn"
+price = 21000
+
+[sub_resource type="Resource" id="Hull_harrier"]
+script = ExtResource("5_hull")
+id = &"harrier"
+display_name = "Kestrel Harrier"
+brand = &"kestrel"
+description = "Kestrel's cherry-picker. The ring around the mouth is a discombobulator: each pulse shakes loose the outer layer of the rocks ahead, one cell at a time. The magnetic picker on the blade gathers the metal ones into a clump that follows the ship while you hold it, and the grille behind the doors only lets in pure ore, iron and better. Gyro room built in, one free hardpoint, a small ore bin. Take the good ore and go home."
+scene_path = "res://Ship/Hulls/harrier.tscn"
+price = 32000
 
 [sub_resource type="Resource" id="Insurance_none"]
 script = ExtResource("3_insurance")
@@ -43,17 +63,21 @@ description = "Lose the ship, lose everything."
 [sub_resource type="Resource" id="Insurance_basic"]
 script = ExtResource("3_insurance")
 display_name = "Basic"
-description = "Pays back half the hull."
+description = "Pays back half the hull. Free repairs from 85% hull up."
 premium_ratio = 0.03
 payout_ratio = 0.5
+covers_repairs = true
+repairs_from = 0.85
 
 [sub_resource type="Resource" id="Insurance_full"]
 script = ExtResource("3_insurance")
 display_name = "Full"
-description = "Pays back 90% of the hull and the modules."
+description = "Pays back 90% of the hull and the modules. Free repairs from 70% hull up."
 premium_ratio = 0.07
 payout_ratio = 0.9
 covers_modules = true
+covers_repairs = true
+repairs_from = 0.7
 
 [resource]
 script = ExtResource("1_economy")
@@ -64,7 +88,7 @@ market_depth = Dictionary[int, float]({
 5: 200.0,
 6: 120.0
 })
-hulls = Array[ExtResource("5_hull")]([SubResource("Hull_bucket"), SubResource("Hull_commuter"), SubResource("Hull_crab"), SubResource("Hull_harvester")])
+hulls = Array[ExtResource("5_hull")]([SubResource("Hull_bucket"), SubResource("Hull_commuter"), SubResource("Hull_crab"), SubResource("Hull_harvester"), SubResource("Hull_sparrowhawk"), SubResource("Hull_harrier")])
 room_prices = Dictionary[int, int]({
 0: 4000,
 1: 1500,
@@ -72,7 +96,15 @@ room_prices = Dictionary[int, int]({
 3: 1200,
 4: 1000,
 5: 6500,
-6: 7500
+6: 7500,
+7: 9000,
+8: 7000,
+9: 5000,
+10: 8000,
+11: 7500,
+12: 4000,
+13: 5000,
+14: 6000
 })
 hardpoint_prices = Dictionary[int, int]({
 0: 2500,
@@ -106,6 +138,6 @@ soft_point_prices = Dictionary[int, int]({
 })
 computer_prices = Dictionary[int, int]({
 0: 1000,
-1: 8000
+2: 6000
 })
 insurance_plans = Array[ExtResource("3_insurance")]([SubResource("Insurance_none"), SubResource("Insurance_basic"), SubResource("Insurance_full")])

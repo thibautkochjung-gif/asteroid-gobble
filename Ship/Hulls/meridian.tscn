@@ -552,21 +552,25 @@ starting_layout = Array[int]([4, 4, 4, 2])
 position = Vector2(36, 0)
 script = ExtResource("18_slot")
 size = Vector2(36, 72)
+opening = 1
 
 [node name="Slot2" type="Marker2D" parent="Rooms" unique_id=1100174219]
 position = Vector2(-26, 0)
 script = ExtResource("18_slot")
 size = Vector2(64, 72)
+opening = 2
 
 [node name="Slot3" type="Marker2D" parent="Rooms" unique_id=1100182138]
 position = Vector2(-75, 0)
 script = ExtResource("18_slot")
 size = Vector2(24, 72)
+opening = 1
 
 [node name="Slot4" type="Marker2D" parent="Rooms" unique_id=552306340]
 position = Vector2(-102, 0)
 script = ExtResource("18_slot")
 size = Vector2(22, 60)
+opening = 2
 
 [node name="Hangar" type="Node2D" parent="." unique_id=1100190057 node_paths=PackedStringArray("ship", "rooms", "intake", "left_door_collision", "right_door_collision")]
 script = ExtResource("12_hangar")

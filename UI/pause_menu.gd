@@ -23,6 +23,7 @@ var _soft_point_pickers: Array[OptionButton] = []
 @onready var refuel_button: Button = %RefuelButton
 @onready var empty_cargo_button: Button = %EmptyCargoButton
 @onready var resume_button: Button = %ResumeButton
+@onready var panel: PanelContainer = $Panel
 
 
 func _ready() -> void:
@@ -39,6 +40,9 @@ func _ready() -> void:
 	empty_cargo_button.pressed.connect(rooms.empty_cargo)
 	rooms.layout_changed.connect(_refresh_slot_rows)
 	hardpoints.layout_changed.connect(_refresh_hardpoint_rows)
+	# Big ships have many rows: keep the panel on screen (UiFit).
+	panel.resized.connect(_fit_panel)
+	get_viewport().size_changed.connect(_fit_panel)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -215,3 +219,7 @@ func _get_binding_text(action: StringName) -> String:
 		return "unbound"
 
 	return events[0].as_text()
+
+
+func _fit_panel() -> void:
+	UiFit.shrink_centered(panel, get_viewport().get_visible_rect().size)

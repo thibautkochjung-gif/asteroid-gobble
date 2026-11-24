@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Ship/SoftPoints/magnetic_picker.gd" id="1_script"]
+
+[node name="MagneticPicker" type="Node2D"]
+z_index = 1
+script = ExtResource("1_script")
+footprint = Rect2(0, -4, 6, 8)
+dry_mass = 0.5
+hold_time = 0.05
+body_color = Color(0.55, 0.51, 0.42, 1)

@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="ComputerModule" format=3]
+
+[ext_resource type="Script" path="res://Ship/Computer/computer_module.gd" id="1_module"]
+
+[resource]
+script = ExtResource("1_module")
+model = 2
+display_name = "Trajectory computer"
+can_predict_trajectory = true

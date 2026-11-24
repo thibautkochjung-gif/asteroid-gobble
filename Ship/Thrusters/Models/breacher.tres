@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="ThrusterModel" format=3]
+
+[ext_resource type="Script" path="res://Ship/Thrusters/thruster_model.gd" id="1_model"]
+
+[resource]
+script = ExtResource("1_model")
+model = 3
+display_name = "Breacher"
+maker = "Ceres Defence Surplus"
+maker_short = "CDS"
+description = "Military surplus. 80% more push, burns fuel fast, heavy. The plume is long and wide: mind what's behind you."
+price_ratio = 3.0
+thrust_ratio = 1.8
+fuel_ratio = 2.7
+toughness_ratio = 1.5
+mass_per_kilothrust = 0.35
+flame_length = 1.7
+flame_width = 1.35
+recolor = true
+core_color = Color(1.0, 1.0, 1.0, 1)
+mid_color = Color(1.0, 0.416, 0.063, 1)
+outer_color = Color(0.627, 0.063, 0.02, 1)
+hot_mid_color = Color(1.0, 0.878, 0.753, 1)
+hot_outer_color = Color(1.0, 0.188, 0.063, 1)
+flicker = 0.25
+distortion = 0.6
+exhaust_push_ratio = 0.3
+exhaust_burn_rate = 0.6

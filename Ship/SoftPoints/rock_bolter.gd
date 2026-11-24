@@ -166,6 +166,10 @@ func _physics_process(delta: float) -> void:
 		queue_redraw()
 
 
+func has_variable_mass() -> bool:
+	return true
+
+
 func get_mass() -> float:
 	if is_instance_valid(welded):
 		return dry_mass + welded.mass

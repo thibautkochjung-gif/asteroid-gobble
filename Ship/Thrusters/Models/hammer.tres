@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="ThrusterModel" format=3]
+
+[ext_resource type="Script" path="res://Ship/Thrusters/thruster_model.gd" id="1_model"]
+
+[resource]
+script = ExtResource("1_model")
+model = 2
+display_name = "Hammer"
+maker = "Garrow"
+maker_short = "Garrow"
+description = "30% more push for a bit more fuel."
+price_ratio = 2.0
+thrust_ratio = 1.3
+fuel_ratio = 1.5
+mass_per_kilothrust = 0.15
+flame_length = 1.25
+flame_width = 1.1
+recolor = true
+core_color = Color(1.0, 0.941, 0.753, 1)
+mid_color = Color(1.0, 0.478, 0.102, 1)
+outer_color = Color(0.753, 0.102, 0.02, 1)
+hot_mid_color = Color(1.0, 0.847, 0.627, 1)
+hot_outer_color = Color(1.0, 0.29, 0.125, 1)
+flicker = 0.18
+distortion = 0.45
+exhaust_push_ratio = 0.2
+exhaust_burn_rate = 0.3

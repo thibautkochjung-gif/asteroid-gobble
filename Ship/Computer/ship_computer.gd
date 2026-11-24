@@ -10,6 +10,8 @@ extends Node
 #   Spin is neither matched nor added. The order keeps the match until the player takes over or the
 #   target is gone.
 # - Settling, always on: a speed or a spin that is almost zero is brought to zero.
+# - Trajectory (computers with can_predict_trajectory): handled by the TrajectoryComputer child
+#   this node adds in _ready().
 #
 # The player always wins: any movement input ends the order, and the computer stays quiet while
 # the input lasts. ShipMovement calls steer() every physics frame, after reading the player and
@@ -59,6 +61,8 @@ func _ready() -> void:
 
 	if module == null:
 		module = ComputerModule.new()
+
+	_add_trajectory()
 
 
 func _physics_process(_delta: float) -> void:
@@ -114,6 +118,11 @@ func can_trim() -> bool:
 	return module.can_auto_trim
 
 
+## The last trimmed burn had to settle for the closest burn instead of a clean one (the cockpit's TRIM light).
+func is_trim_degraded() -> bool:
+	return _is_trim_degraded
+
+
 # Called by ShipMovement instead of firing thrusters by role, when the computer can trim.
 # `intent` is the player's input in the ship's own frame, each part in -1..1:
 # x = forward (+) / backward (-), y = strafe right (+) / left (-), z = turn right (+) / left (-).
@@ -154,6 +163,17 @@ func trim(thrusters: Array[Thruster], intent: Vector3) -> void:
 	if is_degraded != _is_trim_degraded:
 		_is_trim_degraded = is_degraded
 		message.emit("Computer: trim degraded" if is_degraded else "Computer: trim restored")
+
+
+# The trajectory display and slow motion. Always there: it stays idle unless the module can
+# predict, so swapping computers at the mechanic needs nothing else.
+func _add_trajectory() -> void:
+	var trajectory := TrajectoryComputer.new()
+	trajectory.name = "Trajectory"
+	trajectory.ship = ship
+	trajectory.computer = self
+	trajectory.damage = ship.get_node_or_null(^"ShipDamage") as ShipDamage
+	add_child(trajectory)
 
 
 func _start_kill() -> void:

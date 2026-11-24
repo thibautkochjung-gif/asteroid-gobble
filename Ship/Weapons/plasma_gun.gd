@@ -9,6 +9,8 @@ extends HardpointWeapon
 # Damage is stored on the cell (Asteroid.add_damage): if the beam slips off and comes back within
 # Asteroid.damage_memory_time, the cell picks up where it left off.
 # Releasing the button ends the shot: the next one winds up again.
+# Gems don't burn: the beam stops on a gem cell and does nothing to it. That makes the plasma gun the
+# tool for burning rock off a stone without losing any of it.
 
 enum State { IDLE, WINDING_UP, ACTIVE }
 
@@ -118,6 +120,9 @@ func _get_hits() -> Array[Dictionary]:
 func _burn(hit: Dictionary, burn_time: float) -> void:
 	var asteroid: Asteroid = hit["asteroid"]
 	var cell: Vector2i = hit["cell"]
+
+	if CellMaterials.is_gem(asteroid.cells[cell]):
+		return
 
 	if not asteroid.add_damage(cell, burn_time / (vaporize_time * asteroid.get_hardness(cell))):
 		return

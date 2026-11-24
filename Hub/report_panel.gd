@@ -8,7 +8,7 @@ var _report: Dictionary
 
 
 func _init(report: Dictionary) -> void:
-	super("BACK ABOARD" if report.get("outcome") == "docked" else "SHIP LOST")
+	super("BACK ABOARD" if report.get("outcome") == "docked" else "SHIP LOST", "Berth 6 · run report")
 	_report = report
 
 
@@ -27,14 +27,28 @@ func _build() -> void:
 				var value: int = GameState.get_sale_quote(ore_id, units).revenue
 				body.add_child(HubStyle.label("%s   %d u   about %s" % [CellMaterials.get_material(ore_id).display_name, roundi(units), HubStyle.format_credits(value)], 17))
 
+		var stones: Array = _report.get("stones", [])
+
+		for stone: Vector2i in stones:
+			any = true
+			var gem_name := CellMaterials.get_material(stone.x).display_name
+			body.add_child(HubStyle.label("%s, %d cells   about %s" % [gem_name, stone.y, HubStyle.format_credits(GameState.get_gem_quote(stone.x, stone.y))], 17))
+
 		if not any:
 			body.add_child(HubStyle.label("Empty hold.", 17))
 
 		body.add_child(HubStyle.label("Ore goes to your bay at the station. Sell it at the exchange.", 14, HubStyle.DIM))
 
 		var hull: float = _report.get("hull", 1.0)
-		var hull_color := HubStyle.BAD if hull < GameState.ECONOMY.repair_reminder_threshold else HubStyle.TEXT
+		var hull_after: float = _report.get("hull_after", hull)
+		var hull_color := HubStyle.BAD if hull_after < GameState.ECONOMY.repair_reminder_threshold else HubStyle.TEXT
 		body.add_child(HubStyle.label("Hull %d%%" % roundi(hull * 100.0), 17, hull_color))
+
+		if hull_after > hull:
+			body.add_child(HubStyle.label("The insurer's mechanics repaired it to %d%%, free." % roundi(hull_after * 100.0), 15, HubStyle.GOOD))
+		elif _report.get("repair_floor", 1.0) < 1.0:
+			var floor_text := "%d%%" % roundi(_report.repair_floor * 100.0)
+			body.add_child(HubStyle.label("Too damaged for free repairs. Pay the mechanic up to %s, the insurer covers the rest." % floor_text, 14, HubStyle.DIM))
 	else:
 		body.add_child(HubStyle.label("The cargo is gone.", 17, HubStyle.BAD))
 		var payout: int = _report.get("payout", 0)
@@ -45,11 +59,17 @@ func _build() -> void:
 			body.add_child(HubStyle.label("It was your last ship: the Union lends you a Bucket.", 14, HubStyle.DIM))
 
 	_build_contracts()
+
+	var calls: Dictionary = _report.get("newsletter", {})
+
+	if not calls.is_empty():
+		body.add_child(HubStyle.label("The Belt Ledger got %d of its %d calls right." % [calls.right, calls.calls], 15))
+
 	body.add_child(HubStyle.label("Fees this run: %s" % HubStyle.format_credits(_report.get("fees", 0)), 17))
 
-	var ok := HubStyle.button("OK", 18)
+	var ok := HubStyle.primary("OK")
 	ok.pressed.connect(close_panel)
-	body.add_child(ok)
+	add_footer(ok)
 
 
 # What the guild paid, what was handed in, and the rush deliveries that ran out.

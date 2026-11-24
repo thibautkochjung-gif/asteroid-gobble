@@ -9,8 +9,9 @@ extends Node2D
 # first the shell (walls, floor), then what's inside (_draw_contents, overridden by each type).
 
 signal contents_changed
+signal message(text: String) # For the cockpit terminal (ShipRooms relays it)
 
-enum Type { SMELTER, INGOT_HOLD, FUEL_TANK, AMMO, ORE_BIN, FLASH_SMELTER, RECLAIM_SMELTER } # New types go at the end: scenes store them as numbers
+enum Type { SMELTER, INGOT_HOLD, FUEL_TANK, AMMO, ORE_BIN, FLASH_SMELTER, RECLAIM_SMELTER, GYRO, FAB_SHOP, ICE_STILL, SOUNDING, REPAIR, SPECIMEN, CACHE_CHUTE, MULE_BAY } # New types go at the end: scenes store them as numbers
 
 const TYPE_NAMES := {
 	Type.SMELTER: "Smelter",
@@ -20,7 +21,17 @@ const TYPE_NAMES := {
 	Type.ORE_BIN: "Ore bin",
 	Type.FLASH_SMELTER: "Flash smelter",
 	Type.RECLAIM_SMELTER: "Reclaim smelter",
+	Type.GYRO: "Gyro room",
+	Type.FAB_SHOP: "Fab shop",
+	Type.ICE_STILL: "Ice still",
+	Type.SOUNDING: "Sounding room",
+	Type.REPAIR: "Weld shop",
+	Type.SPECIMEN: "Specimen room",
+	Type.CACHE_CHUTE: "Cache chute",
+	Type.MULE_BAY: "Mule bay",
 }
+# Rooms with a hatch to the outside: only for a slot with an opening (RoomSlot.opening)
+const NEEDS_OPENING: Array[Type] = [Type.CACHE_CHUTE, Type.MULE_BAY]
 
 const TEXEL: float = 2.0 # One art pixel, in px. Everything is drawn on this grid
 const FLOOR_LINE_SPACING: int = 4 # In texels
@@ -34,6 +45,9 @@ const FLOOR_LINE_SPACING: int = 4 # In texels
 
 var ship_rooms: ShipRooms # Set by ShipRooms before add_child()
 var size: Vector2 = Vector2(34, 48) # Set by ShipRooms before add_child(). In px, centred on the origin
+var opening_direction := Vector2.ZERO # Set by ShipRooms: toward the outside of the hull (RoomSlot.get_opening_direction). ZERO: none
+var settings_key: String = "" # Set by ShipRooms: where the ship menu saves this room's settings (ShipLoadout.module_settings)
+var is_on: bool = true # Rooms with a switch (has_switch) can be turned off in the ship menu. Saved in the settings
 
 
 func _ready() -> void:
@@ -43,6 +57,10 @@ func _ready() -> void:
 func _draw() -> void:
 	_draw_shell()
 	_draw_contents()
+
+
+static func needs_opening(type: int) -> bool:
+	return NEEDS_OPENING.has(type)
 
 
 func get_room_rect() -> Rect2:
@@ -76,6 +94,31 @@ func get_status_text() -> String:
 # Called right before the room is swapped out: whatever it held is lost.
 func clear_contents() -> void:
 	pass
+
+
+# A line for the cockpit terminal, under the cargo lines. Empty: none.
+func get_terminal_line() -> String:
+	return ""
+
+
+# --- Settings (ship menu, Modules tab)
+# Rooms that work on their own (the fab shop, the ice still, the weld shop) have an on/off switch,
+# so the player can choose which one gets the rock. Subclasses add their own settings on top.
+
+
+func has_switch() -> bool:
+	return false
+
+
+func get_settings() -> Dictionary:
+	if has_switch():
+		return { "on": is_on }
+
+	return {}
+
+
+func apply_settings(settings: Dictionary) -> void:
+	is_on = settings.get("on", true)
 
 
 # --- Taking chunks from the hold

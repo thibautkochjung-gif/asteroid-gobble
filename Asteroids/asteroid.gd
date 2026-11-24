@@ -9,6 +9,10 @@ extends RigidBody2D
 # Composition: about half the cells are tough rock, the rest soft rock, in patches and seams.
 # Some asteroids (valuable_chance) also hold clusters of one ore. Every asteroid has an ore_type,
 # even without ore cells: its rock carries traces of that ore, which the smelter recovers.
+# ore_type is always a valuable ore. Water ice is the exception to "one ore per rock": about a
+# quarter of all rocks hold small veins of it, whatever their ore_type (AsteroidBlueprint).
+# Ice is seen and revealed like ore, but the ore count, the heat map and scan_found_ore only
+# follow the valuable ore: ice alone doesn't make a rock worth mining.
 # Ore can only be seen within visible_depth layers of open space (the "band"). Deeper ore is drawn
 # as tough rock until cuts bring open space close enough. Once seen, it stays seen, in chunks too.
 # The cells deeper than the band are the core: drawn darker, as a fog of war.
@@ -72,13 +76,15 @@ var revealed_ore: Dictionary[Vector2i, bool] = {} # Ore cells the player has see
 var heat_cells: Dictionary[Vector2i, bool] = {} # Ore cells a basic scanner picked up: shown as a blurry heat map (ScanOverlay), not exactly
 var scanned_cells: Dictionary[Vector2i, bool] = {} # Cells a scanner's sweep has crossed, ore or not. Chunks keep them
 var scan_found_ore: bool = false # A scanner's sweep has crossed an ore cell of this rock
-var ore_type: int = CellMaterials.Id.NICKEL_IRON # Rolled at generation, inherited by chunks
+var ore_type: int = CellMaterials.Id.IRON # Rolled at generation, inherited by chunks
 var look_seed: int = 0 # Flecks, facets and cracks. Inherited by chunks
 var inherited_look: AsteroidLook # Set by the parent before add_child() when this is a chunk
 var damage: Dictionary[Vector2i, float] = {} # Cell -> share of the work needed to destroy it, 0..1
 var generation_seed: int = 0 # 0 = random. Set it for a rock that comes out the same every time
 var blueprint: AsteroidBlueprint # Set before add_child() by the AsteroidField: already built, on a thread
 var field_id: int = -1 # Set by the AsteroidField: which planned rock this is. -1 = hand placed or a chunk
+var charted: bool = false # The player has seen it (on screen once): it shows on the map. Chunks inherit it
+var ore_signal: bool = false # A sounding room's pulse picked up ore in it (SoundingRoom). The radar shows it apart
 var was_cut: bool = false # True once a cell left this body. The AsteroidField keeps cut rocks loaded
 var space_parent: Node # Where cut-off chunks go. Null = this body's parent. Set while the body rides on something (bolted to a ship by a RockBolter, held by a CacheBuoy): chunks go to space, not into the ship
 var draw_offset: Vector2 = Vector2.ZERO: # Visual only (px): the physics body doesn't move. The Grinder shakes the chunk it works on with it
@@ -99,7 +105,9 @@ var _rng := RandomNumberGenerator.new()
 var _removed: Array[Vector2i] = [] # Cells gone since the last _apply_cell_changes()
 var _cell_sum := Vector2.ZERO # Sum of the cell centres, in cell units. Kept up to date: the centre without a loop
 var _bound_center := Vector2.ZERO # Cell units. The centre _bound_radius was measured from. Fixed: cells only go away
-var _ore_count: int = 0 # Ore cells left, seen or not
+var _ore_count: int = 0 # Valuable ore cells left (ore_type), seen or not
+var _ice_count: int = 0 # Water ice cells left, seen or not
+var _gem_count: int = 0 # Gem cells left, seen or not
 var _bound_radius: float = 0.0 # px, from the centre to the farthest cell at creation. Cells only go away, so it stays an upper bound
 
 
@@ -120,6 +128,7 @@ func _ready() -> void:
 
 	_look.create_gpu_resources()
 	_look.set_shades(outline_color, core_shade, edge_shade)
+	_look.set_draw_rect(_look.get_draw_rect(cell_size))
 	material = _look.material
 
 	refresh_counts()
@@ -162,12 +171,18 @@ func make_blueprint() -> AsteroidBlueprint:
 func refresh_counts() -> void:
 	_cell_sum = Vector2.ZERO
 	_ore_count = 0
+	_ice_count = 0
+	_gem_count = 0
 
 	for cell in cells:
 		_cell_sum += Vector2(cell) + Vector2(0.5, 0.5)
 
 		if cells[cell] == ore_type:
 			_ore_count += 1
+		elif cells[cell] == CellMaterials.Id.WATER_ICE:
+			_ice_count += 1
+		elif CellMaterials.is_gem(cells[cell]):
+			_gem_count += 1
 
 	var center := _cell_sum / cells.size()
 	var farthest := 0.0
@@ -198,7 +213,7 @@ func _set_up_from_cells() -> void:
 	var newly_revealed: Array[Vector2i] = []
 
 	for cell in _band:
-		if cells[cell] == ore_type and not revealed_ore.has(cell):
+		if CellMaterials.is_hidden_when_buried(cells[cell]) and not revealed_ore.has(cell):
 			revealed_ore[cell] = true
 			newly_revealed.append(cell)
 
@@ -247,6 +262,12 @@ func remove_cell(cell: Vector2i) -> void:
 	_request_changes()
 
 
+# True once the player changed this rock: cut, or crossed by a scanner. The AsteroidField keeps
+# such rocks loaded, and saves them in fields with beacons (FieldChanges).
+func has_player_changes() -> bool:
+	return was_cut or not scanned_cells.is_empty() or not heat_cells.is_empty()
+
+
 # Adds to a cell's damage (1 = destroyed) and restarts its memory.
 # Returns true once the cell is destroyed. The caller decides what that means: the plasma gun
 # vaporizes it, the drill breaks it off.
@@ -285,10 +306,67 @@ func get_cell_color(cell: Vector2i) -> Color:
 	return CellMaterials.get_material(get_display_id(cell)).color
 
 
-# True if this body still holds ore cells, seen or not. For the scanner and the radar, later,
-# and the magnetic clamp (it only grips rocks with ore inside).
+# True if this body still holds valuable ore cells, seen or not. Water ice doesn't count.
+# For the scanner and the radar, later, the magnetic clamp (it only grips rocks with ore inside)
+# and the claim contracts.
 func has_ore_cells() -> bool:
 	return _ore_count > 0
+
+
+# True if this body still holds water ice cells, seen or not. For the fuel modules, later.
+func has_ice_cells() -> bool:
+	return _ice_count > 0
+
+
+# True if this body holds gem cells, seen or not. A chunk with a gem in it goes to a specimen room
+# whole: the grinder, the smelter and the ore bins won't take it.
+func has_gem_cells() -> bool:
+	return _gem_count > 0
+
+
+func get_gem_cell_count() -> int:
+	return _gem_count
+
+
+# The gem most of its gem cells are made of. -1 without gems.
+func get_main_gem() -> int:
+	var counts: Dictionary[int, int] = {}
+	var best := -1
+
+	for cell in cells:
+		var id: int = cells[cell]
+
+		if CellMaterials.is_gem(id):
+			counts[id] = counts.get(id, 0) + 1
+
+			if best < 0 or counts[id] > counts[best]:
+				best = id
+
+	return best
+
+
+# Valuable ore cells the player has seen. revealed_ore also holds seen ice.
+func get_revealed_ore_count() -> int:
+	var count := 0
+
+	for cell in revealed_ore:
+		if cells.get(cell, -1) == ore_type:
+			count += 1
+
+	return count
+
+
+# Gem cells the player has seen (a cut, a precision scanner), by gem: CellMaterials.Id -> cells.
+func get_revealed_gem_cells() -> Dictionary[int, int]:
+	var counts: Dictionary[int, int] = {}
+
+	for cell in revealed_ore:
+		var id: int = cells.get(cell, -1)
+
+		if id >= 0 and CellMaterials.is_gem(id):
+			counts[id] = counts.get(id, 0) + 1
+
+	return counts
 
 
 # A random cell among the candidates, soft ones much more likely (weight 1 / hardness²).
@@ -296,7 +374,8 @@ func pick_soft_cell(candidates: Array[Vector2i]) -> Vector2i:
 	return candidates[_pick_soft_index(candidates)]
 
 
-# Reveals every ore cell within radius (px) of a global point, however deep. For the survey probe.
+# Reveals every ore cell (ice included) within radius (px) of a global point, however deep. For the
+# survey probe.
 # Returns how many cells were revealed just now.
 func reveal_ore_near(global_point: Vector2, radius: float) -> int:
 	var center := to_local(global_point) / cell_size
@@ -304,7 +383,7 @@ func reveal_ore_near(global_point: Vector2, radius: float) -> int:
 	var newly_revealed: Array[Vector2i] = []
 
 	for cell in cells:
-		if cells[cell] != ore_type or revealed_ore.has(cell):
+		if not CellMaterials.is_hidden_when_buried(cells[cell]) or revealed_ore.has(cell):
 			continue
 
 		if (Vector2(cell) + Vector2(0.5, 0.5)).distance_squared_to(center) <= radius_cells * radius_cells:
@@ -317,18 +396,18 @@ func reveal_ore_near(global_point: Vector2, radius: float) -> int:
 	return newly_revealed.size()
 
 
-# Ore cells left in this body, seen or not. For the precision scanner's estimate.
+# Valuable ore cells left in this body, seen or not. For the precision scanner's estimate.
 func get_ore_cell_count() -> int:
 	return _ore_count
 
 
-# Reveals the ore cells among these, however deep. For the precision scanner.
+# Reveals the ore cells (ice included) among these, however deep. For the precision scanner.
 # Returns how many cells were revealed just now.
 func reveal_ore_cells(cell_list: Array[Vector2i]) -> int:
 	var newly_revealed: Array[Vector2i] = []
 
 	for cell in cell_list:
-		if cells.get(cell, -1) != ore_type or revealed_ore.has(cell):
+		if not cells.has(cell) or not CellMaterials.is_hidden_when_buried(cells[cell]) or revealed_ore.has(cell):
 			continue
 
 		revealed_ore[cell] = true
@@ -350,7 +429,7 @@ func mark_scanned(cell_list: Array[Vector2i]) -> void:
 
 		scanned_cells[cell] = true
 
-		if cells[cell] == ore_type:
+		if cells[cell] == ore_type or CellMaterials.is_gem(cells[cell]):
 			scan_found_ore = true
 
 
@@ -362,13 +441,16 @@ func get_scan_coverage() -> float:
 	return float(scanned_cells.size()) / cells.size()
 
 
-# Marks the ore cells among these as picked up by a basic scanner: ScanOverlay shows them as a
+# Marks the ore and gem cells among these as picked up by a basic scanner: ScanOverlay shows them as a
 # blurry heat map. Stays for good, and chunks keep it. Returns how many cells were added.
 func add_heat(cell_list: Array[Vector2i]) -> int:
 	var added := 0
 
 	for cell in cell_list:
-		if cells.get(cell, -1) != ore_type or revealed_ore.has(cell) or heat_cells.has(cell):
+		var id: int = cells.get(cell, -1)
+		var is_hidden_find := id == ore_type or id >= 0 and CellMaterials.is_gem(id) # Ore or gems
+
+		if not is_hidden_find or revealed_ore.has(cell) or heat_cells.has(cell):
 			continue
 
 		heat_cells[cell] = true
@@ -800,7 +882,7 @@ func _apply_cell_changes() -> Array[Asteroid]:
 	var newly_revealed: Array[Vector2i] = []
 
 	for cell in newly_banded:
-		if cells[cell] == ore_type and not revealed_ore.has(cell):
+		if CellMaterials.is_hidden_when_buried(cells[cell]) and not revealed_ore.has(cell):
 			revealed_ore[cell] = true
 			newly_revealed.append(cell)
 
@@ -1172,6 +1254,7 @@ func _cut_out(part: Array[Vector2i]) -> Asteroid:
 			chunk.damage[cell] = damage[cell]
 			chunk._damage_memory_left[cell] = _damage_memory_left[cell]
 
+	chunk.charted = charted
 	_erase_cells(part)
 	space.add_child(chunk)
 	return chunk
@@ -1187,6 +1270,10 @@ func _erase_cells(part: Array[Vector2i]) -> void:
 func _erase_cell(cell: Vector2i) -> void:
 	if cells[cell] == ore_type:
 		_ore_count -= 1
+	elif cells[cell] == CellMaterials.Id.WATER_ICE:
+		_ice_count -= 1
+	elif CellMaterials.is_gem(cells[cell]):
+		_gem_count -= 1
 
 	_cell_sum -= Vector2(cell) + Vector2(0.5, 0.5)
 	cells.erase(cell)

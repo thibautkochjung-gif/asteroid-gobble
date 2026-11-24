@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="ThrusterModel" format=3]
+
+[ext_resource type="Script" path="res://Ship/Thrusters/thruster_model.gd" id="1_model"]
+
+[resource]
+script = ExtResource("1_model")
+model = 5
+display_name = "Ion Drift"
+maker = "Halcyon"
+maker_short = "Halcyon"
+fits = 1
+description = "Weak, but uses a seventh of the fuel. For the long cruise back to the mothership. No hot exhaust."
+price_ratio = 3.0
+thrust_ratio = 0.4
+fuel_ratio = 0.133
+mass_per_kilothrust = -0.1
+hot_exhaust = false
+flame_length = 1.6
+flame_width = 0.6
+recolor = true
+core_color = Color(0.878, 0.957, 1.0, 1)
+mid_color = Color(0.31, 0.69, 1.0, 1)
+outer_color = Color(0.102, 0.31, 0.816, 1)
+hot_mid_color = Color(0.502, 0.784, 1.0, 1)
+hot_outer_color = Color(0.165, 0.376, 0.878, 1)
+brightness = 0.8
+flicker = 0.02
+distortion = 0.05

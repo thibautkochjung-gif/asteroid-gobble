@@ -155,6 +155,10 @@ func _get_unit_name() -> String:
 	return "u" if cargo == CargoCanister.Cargo.INGOTS else "cells"
 
 
+func has_variable_mass() -> bool:
+	return true
+
+
 func _get_load_mass() -> float:
 	if not has_canister:
 		return 0.0

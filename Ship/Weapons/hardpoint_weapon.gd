@@ -27,6 +27,7 @@ enum Type {
 	SMART_TRACTOR_BEAM,
 	BREACHING_LANCE,
 	DEFLECTOR_PROW,
+	DISCOMBOBULATOR,
 } # New types go at the end: scenes store them as numbers
 
 const TYPE_NAMES := {
@@ -44,6 +45,7 @@ const TYPE_NAMES := {
 	Type.SMART_TRACTOR_BEAM: "Smart tractor beam",
 	Type.BREACHING_LANCE: "Breaching lance",
 	Type.DEFLECTOR_PROW: "Deflector prow",
+	Type.DISCOMBOBULATOR: "Discombobulator",
 }
 
 # Shared by every weapon that has a second function (tractor push/pull, net tow).

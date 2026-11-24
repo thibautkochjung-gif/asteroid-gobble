@@ -13,8 +13,8 @@ const MAX_ACTIVE: int = 2
 
 # Ores asked for at each rank: rarer ores come with a better rank.
 const ORES_BY_TIER: Dictionary[int, Array] = {
-	1: [CellMaterials.Id.WATER_ICE, CellMaterials.Id.NICKEL_IRON, CellMaterials.Id.COBALT],
-	2: [CellMaterials.Id.NICKEL_IRON, CellMaterials.Id.COBALT, CellMaterials.Id.GOLD],
+	1: [CellMaterials.Id.WATER_ICE, CellMaterials.Id.IRON, CellMaterials.Id.COBALT],
+	2: [CellMaterials.Id.IRON, CellMaterials.Id.COBALT, CellMaterials.Id.GOLD],
 	3: [CellMaterials.Id.COBALT, CellMaterials.Id.GOLD, CellMaterials.Id.PLATINUM],
 }
 
@@ -26,6 +26,7 @@ const TYPE_WEIGHTS: Dictionary[Contract.Type, float] = {
 	Contract.Type.SURVEY: 1.0,
 	Contract.Type.SPECIMEN_TOW: 1.0,
 	Contract.Type.CLAIM_MARKERS: 1.0,
+	Contract.Type.CORE_SAMPLE: 1.0,
 }
 
 var offers: Array[Contract] = []
@@ -189,6 +190,14 @@ func make_contract(type: Contract.Type, rank: int) -> Contract:
 			var cells := cells_by_tier[tier - 1]
 			contract.target = snappedf(_rng.randi_range(cells.x, cells.y), 10.0)
 			contract.reward = _round_reward(contract.target * economy.tow_reward_per_cell + 300.0 * tier)
+		Contract.Type.CORE_SAMPLE:
+			var sample_ores: Array = ORES_BY_TIER[tier].filter(func(id: int) -> bool: return id != CellMaterials.Id.WATER_ICE)
+			contract.ore_id = sample_ores[_rng.randi_range(0, sample_ores.size() - 1)]
+			var cells_by_tier: Array[Vector2i] = [Vector2i(8, 15), Vector2i(15, 30), Vector2i(25, 45)]
+			var cells := cells_by_tier[tier - 1]
+			contract.target = _rng.randi_range(cells.x, cells.y)
+			var price := GameState.get_base_price(contract.ore_id)
+			contract.reward = _round_reward(contract.target * price * economy.sample_premium + economy.sample_base_reward * tier)
 		Contract.Type.CLAIM_MARKERS:
 			contract.target = _rng.randi_range(2, 3)
 			contract.reward = _round_reward(contract.target * economy.claim_reward_per_beacon * tier)

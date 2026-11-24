@@ -682,16 +682,19 @@ fixed = true
 position = Vector2(-6, 0)
 script = ExtResource("18_slot")
 size = Vector2(60, 72)
+opening = 1
 
 [node name="AftHoldSlot" type="Marker2D" parent="Rooms" unique_id=1550945646]
 position = Vector2(-90, 0)
 script = ExtResource("18_slot")
 size = Vector2(60, 72)
+opening = 2
 
 [node name="FuelSlot" type="Marker2D" parent="Rooms" unique_id=845144428]
 position = Vector2(-178, 0)
 script = ExtResource("18_slot")
 size = Vector2(28, 56)
+opening = 1
 
 [node name="Hangar" type="Node2D" parent="." unique_id=330200964 node_paths=PackedStringArray("ship", "rooms", "intake", "left_door_collision", "right_door_collision")]
 script = ExtResource("12_hangar")

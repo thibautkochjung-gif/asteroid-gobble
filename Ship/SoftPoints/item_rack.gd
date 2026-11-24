@@ -92,6 +92,10 @@ func get_launched() -> Array[SpaceProp]:
 	return alive
 
 
+func has_variable_mass() -> bool:
+	return true
+
+
 func _get_load_mass() -> float:
 	return count * item_mass
 

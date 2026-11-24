@@ -31,10 +31,22 @@ const PX_PER_KM: float = 1000.0
 
 @export_group("Ores")
 ## Ore weights at depth 0 and at depth_km, keyed by CellMaterials.Id. Linear in between.
-@export var ore_weights_top: Dictionary[int, float] = { 2: 50.0, 3: 30.0, 4: 15.0, 5: 2.0, 6: 0.0 }
-@export var ore_weights_bottom: Dictionary[int, float] = { 2: 15.0, 3: 25.0, 4: 25.0, 5: 10.0, 6: 5.0 }
+## Valuable ores only: water ice (2) doesn't depend on depth, and any weight given to it is ignored.
+@export var ore_weights_top: Dictionary[int, float] = { 3: 30.0, 4: 15.0, 5: 2.0, 6: 0.0 }
+@export var ore_weights_bottom: Dictionary[int, float] = { 3: 25.0, 4: 25.0, 5: 10.0, 6: 5.0 }
 ## No ore of this kind above this depth (km). Its weight ramps up from there to ore_weights_bottom.
 @export var ore_min_depth: Dictionary[int, float] = { 6: 33.0 }
+
+@export_group("Gems")
+## Chance a rock holds a gem, at depth 0 and at depth_km. Linear in between. Gems are buried
+## below the visible band, so rocks too small for that never hold one.
+@export var gem_chance_top: float = 0.01
+@export var gem_chance_bottom: float = 0.15
+## Gem sizes × this at depth_km (×1 at depth 0).
+@export var gem_size_at_bottom: float = 3.5
+## Share of the gems that are rubies: none above ruby_min_depth (km), then up to the bottom value.
+@export var ruby_min_depth: float = 30.0
+@export var ruby_share_bottom: float = 0.45
 
 @export_group("Mothership route")
 @export var turnaround_depth: Vector2 = Vector2(80.0, 95.0) # km, deepest point of the route
@@ -90,11 +102,30 @@ func get_ore_ratio_factor(depth: float) -> float:
 	return lerpf(1.0, ore_ratio_at_bottom, get_depth_ratio(depth))
 
 
-# Weight of each ore at this depth, in CellMaterials.ORES order.
+func get_gem_chance(depth: float) -> float:
+	return lerpf(gem_chance_top, gem_chance_bottom, get_depth_ratio(depth))
+
+
+func get_gem_size_factor(depth: float) -> float:
+	return lerpf(1.0, gem_size_at_bottom, get_depth_ratio(depth))
+
+
+func get_ruby_share(depth: float) -> float:
+	if depth < ruby_min_depth:
+		return 0.0
+
+	return lerpf(0.0, ruby_share_bottom, inverse_lerp(ruby_min_depth, depth_km, minf(depth, depth_km)))
+
+
+# Weight of each ore at this depth, in CellMaterials.ORES order. Always 0 for water ice.
 func get_ore_weights(depth: float) -> PackedFloat32Array:
 	var weights := PackedFloat32Array()
 
 	for ore in CellMaterials.ORES:
+		if not CellMaterials.is_valuable_ore(ore):
+			weights.append(0.0)
+			continue
+
 		var top: float = ore_weights_top.get(ore, 0.0)
 		var bottom: float = ore_weights_bottom.get(ore, 0.0)
 		var start: float = ore_min_depth.get(ore, 0.0)

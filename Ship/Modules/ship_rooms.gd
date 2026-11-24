@@ -6,8 +6,12 @@ extends Node2D
 # Other systems ask this node for fuel or cargo space instead of talking to rooms directly,
 # so they keep working whatever the current layout is.
 # Two kinds of cargo: ingots (smelted, liquid, in ingot holds) and raw cells (in ore bins).
+# Fuel: the fuel tank rooms, then the hull's own tanks (built_in_fuel_capacity, the Bucket's saddle
+# tanks), which aren't a room and can't be swapped. Their weight sits at built_in_fuel_center.
 
 signal layout_changed
+signal room_message(text: String) # A room's message, for the cockpit terminal
+signal sounding_pulse(reach: float) # A sounding room sent a pulse: the radar draws it
 
 # Paths + load() rather than preload(): the room scripts reference ShipRooms,
 # and loading lazily avoids a preload cycle.
@@ -19,16 +23,31 @@ const ROOM_SCENE_PATHS := {
 	Room.Type.ORE_BIN: "res://Ship/Modules/ore_bin_room.tscn",
 	Room.Type.FLASH_SMELTER: "res://Ship/Modules/flash_smelter_room.tscn",
 	Room.Type.RECLAIM_SMELTER: "res://Ship/Modules/reclaim_smelter_room.tscn",
+	Room.Type.GYRO: "res://Ship/Modules/gyro_room.tscn",
+	Room.Type.FAB_SHOP: "res://Ship/Modules/fab_shop_room.tscn",
+	Room.Type.ICE_STILL: "res://Ship/Modules/ice_still_room.tscn",
+	Room.Type.SOUNDING: "res://Ship/Modules/sounding_room.tscn",
+	Room.Type.REPAIR: "res://Ship/Modules/repair_room.tscn",
+	Room.Type.SPECIMEN: "res://Ship/Modules/specimen_room.tscn",
+	Room.Type.CACHE_CHUTE: "res://Ship/Modules/cache_chute_room.tscn",
+	Room.Type.MULE_BAY: "res://Ship/Modules/mule_bay_room.tscn",
 }
 
 @export var ship: RigidBody2D # Rooms with physics inside (the smelter) need the ship's motion
 @export var starting_layout: Array[Room.Type] = [Room.Type.ORE_BIN, Room.Type.ORE_BIN, Room.Type.FUEL_TANK]
+@export var built_in_fuel_capacity: float = 0.0 # The hull's own tanks. Set per ship
+@export var built_in_fuel_center: Vector2 = Vector2.ZERO # Where their weight sits, in the ship's space (ShipMass)
 
+var module_settings: Dictionary = {} # Settings key -> the room's settings. Set by ShipLoadout.apply()
+var drone_control: DroneControl # Made with the first mule bay: dispatches the mules, runs drone mode
 var slots: Array[RoomSlot] = []
 var rooms: Array[Room] = [] # Same index as slots. null = empty slot
+var built_in_fuel: float = 0.0
 
 
 func _ready() -> void:
+	built_in_fuel = built_in_fuel_capacity
+
 	for child in get_children():
 		if child is RoomSlot:
 			slots.append(child)
@@ -56,9 +75,29 @@ func install_room(slot_index: int, type: Room.Type) -> void:
 	var room: Room = load(ROOM_SCENE_PATHS[type]).instantiate()
 	room.ship_rooms = self
 	room.size = slots[slot_index].size
+	room.opening_direction = slots[slot_index].get_opening_direction()
+	room.settings_key = get_settings_key(slot_index, type)
+	room.apply_settings(module_settings.get(room.settings_key, {}))
+	room.message.connect(room_message.emit)
+
+	if room is SoundingRoom:
+		(room as SoundingRoom).pulsed.connect(sounding_pulse.emit)
+
+	if room is MuleBayRoom and drone_control == null:
+		drone_control = DroneControl.new()
+		drone_control.rooms = self
+		drone_control.hardpoints = ship.get_node_or_null("Hardpoints") as ShipHardpoints if ship != null else null
+		add_child(drone_control)
+
 	slots[slot_index].add_child(room)
 	rooms[slot_index] = room
 	layout_changed.emit()
+
+
+# Where the ship menu saves a room's settings: one key per slot and room type, so a new room in the
+# slot starts from its defaults.
+static func get_settings_key(slot_index: int, type: int) -> String:
+	return "room:%d:%d" % [slot_index, type]
 
 
 func get_slot_count() -> int:
@@ -75,8 +114,8 @@ func get_room(slot_index: int) -> Room:
 
 
 # --- Chunks from the hold
-# Any room whose takes_chunks() is true can receive chunks (see Room): the smelter, and the ore
-# bin (single cells only). A ship may have none.
+# Any room whose takes_chunks() is true can receive chunks (see Room): the smelter, the ore bin and
+# the ice still (single cells only), the specimen room. A ship may have none.
 
 
 func has_chunk_receivers() -> bool:
@@ -87,8 +126,18 @@ func has_chunk_receivers() -> bool:
 	return false
 
 
-# First room that can take this chunk right now, in slot order, or null.
+# First room that can take this chunk right now, in slot order, or null. Specimen rooms are asked
+# first: a gem or a core sample must never end up in the smelter. Then the ice stills, so a single
+# ice cell feeds the still rather than an ore bin or a smelter in an earlier slot.
 func find_receiver_for(chunk: Asteroid) -> Room:
+	for room in get_specimen_rooms():
+		if room.can_accept_chunk(chunk):
+			return room
+
+	for room in rooms:
+		if room is IceStillRoom and room.can_accept_chunk(chunk):
+			return room
+
 	for room in rooms:
 		if room != null and room.takes_chunks() and room.can_accept_chunk(chunk):
 			return room
@@ -105,10 +154,10 @@ func can_any_receiver_fit(chunk: Asteroid) -> bool:
 	return false
 
 
-# Both kinds of cargo, gone.
+# Both kinds of cargo, gone (and the ice waiting in the stills' hoppers).
 func empty_cargo() -> void:
 	for room in rooms:
-		if room is IngotHoldRoom or room is OreBinRoom:
+		if room is IngotHoldRoom or room is OreBinRoom or room is IceStillRoom:
 			room.clear_contents()
 
 
@@ -121,7 +170,17 @@ func get_ore_aboard() -> Dictionary[int, float]:
 	for ore_id in raw:
 		ore[ore_id] = ore.get(ore_id, 0.0) + raw[ore_id]
 
+	for room in get_specimen_rooms(): # Samples no contract took
+		var samples := room.get_ore_value()
+
+		for ore_id in samples:
+			ore[ore_id] = ore.get(ore_id, 0.0) + samples[ore_id]
+
 	for room in rooms:
+		if room is IceStillRoom and (room as IceStillRoom).hopper > 0:
+			var ice := CellMaterials.Id.WATER_ICE
+			ore[ice] = ore.get(ice, 0.0) + (room as IceStillRoom).hopper
+
 		if not room is SmelterRoom:
 			continue
 
@@ -285,6 +344,49 @@ func store_ore_cell(material_id: int, ore_type: int) -> bool:
 	return false
 
 
+# Into the first smelter with room in its pool that takes this material. False if none can take it.
+func pour_into_smelters(material_id: int, ore_type: int) -> bool:
+	for room in rooms:
+		if room is SmelterRoom and (room as SmelterRoom).pour_cell(material_id, ore_type):
+			return true
+
+	return false
+
+
+# A loose cell, no longer part of a chunk (the grinder's mill, a cache canister). Water ice goes to
+# the ice stills' hoppers first. Then the ore bins, then a smelter that takes this material.
+# False if nothing has room for it.
+func store_loose_cell(material_id: int, ore_type: int) -> bool:
+	if material_id == CellMaterials.Id.WATER_ICE:
+		for room in rooms:
+			if room is IceStillRoom and (room as IceStillRoom).store_ice_cell():
+				return true
+
+	if store_ore_cell(material_id, ore_type):
+		return true
+
+	return pour_into_smelters(material_id, ore_type)
+
+
+# Could a loose cell of this material be stored aboard, if everything were empty? The grinder
+# leaves alone a chunk with no such cell: cutting it up would only clutter the hold.
+func can_store_loose(material_id: int) -> bool:
+	if CellMaterials.is_gem(material_id):
+		return false
+
+	if has_ore_bin():
+		return true
+
+	for room in rooms:
+		if room is SmelterRoom and (room as SmelterRoom).accepts_material(material_id):
+			return true
+
+		if room is IceStillRoom and room.is_on and material_id == CellMaterials.Id.WATER_ICE:
+			return true
+
+	return false
+
+
 # Takes up to max_cells out of the ore bins, last slot first. Same entries as OreBinRoom.contents.
 func take_ore_cells(max_cells: int) -> Array[Vector2i]:
 	var taken: Array[Vector2i] = []
@@ -324,6 +426,35 @@ func dump_material(material_id: int) -> int:
 	return removed
 
 
+# Cells of these materials across the ore bins.
+func count_ore_bin_material(material_ids: Array[int]) -> int:
+	var total := 0
+
+	for room in rooms:
+		if room is OreBinRoom:
+			total += (room as OreBinRoom).count_material(material_ids)
+
+	return total
+
+
+# Takes exactly `count` cells of these materials out of the ore bins, last slot first, or none at
+# all if there aren't that many. Returns true if it took them.
+func take_ore_bin_material(material_ids: Array[int], count: int) -> bool:
+	if count_ore_bin_material(material_ids) < count:
+		return false
+
+	var taken := 0
+
+	for i in range(rooms.size() - 1, -1, -1):
+		if taken >= count:
+			break
+
+		if rooms[i] is OreBinRoom:
+			taken += (rooms[i] as OreBinRoom).take_material(material_ids, count - taken)
+
+	return true
+
+
 # CellMaterials.Id -> cells, across all ore bins.
 func get_ore_bin_by_material() -> Dictionary[int, int]:
 	var totals: Dictionary[int, int] = {}
@@ -342,7 +473,7 @@ func get_ore_bin_by_material() -> Dictionary[int, int]:
 
 
 func get_fuel() -> float:
-	var total := 0.0
+	var total := built_in_fuel
 
 	for room in rooms:
 		if room is FuelTankRoom:
@@ -352,7 +483,7 @@ func get_fuel() -> float:
 
 
 func get_fuel_capacity() -> float:
-	var total := 0.0
+	var total := built_in_fuel_capacity
 
 	for room in rooms:
 		if room is FuelTankRoom:
@@ -361,7 +492,7 @@ func get_fuel_capacity() -> float:
 	return total
 
 
-# Empties the tanks in slot order. Returns how much fuel was actually given.
+# Empties the tanks in slot order, then the hull's own. Returns how much fuel was actually given.
 func draw_fuel(amount: float) -> float:
 	var granted := 0.0
 
@@ -372,10 +503,30 @@ func draw_fuel(amount: float) -> float:
 		if room is FuelTankRoom:
 			granted += (room as FuelTankRoom).draw_fuel(amount - granted)
 
-	return granted
+	var from_hull := clampf(amount - granted, 0.0, built_in_fuel)
+	built_in_fuel -= from_hull
+	return granted + from_hull
+
+
+# Fills the tanks in slot order, then the hull's own (the ice still). Returns how much fuel found room.
+func add_fuel(amount: float) -> float:
+	var taken := 0.0
+
+	for room in rooms:
+		if taken >= amount:
+			break
+
+		if room is FuelTankRoom:
+			taken += (room as FuelTankRoom).add_fuel(amount - taken)
+
+	var into_hull := clampf(amount - taken, 0.0, built_in_fuel_capacity - built_in_fuel)
+	built_in_fuel += into_hull
+	return taken + into_hull
 
 
 func refuel() -> void:
+	built_in_fuel = built_in_fuel_capacity
+
 	for room in rooms:
 		if room is FuelTankRoom:
 			(room as FuelTankRoom).refuel()
@@ -418,7 +569,163 @@ func draw_ammo(count: int) -> int:
 	return granted
 
 
+# Fills the ammo rooms in slot order. Returns how many rounds they took.
+func add_ammo(count: int) -> int:
+	var taken := 0
+
+	for room in rooms:
+		if taken >= count:
+			break
+
+		if room is AmmoRoom:
+			taken += (room as AmmoRoom).add_ammo(count - taken)
+
+	return taken
+
+
 func restock_ammo() -> void:
 	for room in rooms:
 		if room is AmmoRoom:
 			(room as AmmoRoom).restock()
+
+
+# --- Specimens (gem chunks, kept whole)
+
+
+func has_specimen_room() -> bool:
+	for room in rooms:
+		if room is SpecimenRoom:
+			return true
+
+	return false
+
+
+func get_specimen_rooms() -> Array[SpecimenRoom]:
+	var found: Array[SpecimenRoom] = []
+
+	for room in rooms:
+		if room is SpecimenRoom:
+			found.append(room)
+
+	return found
+
+
+func get_best_sample(ore_id: int) -> int:
+	var best := 0
+
+	for room in get_specimen_rooms():
+		best = maxi(best, room.get_best_sample(ore_id))
+
+	return best
+
+
+# At docking: the guild takes a sample for each done Core sample contract.
+func hand_in_samples(contracts: Array[Contract]) -> void:
+	var done: Array[Contract] = []
+	done.assign(contracts.filter(func(contract: Contract) -> bool: return contract.is_done()))
+
+	for room in get_specimen_rooms():
+		room.hand_in_samples(done)
+
+
+# Every stone aboard: x = gem id, y = gem cells.
+func get_stones() -> Array[Vector2i]:
+	var stones: Array[Vector2i] = []
+
+	for room in get_specimen_rooms():
+		stones.append_array(room.get_stones())
+
+	return stones
+
+
+# --- Cache chutes
+
+
+func get_canister_count() -> int:
+	var total := 0
+
+	for room in rooms:
+		if room is CacheChuteRoom:
+			total += (room as CacheChuteRoom).canisters
+
+	return total
+
+
+func get_canister_capacity() -> int:
+	var total := 0
+
+	for room in rooms:
+		if room is CacheChuteRoom:
+			total += (room as CacheChuteRoom).get_capacity()
+
+	return total
+
+
+# Canisters not bought at undock. RunLink takes them out at the start of a run.
+func remove_canisters(count: int) -> void:
+	for room in rooms:
+		if count <= 0:
+			return
+
+		if room is CacheChuteRoom:
+			var chute := room as CacheChuteRoom
+			var taken := mini(count, chute.canisters)
+			chute.remove_canisters(taken)
+			count -= taken
+
+
+# --- Mule bays
+
+
+func get_drone_count() -> int:
+	var total := 0
+
+	for room in rooms:
+		if room is MuleBayRoom:
+			total += (room as MuleBayRoom).get_drone_count()
+
+	return total
+
+
+func get_drone_capacity() -> int:
+	var total := 0
+
+	for room in rooms:
+		if room is MuleBayRoom:
+			total += (room as MuleBayRoom).get_capacity()
+
+	return total
+
+
+# Mules not bought at undock. RunLink takes them out at the start of a run.
+func remove_drones(count: int) -> void:
+	for room in rooms:
+		if count <= 0:
+			return
+
+		if room is MuleBayRoom:
+			var bay := room as MuleBayRoom
+			var taken := mini(count, bay.docked)
+			bay.remove_drones(taken)
+			count -= taken
+
+
+# --- Gyros (ShipMovement asks for their torque)
+
+
+# Torque all gyro rooms can give together. 0 without a gyro.
+func get_gyro_torque() -> float:
+	var total := 0.0
+
+	for room in rooms:
+		if room is GyroRoom:
+			total += room.get_max_torque()
+
+	return total
+
+
+# Share of the gyros' torque in use this frame, 0..1. Every gyro shares the work evenly.
+func set_gyro_effort(effort: float) -> void:
+	for room in rooms:
+		if room is GyroRoom:
+			room.effort = effort

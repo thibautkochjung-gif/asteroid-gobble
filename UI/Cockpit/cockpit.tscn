@@ -1,6 +1,6 @@
 [gd_scene load_steps=25 format=3]
 
-[ext_resource type="Script" path="res://UI/Cockpit/cockpit.gd" id="1_cockpit"]
+[ext_resource type="Script" path="res://UI/Cockpit/garrow_cockpit.gd" id="1_cockpit"]
 [ext_resource type="Texture2D" path="res://UI/Cockpit/Art/cockpit_panels.png" id="2_panels"]
 [ext_resource type="Texture2D" path="res://UI/Cockpit/Art/cockpit_glass.png" id="3_glass"]
 [ext_resource type="Script" path="res://UI/Cockpit/Widgets/hud_led.gd" id="4_led"]
@@ -501,7 +501,7 @@ theme_override_font_sizes/normal_font_size = 11
 theme_override_constants/line_separation = 1
 bbcode_enabled = true
 scroll_active = false
-autowrap_mode = 0
+autowrap_mode = 3
 
 [node name="FuelNeedle" type="Control" parent="."]
 offset_left = 1070.0

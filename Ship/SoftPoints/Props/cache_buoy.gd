@@ -90,6 +90,11 @@ func release_all() -> int:
 	return count
 
 
+# Takes a chunk as if it had drifted in. For a buoy put back with its chunks (BeaconKeeper).
+func hold_chunk(chunk: Asteroid) -> void:
+	_latch(chunk)
+
+
 func _latch_touching() -> void:
 	for body in get_colliding_bodies():
 		var chunk := body as Asteroid

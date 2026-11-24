@@ -173,6 +173,8 @@ func _draw_bell(mount_x: float, exit: Vector2, mount_half_width: float, exit_hal
 
 # A housing behind every thruster that has_nozzle(). A thruster's +x is where its exhaust goes,
 # so the housing sits on its -x side; the flame starts at the thruster's own position.
+# Thruster models (ThrusterModel) change the look: their own RCS housing, and a kit over each main
+# engine's bell (drawn by the hull itself). The Brakeman's buckets are a node of their own (ReverserBuckets).
 func _draw_nozzles() -> void:
 	if thrusters == null:
 		return
@@ -180,12 +182,114 @@ func _draw_nozzles() -> void:
 	for child in thrusters.get_children():
 		var thruster := child as Node2D
 
-		if thruster == null or not has_nozzle(thruster):
+		if thruster == null:
 			continue
 
+		var look := _get_thruster_look(thruster)
 		draw_set_transform(thruster.position, thruster.rotation)
-		draw_rect(Rect2(-TEXEL * 4.0, -TEXEL * 2.0, TEXEL * 4.0, TEXEL * 4.0), outline_color)
-		draw_rect(Rect2(-TEXEL * 3.0, -TEXEL, TEXEL * 2.0, TEXEL * 2.0), pipe_dark_color)
-		draw_rect(Rect2(-TEXEL, -TEXEL * 2.0, TEXEL, TEXEL * 4.0), nozzle_color)
+
+		if not has_nozzle(thruster):
+			_draw_engine_kit(look)
+			continue
+
+		match look:
+			ThrusterModel.Type.ECON:
+				_draw_rcs_box(Vector2(8.0, 8.0), Color(0.29, 0.35, 0.42), Color(0.56, 0.78, 0.91))
+			ThrusterModel.Type.HAMMER:
+				_draw_rcs_box(Vector2(8.0, 10.0), pipe_dark_color, stripe_color)
+				draw_rect(Rect2(-TEXEL * 2.0, -TEXEL * 2.5, TEXEL, TEXEL * 5.0), stripe_dark_color)
+			ThrusterModel.Type.BREACHER:
+				_draw_rcs_box(Vector2(12.0, 12.0), Color(0.3, 0.32, 0.21), Color(0.17, 0.18, 0.13))
+				draw_rect(Rect2(-TEXEL * 3.0, -TEXEL, TEXEL, TEXEL * 2.0), Color(0.85, 0.84, 0.78))
+			ThrusterModel.Type.ARIA:
+				_draw_rcs_box(Vector2(8.0, 8.0), Color(0.23, 0.17, 0.31), Color(0.85, 0.77, 0.6))
+			ThrusterModel.Type.PLATED:
+				_draw_rcs_box(Vector2(14.0, 14.0), Color(0.33, 0.33, 0.35), Color(0.47, 0.46, 0.49))
+
+				for rivet: Vector2 in [Vector2(-11.0, -5.0), Vector2(-5.0, -5.0), Vector2(-11.0, 3.0), Vector2(-5.0, 3.0)]:
+					draw_rect(Rect2(rivet, Vector2(TEXEL, TEXEL)), outline_color)
+			ThrusterModel.Type.KETTLE:
+				for i in 4:
+					draw_rect(Rect2(-TEXEL * (6.0 + i * 2.0), -TEXEL * 5.0, TEXEL, TEXEL * 10.0), Color(0.69, 0.42, 0.2))
+
+				draw_rect(Rect2(-TEXEL * 13.0, -TEXEL * 6.0, TEXEL * 8.0, TEXEL), Color(0.48, 0.27, 0.13))
+				_draw_rcs_box(Vector2(8.0, 8.0), pipe_dark_color, nozzle_color)
+			_: # Stock
+				draw_rect(Rect2(-TEXEL * 4.0, -TEXEL * 2.0, TEXEL * 4.0, TEXEL * 4.0), outline_color)
+				draw_rect(Rect2(-TEXEL * 3.0, -TEXEL, TEXEL * 2.0, TEXEL * 2.0), pipe_dark_color)
+				draw_rect(Rect2(-TEXEL, -TEXEL * 2.0, TEXEL, TEXEL * 4.0), nozzle_color)
 
 	draw_set_transform(Vector2.ZERO)
+
+
+# The thruster's model (ThrusterModel.Type), or STOCK: in the editor thrusters don't run their
+# script, so they have no model.
+func _get_thruster_look(thruster: Node2D) -> int:
+	var model := thruster.get(&"model") as ThrusterModel
+	return model.model if model != null else ThrusterModel.Type.STOCK
+
+
+# An RCS housing of `size` px behind the nozzle (outline included), capped on the exhaust side.
+func _draw_rcs_box(size: Vector2, base_color: Color, cap_color: Color) -> void:
+	var rect := Rect2(-size.x, -size.y * 0.5, size.x, size.y)
+	draw_rect(rect, outline_color)
+	draw_rect(rect.grow(-TEXEL), base_color)
+	draw_rect(Rect2(-TEXEL, rect.position.y, TEXEL, size.y), cap_color)
+
+
+# Half the main engine bell's mouth. Every hull drawn in code has engine_exit_half_width.
+func _get_exit_half_width() -> float:
+	var half_width: Variant = get(&"engine_exit_half_width")
+	return float(half_width) if half_width != null else 12.0
+
+
+# What a main engine model adds over the hull's own bell, which ends at the thruster (x = 0) and
+# goes back toward -x. Stock and the Brakeman: nothing here.
+func _draw_engine_kit(look: int) -> void:
+	var half := _get_exit_half_width()
+
+	match look:
+		ThrusterModel.Type.ECON: # Meridian: sky-blue cooling collar and rim
+			var collar := Color(0.56, 0.78, 0.91)
+			draw_rect(Rect2(-TEXEL * 8.0, -half + TEXEL * 2.0, TEXEL * 2.0, (half - TEXEL * 2.0) * 2.0), collar)
+			draw_rect(Rect2(0.0, -half, TEXEL, half * 2.0), collar)
+		ThrusterModel.Type.HAMMER: # Garrow: hazard band and yellow rim tabs
+			var y := -half + TEXEL
+
+			while y < half - TEXEL:
+				var is_yellow := int(floorf((y + half) / (TEXEL * 2.0))) % 2 == 0
+				draw_rect(Rect2(-TEXEL * 7.0, y, TEXEL * 2.0, TEXEL * 2.0), stripe_color if is_yellow else stripe_dark_color)
+				y += TEXEL * 2.0
+
+			draw_rect(Rect2(-TEXEL * 2.0, -half - TEXEL, TEXEL * 2.0, TEXEL), stripe_color)
+			draw_rect(Rect2(-TEXEL * 2.0, half, TEXEL * 2.0, TEXEL), stripe_color)
+		ThrusterModel.Type.BREACHER: # CDS: olive extension skirt, scorched lip, stencil mark
+			var olive := Color(0.3, 0.32, 0.21)
+			var skirt := PackedVector2Array([Vector2(0.0, -half), Vector2(TEXEL * 3.0, -half - TEXEL * 2.0), Vector2(TEXEL * 3.0, half + TEXEL * 2.0), Vector2(0.0, half)])
+			draw_colored_polygon(skirt, olive)
+			draw_rect(Rect2(TEXEL * 2.0, -half - TEXEL * 2.0, TEXEL, (half + TEXEL * 2.0) * 2.0), Color(0.23, 0.15, 0.09))
+			skirt.append(skirt[0])
+			draw_polyline(skirt, outline_color, TEXEL)
+			draw_rect(Rect2(-TEXEL * 8.0, -TEXEL * 2.0, TEXEL, TEXEL * 3.0), Color(0.85, 0.84, 0.78))
+			draw_rect(Rect2(-TEXEL * 6.0, -TEXEL * 2.0, TEXEL * 2.0, TEXEL), Color(0.85, 0.84, 0.78))
+		ThrusterModel.Type.ARIA: # Halcyon: champagne rim, violet band, gold pinstripe
+			var champagne := Color(0.85, 0.77, 0.6)
+			draw_rect(Rect2(-TEXEL * 6.0, -half + TEXEL * 2.0, TEXEL * 4.0, (half - TEXEL * 2.0) * 2.0), Color(0.23, 0.17, 0.31))
+			draw_rect(Rect2(-TEXEL * 7.0, -half + TEXEL * 2.0, TEXEL * 0.5, (half - TEXEL * 2.0) * 2.0), champagne)
+			draw_rect(Rect2(0.0, -half, TEXEL, half * 2.0), champagne)
+		ThrusterModel.Type.ION: # Halcyon: a gridded plate over the mouth, its emitters lit blue
+			var plate := Rect2(-TEXEL, -half - TEXEL, TEXEL * 3.0, (half + TEXEL) * 2.0)
+			draw_rect(plate.grow(TEXEL), outline_color)
+			draw_rect(plate, Color(0.18, 0.16, 0.22))
+			draw_rect(Rect2(plate.position.x, plate.position.y, plate.size.x, TEXEL), Color(0.85, 0.77, 0.6))
+			draw_rect(Rect2(plate.position.x, plate.end.y - TEXEL, plate.size.x, TEXEL), Color(0.85, 0.77, 0.6))
+			var y := -half + TEXEL * 2.0
+
+			while y < half - TEXEL:
+				draw_rect(Rect2(0.0, y, TEXEL, TEXEL), Color(0.43, 0.75, 1.0))
+				y += TEXEL * 3.0
+		ThrusterModel.Type.VECTOR: # Kestrel: cyan gimbal pins on a ring around the bell
+			var pin := Color(0.37, 0.83, 0.9)
+			draw_rect(Rect2(-TEXEL * 6.0, -half - TEXEL * 2.0, TEXEL, (half + TEXEL * 2.0) * 2.0), outline_color)
+			draw_rect(Rect2(-TEXEL * 7.0, -half - TEXEL * 3.0, TEXEL * 3.0, TEXEL * 2.0), pin)
+			draw_rect(Rect2(-TEXEL * 7.0, half + TEXEL, TEXEL * 3.0, TEXEL * 2.0), pin)

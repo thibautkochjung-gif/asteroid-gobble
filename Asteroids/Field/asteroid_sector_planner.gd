@@ -12,6 +12,10 @@ extends RefCounted
 # overlaps a rock with a higher priority (the bigger one) among all the planned rocks, dropped or
 # not. Both sectors on each side of a border see the same rocks, so they make the same choice.
 #
+# Ores follow their traits (OreTraits): pairs share clusters, the dear ore of a pair sits toward the
+# middle of its cluster, some ores like small rocks and others big ones, and a giant's small
+# neighbours carry flecks of its ore (spall).
+#
 # Where the field sits in the belt changes what it holds (BeltSettings, read through `belt`):
 # deeper means more and bigger rocks, more of them ore-bearing, richer in ore and in rarer ores;
 # richer areas roll more ore clusters and more lone ore-bearing rocks. Without a belt (null),
@@ -20,6 +24,7 @@ extends RefCounted
 const REACH_SECTORS: int = 2 # Sectors looked at on each side. Holds as long as a formation reaches less than one sector
 const PLACEMENT_TRIES: int = 8 # Spots tried for a formation's rock before it settles on one that overlaps
 const MAX_VALUABLE_CHANCE: float = 0.95 # Deep and rich: some rocks still hold no ore
+const FORCED_MAIN_SHARE: float = 0.85 # Forced ores (a tip): share of the ore-bearing rocks that hold the first one
 
 var profile: AsteroidFieldProfile
 var world_seed: int = 1
@@ -40,10 +45,14 @@ class Spec:
 	var radius_in_cells: float = 1.0
 	var bound: float = 0.0 # px, outer radius used for spacing
 	var generation_seed: int = 1
-	var ore_type: int = CellMaterials.Id.NICKEL_IRON
+	var ore_type: int = CellMaterials.Id.IRON
 	var ore_ratio: float = 0.0
 	var linear_velocity := Vector2.ZERO
 	var angular_velocity: float = 0.0
+	var gem_chance: float = 0.0 # From the depth. The roll itself is the blueprint's (AsteroidBlueprint._place_gems)
+	var gem_size_scale: float = 1.0
+	var ruby_share: float = 0.0
+	var fleck_type: int = -1 # Spall: flecks of a giant's ore on this small neighbour. -1: none
 
 	# Bigger rocks win. Same size: the id decides, so every sector agrees.
 	func outranks(other: Spec) -> bool:
@@ -54,6 +63,8 @@ class PinnedFormation:
 	var formation: AsteroidFormation
 	var center := Vector2.ZERO
 	var formation_seed: int = 1
+	var ores: Array[int] = [] # Forced ores (a prospector's tip). Empty: the formation picks its own
+	var key_id: int = -1 # Keeps the rock ids stable whatever other pins there are. -1: the pin's index
 
 
 func _init(field_profile: AsteroidFieldProfile, seed_value: int, rock_cell_size: float) -> void:
@@ -88,7 +99,8 @@ func plan_sector(sector: Vector2i) -> Array[Spec]:
 		var pin_sector := get_sector(pin.center)
 
 		if absi(pin_sector.x - sector.x) <= REACH_SECTORS and absi(pin_sector.y - sector.y) <= REACH_SECTORS:
-			nearby.append_array(_spawn_formation(pin.formation, pin.center, pin.formation_seed, Vector3i(-1000000, i, 0)))
+			var key := Vector3i(-2000000, pin.key_id, 0) if pin.key_id >= 0 else Vector3i(-1000000, i, 0)
+			nearby.append_array(_spawn_formation(pin.formation, pin.center, pin.formation_seed, key, pin.ores))
 
 	var rect := get_sector_rect(sector)
 	var neighbours: Array[Spec] = []
@@ -168,7 +180,8 @@ func _plan_origin(sector: Vector2i) -> Array[Spec]:
 	return specs
 
 
-func _spawn_formation(formation: AsteroidFormation, center: Vector2, formation_seed: int, key: Vector3i) -> Array[Spec]:
+# forced_ores: the formation's ores, decided beforehand (a prospector's tip). Empty: picked here.
+func _spawn_formation(formation: AsteroidFormation, center: Vector2, formation_seed: int, key: Vector3i, forced_ores: Array[int] = []) -> Array[Spec]:
 	var specs: Array[Spec] = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = formation_seed
@@ -177,15 +190,18 @@ func _spawn_formation(formation: AsteroidFormation, center: Vector2, formation_s
 	var stretch := sqrt(rng.randf_range(1.0, maxf(formation.max_area_stretch, 1.0)))
 	var axis := rng.randf() * TAU
 	var drift := Vector2.from_angle(rng.randf() * TAU) * rng.randf() * formation.max_drift
-	var ores := _pick_ores(formation, rng, get_depth(center))
+	var is_forced := not forced_ores.is_empty()
+	var ores := forced_ores.duplicate() if is_forced else _pick_ores(formation, rng, get_depth(center))
 	var size_factor := belt.settings.get_size_factor(get_depth(center)) if belt != null else 1.0
 	var inner := 0.0
+	var fleck := -1
 
 	if formation.has_core():
 		var core_radius := rng.randf_range(formation.min_core_radius, formation.max_core_radius)
-		var core := _make_spec(rng, center, core_radius, hash(Vector4i(key.x, key.y, key.z, -1)), formation, ores, drift)
+		var core := _make_spec(rng, center, core_radius, hash(Vector4i(key.x, key.y, key.z, -1)), formation, ores, drift, is_forced, 0.0)
 		specs.append(core)
 		inner = core.bound
+		fleck = _get_spall(core)
 
 	var count := rng.randi_range(formation.min_count, formation.max_count)
 
@@ -193,12 +209,13 @@ func _spawn_formation(formation: AsteroidFormation, center: Vector2, formation_s
 		var radius := _roll_size(rng, formation.min_rock_radius, formation.max_rock_radius * size_factor, formation.size_skew)
 		var bound := _get_bound(radius)
 		var position := center
+		var distance := 0.0
 
 		# A few spots are tried, so rocks of the same formation don't land on each other.
 		# Overlaps with other formations are settled later, in plan_sector().
 		for attempt in PLACEMENT_TRIES:
 			# Uniform over the disc at concentration 1, bunched toward the middle above.
-			var distance := inner + (area_radius - inner) * pow(rng.randf(), 0.5 * formation.concentration)
+			distance = inner + (area_radius - inner) * pow(rng.randf(), 0.5 * formation.concentration)
 			var offset := Vector2.from_angle(rng.randf() * TAU) * distance
 			position = center + Vector2(offset.x * stretch, offset.y / stretch).rotated(axis)
 
@@ -206,9 +223,33 @@ func _spawn_formation(formation: AsteroidFormation, center: Vector2, formation_s
 				break
 
 		var id := hash(Vector4i(key.x, key.y, key.z, j))
-		specs.append(_make_spec(rng, position, radius, id, formation, ores, drift))
+		var spec := _make_spec(rng, position, radius, id, formation, ores, drift, is_forced, distance / area_radius)
+
+		# Rolled on the rock's own seed, so it moves no other roll.
+		if fleck >= 0 and radius <= OreTraits.SPALL_MAX_RADIUS:
+			var spall_roll := RandomNumberGenerator.new()
+			spall_roll.seed = hash([spec.generation_seed, "spall_roll"])
+
+			if spall_roll.randf() < OreTraits.SPALL_CHANCE:
+				spec.fleck_type = fleck
+
+		specs.append(spec)
 
 	return specs
+
+
+# What a giant's small neighbours show flecks of: its ore if it holds some and that ore spalls, else
+# its ice if it has some. -1: nothing.
+func _get_spall(core: Spec) -> int:
+	if core.ore_ratio > 0.0 and OreTraits.has_spall(core.ore_type):
+		return core.ore_type
+
+	var ice := CellMaterials.Id.WATER_ICE
+
+	if OreTraits.has_spall(ice) and AsteroidBlueprint.rolls_ice(core.generation_seed, core.radius_in_cells, AsteroidBlueprint.ICE_CHANCE):
+		return ice
+
+	return -1
 
 
 func _overlaps_any(position: Vector2, bound: float, specs: Array[Spec]) -> bool:
@@ -226,7 +267,9 @@ func _get_bound(radius: float) -> float:
 
 
 # formation: null for a lone rock. ores: the formation's shared ores, empty if it has none.
-func _make_spec(rng: RandomNumberGenerator, position: Vector2, radius: float, id: int, formation: AsteroidFormation, ores: Array[int], drift: Vector2) -> Spec:
+# is_forced: the ores were decided beforehand (a tip): the first one is the main ore, whatever the depth.
+# cluster_t: how far from the formation's centre the rock is, 0 centre to 1 rim. -1 for a lone rock.
+func _make_spec(rng: RandomNumberGenerator, position: Vector2, radius: float, id: int, formation: AsteroidFormation, ores: Array[int], drift: Vector2, is_forced: bool = false, cluster_t: float = -1.0) -> Spec:
 	var spec := Spec.new()
 	spec.id = id
 	spec.position = position
@@ -241,23 +284,59 @@ func _make_spec(rng: RandomNumberGenerator, position: Vector2, radius: float, id
 	var ratio_factor := belt.settings.get_ore_ratio_factor(depth) if belt != null else 1.0
 
 	if ores.is_empty():
-		spec.ore_type = _pick_ore(rng, CellMaterials.ORES, depth)
+		spec.ore_type = _pick_ore(rng, CellMaterials.VALUABLE_ORES, depth, radius)
 		var chance := profile.lone_valuable_chance * valuable_factor * get_richness_factor(position)
 		valuable = rng.randf() < minf(chance, MAX_VALUABLE_CHANCE)
 
 		if valuable:
 			spec.ore_ratio = rng.randf_range(profile.lone_min_ore_ratio, profile.lone_max_ore_ratio) * ratio_factor
+	elif is_forced:
+		var is_main := ores.size() == 1 or rng.randf() < FORCED_MAIN_SHARE
+		spec.ore_type = ores[0] if is_main else ores[1 + rng.randi() % (ores.size() - 1)]
+		valuable = rng.randf() < minf(formation.valuable_chance * valuable_factor, MAX_VALUABLE_CHANCE)
+
+		if valuable:
+			spec.ore_ratio = rng.randf_range(formation.min_ore_ratio, formation.max_ore_ratio) * ratio_factor
 	else:
-		spec.ore_type = _pick_ore(rng, ores, depth)
+		spec.ore_type = _pick_ore(rng, ores, depth, radius, cluster_t)
 
 		# The formation's ores were picked at its centre: a rock a bit shallower may find none of them.
 		if spec.ore_type < 0:
-			spec.ore_type = _pick_ore(rng, CellMaterials.ORES, depth)
+			spec.ore_type = _pick_ore(rng, CellMaterials.VALUABLE_ORES, depth, radius)
 
 		valuable = rng.randf() < minf(formation.valuable_chance * valuable_factor, MAX_VALUABLE_CHANCE)
 
 		if valuable:
 			spec.ore_ratio = rng.randf_range(formation.min_ore_ratio, formation.max_ore_ratio) * ratio_factor
+
+	# Gems: no roll here (it would shift every roll after it), only the odds for the blueprint.
+	if belt != null:
+		spec.gem_chance = belt.settings.get_gem_chance(depth)
+		spec.gem_size_scale = belt.settings.get_gem_size_factor(depth)
+		spec.ruby_share = belt.settings.get_ruby_share(depth)
+	else:
+		spec.gem_chance = profile.gem_chance
+
+	# Gem traits: a rock carrying a gem's host ore holds that gem more often, and rubies grow in giants.
+	if spec.ore_ratio > 0.0:
+		for gem in CellMaterials.GEMS:
+			if OreTraits.get_partner(gem) != spec.ore_type:
+				continue
+
+			spec.gem_chance = minf(spec.gem_chance * OreTraits.HOST_GEM_FACTOR, 1.0)
+
+			if gem == CellMaterials.Id.RUBY:
+				spec.ruby_share = minf(spec.ruby_share * OreTraits.HOST_GEM_FACTOR, 1.0)
+			else:
+				spec.ruby_share /= OreTraits.HOST_GEM_FACTOR
+
+	var ruby_size_factor := OreTraits.GIANT_RUBY_FACTOR if radius >= OreTraits.GIANT_RADIUS else OreTraits.SMALL_RUBY_FACTOR
+	spec.ruby_share = minf(spec.ruby_share * ruby_size_factor, 1.0)
+
+	# A gem tip: its rocks hold that gem, far more often than the depth would give.
+	if formation != null and formation.forced_gem >= 0:
+		spec.gem_chance = formation.forced_gem_chance
+		spec.ruby_share = 1.0 if formation.forced_gem == CellMaterials.Id.RUBY else 0.0
 
 	var jitter := Vector2.from_angle(rng.randf() * TAU) * rng.randf() * profile.drift_jitter
 	spec.linear_velocity = drift + jitter
@@ -281,11 +360,18 @@ func _pick_ores(formation: AsteroidFormation, rng: RandomNumberGenerator, depth:
 	if not formation.has_shared_ores():
 		return picked
 
-	var left: Array[int] = CellMaterials.ORES.duplicate()
+	var left: Array[int] = CellMaterials.VALUABLE_ORES.duplicate()
 	var count := mini(rng.randi_range(formation.min_ore_types, formation.max_ore_types), left.size())
 
 	for i in count:
 		var ore := _pick_ore(rng, left, depth)
+
+		# Affinity: the second ore is often the first one's partner, when it can be found at this depth.
+		if i == 1:
+			var partner := OreTraits.get_partner(picked[0])
+
+			if left.has(partner) and _get_base_weight(partner, depth) > 0.0 and rng.randf() < OreTraits.PARTNER_CHANCE:
+				ore = partner
 
 		if ore < 0:
 			break
@@ -296,18 +382,18 @@ func _pick_ores(formation: AsteroidFormation, rng: RandomNumberGenerator, depth:
 	return picked
 
 
-# One of these ores, weighted for this depth (the materials' spawn weights without a belt).
-# -1 if none of them can be found here.
-func _pick_ore(rng: RandomNumberGenerator, ores: Array[int], depth: float) -> int:
-	if belt == null:
-		return CellMaterials.pick_ore_from(ores, rng)
-
-	var all_weights := belt.settings.get_ore_weights(depth)
+# One of these ores, weighted for this depth (the materials' spawn weights without a belt), and for
+# the rock's size and place in its cluster (OreTraits) when given. -1 if none of them can be found here.
+func _pick_ore(rng: RandomNumberGenerator, ores: Array[int], depth: float, radius: float = -1.0, cluster_t: float = -1.0) -> int:
 	var weights := PackedFloat32Array()
 	var total := 0.0
 
 	for ore in ores:
-		var weight := all_weights[CellMaterials.ORES.find(ore)]
+		var weight := _get_base_weight(ore, depth)
+
+		if radius >= 0.0:
+			weight *= OreTraits.get_weight_factor(ore, radius, cluster_t)
+
 		weights.append(weight)
 		total += weight
 
@@ -316,6 +402,14 @@ func _pick_ore(rng: RandomNumberGenerator, ores: Array[int], depth: float) -> in
 		return -1
 
 	return ores[rng.rand_weighted(weights)]
+
+
+# How often an ore comes up at this depth, before its traits.
+func _get_base_weight(ore: int, depth: float) -> float:
+	if belt == null:
+		return CellMaterials.get_material(ore).spawn_weight
+
+	return belt.settings.get_ore_weights(depth)[CellMaterials.ORES.find(ore)]
 
 
 # The depth (km) of a point of the field. 0 without a belt.

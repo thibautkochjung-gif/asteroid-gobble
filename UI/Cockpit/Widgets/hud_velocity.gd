@@ -22,7 +22,7 @@ const MAX_LEAD: float = PI * 0.9 # rad. Past this, the lead would wrap round and
 @export var lead_time: float = 2.0 # s. Where the dashed notch predicts the nose will point
 @export var min_speed: float = 3.0 # px/s. Slower: no drift arc
 @export var min_spin: float = 0.05 # rad/s. Slower: no heading lead
-@export var speed_bands: PackedFloat32Array = [6.0, 100.0, 200.0] # px/s for 1, 2 and 3 chevrons. 3 = heavy hits (ShipDamage danger starts)
+@export var speed_bands: PackedFloat32Array = [6.0, 140.0, 283.0] # px/s for 1, 2 and 3 chevrons. 3 = heavy hits (ShipDamage danger starts: half of lethal_speed)
 
 @export_group("Colors")
 @export var drift_color: Color = CockpitPalette.YELLOW

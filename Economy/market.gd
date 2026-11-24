@@ -40,6 +40,7 @@ var levels: Dictionary[int, float] = {} # Ore id -> market level. Missing = 1
 var swings: Dictionary[int, Dictionary] = {} # Ore id -> { target, pull, runs_left }
 var history: Dictionary[int, Array] = {} # Ore id -> price factors, oldest first. The last one is today's
 var news: Array[Dictionary] = [] # { run, text }, newest first
+var planned: Dictionary = {} # The next run's moves, decided early: { levels, swings, news, started }. Empty: none
 
 var _rng := RandomNumberGenerator.new()
 
@@ -120,10 +121,30 @@ func get_sale_quote(ore_id: int, units: float) -> Dictionary:
 	return { "revenue": roundi(revenue), "pressure_after": end }
 
 
+# What one stone of `cells` gem cells would pay: like selling `cells` units, times the stone's size
+# factor (CellMaterials.get_gem_size_factor). The price slides with the cells sold, like ore.
+func get_gem_quote(gem_id: int, cells: int) -> Dictionary:
+	var quote := get_sale_quote(gem_id, cells)
+	quote.revenue = roundi(quote.revenue * CellMaterials.get_gem_size_factor(gem_id, cells))
+	return quote
+
+
+# Sells one stone. Returns the credits.
+func sell_gem(gem_id: int, cells: int) -> int:
+	var quote := get_gem_quote(gem_id, cells)
+	_apply_sale(gem_id, quote.pressure_after)
+	return quote.revenue
+
+
 # Returns the credits the sale pays. Today's point in the history follows the price down.
 func sell(ore_id: int, units: float) -> int:
 	var quote := get_sale_quote(ore_id, units)
-	pressure[ore_id] = quote.pressure_after
+	_apply_sale(ore_id, quote.pressure_after)
+	return quote.revenue
+
+
+func _apply_sale(ore_id: int, pressure_after: float) -> void:
+	pressure[ore_id] = pressure_after
 	var points: Array = history.get(ore_id, [])
 
 	if points.is_empty():
@@ -132,7 +153,6 @@ func sell(ore_id: int, units: float) -> int:
 		points[-1] = get_factor(ore_id)
 
 	history[ore_id] = points
-	return quote.revenue
 
 
 # --- Between runs
@@ -146,13 +166,60 @@ func advance_run(run: int) -> void:
 		if absf(1.0 - pressure[ore_id]) < 0.005:
 			pressure.erase(ore_id)
 
-	_step_levels(run)
+	if planned.is_empty():
+		_step_levels(run)
+	else:
+		levels = planned.levels
+		swings = planned.swings
+		news = planned.news
+		planned = {}
+
 	_record()
+
+
+# Decides the next run's moves now, without showing them: prices stay as they are until
+# advance_run(). `run` is the number the next run will have, for the news. Does nothing if
+# they're already decided.
+func plan_next(run: int) -> void:
+	if not planned.is_empty():
+		return
+
+	var kept_levels := levels.duplicate()
+	var kept_swings := swings.duplicate(true)
+	var kept_news := news.duplicate(true)
+	_step_levels(run)
+	var started: Array[int] = []
+
+	for ore_id in swings:
+		if not kept_swings.has(ore_id):
+			started.append(ore_id)
+
+	planned = { "levels": levels, "swings": swings, "news": news, "started": started }
+	levels = kept_levels
+	swings = kept_swings
+	news = kept_news
+
+
+# The market level the ore will have after the next run. plan_next() must have been called.
+func get_planned_level(ore_id: int) -> float:
+	var planned_levels: Dictionary = planned.get("levels", {})
+	return planned_levels.get(ore_id, get_level(ore_id))
+
+
+# +1 for a surge starting next run, -1 for a slump, 0 for neither. plan_next() must have been called.
+func get_planned_swing(ore_id: int) -> int:
+	var started: Array = planned.get("started", [])
+
+	if not started.has(ore_id):
+		return 0
+
+	var planned_swings: Dictionary = planned.swings
+	return 1 if planned_swings[ore_id].target > 1.0 else -1
 
 
 # One run's worth of market moves. `run` < 0 means a made-up past: no news.
 func _step_levels(run: int) -> void:
-	for ore_id in CellMaterials.ORES:
+	for ore_id in CellMaterials.TRADED:
 		var level := get_level(ore_id)
 		var swing: Dictionary = swings.get(ore_id, {})
 
@@ -193,7 +260,7 @@ func _start_swing(ore_id: int, run: int) -> Dictionary:
 
 
 func _record() -> void:
-	for ore_id in CellMaterials.ORES:
+	for ore_id in CellMaterials.TRADED:
 		var points: Array = history.get(ore_id, [])
 		points.append(get_factor(ore_id))
 
@@ -230,6 +297,7 @@ func to_dict() -> Dictionary:
 		"swings": swing_data,
 		"history": history_data,
 		"news": news,
+		"planned": _plan_out(),
 	}
 
 
@@ -255,7 +323,44 @@ static func from_dict(data: Dictionary) -> Market:
 	if market.history.is_empty():
 		market.invent_history()
 
+	market.planned = _plan_in(data.get("planned", {}))
 	return market
+
+
+func _plan_out() -> Dictionary:
+	if planned.is_empty():
+		return {}
+
+	var swing_data := {}
+
+	for ore_id in planned.swings:
+		swing_data[str(ore_id)] = planned.swings[ore_id]
+
+	return { "levels": _floats_out(planned.levels), "swings": swing_data, "news": planned.news, "started": planned.started }
+
+
+static func _plan_in(data: Dictionary) -> Dictionary:
+	if data.is_empty():
+		return {}
+
+	var plan_swings: Dictionary[int, Dictionary] = {}
+	var swing_data: Dictionary = data.get("swings", {})
+
+	for key in swing_data:
+		var swing: Dictionary = swing_data[key]
+		plan_swings[int(key)] = { "target": float(swing.target), "pull": float(swing.pull), "runs_left": int(swing.runs_left) }
+
+	var plan_news: Array[Dictionary] = []
+
+	for item in data.get("news", []):
+		plan_news.append({ "run": int(item.run), "text": str(item.text) })
+
+	var started: Array[int] = []
+
+	for ore_id in data.get("started", []):
+		started.append(int(ore_id))
+
+	return { "levels": _floats_in(data.get("levels", {})), "swings": plan_swings, "news": plan_news, "started": started }
 
 
 # JSON keys are strings: ore ids go out as "4" and come back as 4.

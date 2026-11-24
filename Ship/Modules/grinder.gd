@@ -7,16 +7,24 @@ extends Node2D
 # 1. Discard: a chunk made only of discarded materials (discarded_materials, set in the ship menu)
 #    is blown out the back as dust, whole, in discard_time. No need to grind rock nobody wants.
 # 2. Mill: with an ore bin aboard, a too-big chunk of mill_threshold cells or less is eaten one cell
-#    at a time (mill_rate cells per second), from the end nearest the drum. Kept cells go straight
-#    into the ore bins, discarded ones go out as dust.
+#    at a time (mill_rate cells per second), from the end nearest the drum. Kept cells go where loose
+#    cells go (ShipRooms.store_loose_cell: water ice to an ice still first, then the ore bins),
+#    discarded ones go out as dust.
 # 3. Cut: the largest too-big chunk is cut into two halves every cut_time seconds
 #    (Asteroid.split_in_halves). It repeats as often as needed.
+# A chunk can be too big because of what's in it: a smelter turns away chunks with a material the
+# player unticked (SmelterRoom.skipped_materials). Cutting sorts it out: the clean pieces go back
+# to the smelter, the others get cut or milled further.
+# The grinder leaves alone a too-big chunk with no kept cell that could be stored aboard
+# (ShipRooms.can_store_loose): cutting it up would only clutter the hold.
 # The hangar hands every piece that fits to a room by itself, but never a piece the grinder will discard.
 # Grinding opens the rock up: the chunk being worked on shows all its ore. Triage always goes by
 # what the cells really are, seen or not.
 # When the ore bins are full (and there's no smelter to feed), the grinder stops cutting and milling.
 # It still throws out unwanted chunks.
 # With no room taking chunks, nothing is too big, and the grinder stays idle.
+# Never a chunk with a gem in it: no cut, no mill, no discard. It waits for a specimen room, or for
+# the player to clear the hold (Hangar.clear_hold). The grinder carries on with the other chunks.
 # A chunk only needs to be partly in the hold, like a log in a woodchipper.
 # Rocks over max_grind_cells are ignored: a whole asteroid nudging the open doors isn't ground.
 # Feed rollers pull every chunk in the hold toward the back (feed_acceleration), so cut pieces and
@@ -152,7 +160,7 @@ func is_discarded(material_id: int) -> bool:
 
 # True if every cell of the chunk is a discarded material. Goes by what the cells really are.
 func should_discard(chunk: Asteroid) -> bool:
-	if discarded_materials.is_empty():
+	if discarded_materials.is_empty() or chunk.has_gem_cells():
 		return false
 
 	for cell in chunk.cells:
@@ -169,7 +177,7 @@ func _feed() -> void:
 	var inward := hangar.global_transform.basis_xform(Vector2.LEFT).normalized()
 
 	for chunk in hangar.get_chunks_inside():
-		if chunk.cells.size() > max_grind_cells:
+		if chunk.cells.size() > max_grind_cells or hangar.is_ignored(chunk):
 			continue
 
 		var force := inward * feed_acceleration * chunk.mass
@@ -184,7 +192,8 @@ func _pick_work() -> Mode:
 	if not hangar.rooms.has_chunk_receivers():
 		return Mode.IDLE
 
-	var chunks := hangar.get_chunks_inside()
+	var chunks: Array[Asteroid] = []
+	chunks.assign(hangar.get_chunks_inside().filter(func(chunk: Asteroid) -> bool: return not hangar.is_ignored(chunk))) # Not the ones on their way out
 
 	for chunk in chunks:
 		if chunk.cells.size() <= max_grind_cells and should_discard(chunk):
@@ -207,23 +216,33 @@ func _pick_work() -> Mode:
 	return Mode.CUTTING
 
 
-# The largest chunk in the hold, if any chunk there is too big. Null otherwise.
-# Rocks over max_grind_cells don't count, either way.
+# The largest too-big chunk in the hold worth grinding, or null.
+# Rocks over max_grind_cells don't count.
 func _find_largest_too_big(chunks: Array[Asteroid]) -> Asteroid:
-	var is_any_too_big := false
 	var largest: Asteroid = null
 
 	for chunk in chunks:
-		if chunk.cells.size() > max_grind_cells:
+		if chunk.cells.size() > max_grind_cells or chunk.has_gem_cells():
 			continue
 
-		if hangar.is_too_big(chunk):
-			is_any_too_big = true
+		if not hangar.is_too_big(chunk) or not _has_cell_to_keep(chunk):
+			continue
 
 		if largest == null or chunk.cells.size() > largest.cells.size():
 			largest = chunk
 
-	return largest if is_any_too_big else null
+	return largest
+
+
+# True if at least one cell is kept by the triage and could be stored aboard as a loose cell.
+func _has_cell_to_keep(chunk: Asteroid) -> bool:
+	for cell in chunk.cells:
+		var material_id: int = chunk.cells[cell]
+
+		if not is_discarded(material_id) and hangar.rooms.can_store_loose(material_id):
+			return true
+
+	return false
 
 
 # Full ore bins and no smelter: whatever we grind would have nowhere to go.
@@ -244,14 +263,15 @@ func _discard(chunk: Asteroid) -> void:
 	chunk.queue_free()
 
 
-# Eats the cell nearest the drum. A kept cell goes into the ore bins, the others go out as dust.
+# Eats the cell nearest the drum. A kept cell is stored aboard (ShipRooms.store_loose_cell), the
+# others go out as dust.
 func _mill(chunk: Asteroid) -> void:
 	var cell := _find_cell_nearest_drum(chunk)
 	var material_id: int = chunk.cells[cell]
 
 	if is_discarded(material_id):
 		_puff(chunk.get_cell_global_position(cell), chunk.get_cell_color(cell), chunk.linear_velocity)
-	elif not hangar.rooms.store_ore_cell(material_id, chunk.ore_type):
+	elif not hangar.rooms.store_loose_cell(material_id, chunk.ore_type):
 		return # Filled up since _pick_work(): try again next step
 
 	chunk.remove_cell(cell)

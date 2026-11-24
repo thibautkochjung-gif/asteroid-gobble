@@ -7,7 +7,9 @@ extends Control
 # cheapest (DropQuote).
 #
 # The survey estimate comes from the same belt the field will build (BeltSettings, BeltSampler),
-# shifted and blurred by the survey's error: a better survey (crew, later) sharpens it.
+# shifted and blurred by the survey's error: the office's cartography upgrades sharpen it
+# (GameState.chart_level: Mk II and Mk III are the belt's survey levels 1 and 2, Mk IV adds the ore
+# mix by depth along the top). Prospectors' tips the player bought are marked where they point.
 # Layers: this node draws the background and the depth grid, the Survey child the contour bands
 # (survey_contours.gdshader), the Overlay child the route, the pin and the legends.
 
@@ -19,12 +21,15 @@ const RIGHT_MARGIN_KM: float = 8.0 # Room for the last depth label
 const SURVEY_FINE_BLUR: float = 4.0 # km. Surveys sharper than this are sampled at 2 pixels per km, the others at 1
 const SURVEY_DISPLAY_PER_KM: float = 4.0 # Pixels per km of the texture the shader draws
 const VALUE_CURVE: float = 0.85 # Values are shown as (value / max) ^ this. Under 1: the shallow belt's best pockets still show
-const BACKGROUND := Color(0.05, 0.068, 0.072)
-const GRID := Color(0.1, 0.145, 0.155)
-const ROUTE_COLOR := CockpitPalette.CREAM
-const TRANSFER_COLOR := CockpitPalette.SCOPE
+const BACKGROUND := Color(0.016, 0.03, 0.022)
+const GRID := Color(0.07, 0.11, 0.08)
+const ROUTE_COLOR := HubStyle.TEXT
+const TRANSFER_COLOR := HubStyle.BAD # The hop from the route to the drop point, like the drop point itself
 const SURVEY_SHADER: Shader = preload("res://Hub/DropMap/survey_contours.gdshader")
-const SURVEY_NAMES: Array[String] = ["Basic survey", "Surveyor's chart", "Geologist's chart"]
+const CHART_NAMES: Array[String] = ["Survey chart Mk I", "Survey chart Mk II", "Deep survey Mk III", "Assay overlay Mk IV"]
+const ASSAY_STEP_KM: float = 5.0
+const ASSAY_HEIGHT: float = 10.0 # px
+const LEAD_COLOR := Color(0.94, 0.75, 0.29) # Bought tips: amber, apart from the drop point
 
 # The last survey texture: building one takes a fraction of a second, and the panel is opened
 # again and again before a run.
@@ -33,7 +38,8 @@ static var _cached_key := Vector2i(-1, -1) # (run seed, survey level)
 
 var route: BeltRoute
 var run_seed: int = 0
-var survey_level: int = 0 # Crew will raise it. 0 = the station's basic survey
+var survey_level: int = 0 # The belt's survey level the chart shows. 0 = the station's basic survey
+var chart_level: int = 0 # GameState.chart_level when the map was set up
 var picked := Vector2.ZERO # km
 var has_pick: bool = false
 
@@ -71,6 +77,8 @@ func _init() -> void:
 func setup(belt_route: BeltRoute, seed_value: int) -> void:
 	route = belt_route
 	run_seed = seed_value
+	chart_level = GameState.chart_level
+	survey_level = mini(chart_level, _belt.survey_levels.size() - 1)
 	_build_survey()
 	_layout()
 
@@ -148,8 +156,8 @@ func _build_survey() -> void:
 	var material := ShaderMaterial.new()
 	material.shader = SURVEY_SHADER
 	material.set_shader_parameter(&"bands", level.z)
-	material.set_shader_parameter(&"fill_color", CockpitPalette.YELLOW)
-	material.set_shader_parameter(&"line_color", CockpitPalette.YELLOW_LIT)
+	material.set_shader_parameter(&"fill_color", HubStyle.LINE)
+	material.set_shader_parameter(&"line_color", HubStyle.ACCENT)
 	_survey.material = material
 
 	var key := Vector2i(run_seed, survey_level)
@@ -227,7 +235,12 @@ func _draw_overlay() -> void:
 		return
 
 	_draw_station()
+
+	if chart_level >= 3:
+		_draw_assay()
+
 	_draw_route()
+	_draw_leads()
 
 	if _has_hover:
 		_draw_hover()
@@ -241,14 +254,13 @@ func _draw_overlay() -> void:
 func _draw_station() -> void:
 	var font := get_theme_default_font()
 	var rect := Rect2(km_to_px(Vector2(-STATION_KM, -_belt.width_km * 0.5)), Vector2(STATION_KM, _belt.width_km) * _scale)
-	_overlay.draw_rect(rect, CockpitPalette.STEEL_DARK)
-	_overlay.draw_rect(Rect2(rect.position, Vector2(5.0, rect.size.y)), CockpitPalette.YELLOW)
-	_overlay.draw_rect(rect, CockpitPalette.OUTLINE, false, 2.0)
+	_overlay.draw_rect(rect, Color(HubStyle.LINE, 0.08))
+	_overlay.draw_rect(Rect2(Vector2(rect.end.x - 2.0, rect.position.y), Vector2(2.0, rect.size.y)), HubStyle.LINE)
 
 	var text := "UNION RING FOUR"
 	var text_width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	_overlay.draw_set_transform(Vector2(rect.get_center().x + 5.0, rect.get_center().y + text_width * 0.5), -PI * 0.5)
-	_overlay.draw_string(font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, CockpitPalette.YELLOW_LIT)
+	_overlay.draw_string(font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, HubStyle.LINE)
 	_overlay.draw_set_transform(Vector2.ZERO)
 
 
@@ -281,7 +293,7 @@ func _draw_hover() -> void:
 		return
 
 	var lines: Array[String] = ["%d km deep, %.1f km off" % [roundi(quote.depth), quote.hop.distance], HubStyle.format_credits(quote.fee)]
-	_draw_box(lines, at + Vector2(16.0, 12.0), [HubStyle.TEXT, CockpitPalette.YELLOW_LIT])
+	_draw_box(lines, at + Vector2(16.0, 12.0), [HubStyle.TEXT, HubStyle.ACCENT])
 
 
 func _draw_pick() -> void:
@@ -292,18 +304,18 @@ func _draw_pick() -> void:
 
 	# The hop: a diamond on the route, and the heading the ship leaves with.
 	var diamond := PackedVector2Array([hop + Vector2(0.0, -8.0), hop + Vector2(8.0, 0.0), hop + Vector2(0.0, 8.0), hop + Vector2(-8.0, 0.0)])
-	_overlay.draw_colored_polygon(diamond, CockpitPalette.YELLOW_LIT)
+	_overlay.draw_colored_polygon(diamond, TRANSFER_COLOR)
 	diamond.append(diamond[0])
 	_overlay.draw_polyline(diamond, CockpitPalette.OUTLINE, 2.0)
 
 	_draw_crosshair(at, HubStyle.TEXT, 16.0)
-	_overlay.draw_circle(at, 4.0, CockpitPalette.ALARM)
+	_overlay.draw_circle(at, 4.0, HubStyle.BAD)
 	_overlay.draw_circle(at, 4.0, CockpitPalette.OUTLINE, false, 1.5)
 
 
 func _draw_legends() -> void:
 	var font := get_theme_default_font()
-	var level_name: String = SURVEY_NAMES[clampi(survey_level, 0, SURVEY_NAMES.size() - 1)]
+	var level_name: String = CHART_NAMES[clampi(chart_level, 0, CHART_NAMES.size() - 1)]
 	var error_km := _belt.survey_levels[clampi(survey_level, 0, _belt.survey_levels.size() - 1)].x
 	var note := "%s, ±%d km" % [level_name, roundi(error_km)] if error_km > 0.0 else level_name
 	var title := "ESTIMATED ORE VALUE"
@@ -313,15 +325,15 @@ func _draw_legends() -> void:
 	var box_width := maxf(bar_width, maxf(note_width, font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x)) + padding * 2.0
 	var box := Rect2(Vector2(8.0, size.y - 92.0), Vector2(box_width, 84.0))
 	_overlay.draw_rect(box, Color(BACKGROUND, 0.92))
-	_overlay.draw_rect(box, CockpitPalette.STEEL_DARK, false, 2.0)
+	_overlay.draw_rect(box, HubStyle.FAINT_LINE, false, 1.0)
 	var x := box.position.x + padding
 	_overlay.draw_string(font, Vector2(x, box.position.y + 18.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, HubStyle.TEXT)
 
 	var bar := Rect2(Vector2(x, box.position.y + 26.0), Vector2(bar_width, 12.0))
-	var low := Color(CockpitPalette.YELLOW, 0.0)
-	var high := Color(CockpitPalette.YELLOW_LIT, 0.8)
+	var low := Color(HubStyle.LINE, 0.0)
+	var high := Color(HubStyle.ACCENT, 0.8)
 	_overlay.draw_polygon(PackedVector2Array([bar.position, Vector2(bar.end.x, bar.position.y), bar.end, Vector2(bar.position.x, bar.end.y)]), PackedColorArray([low, high, high, low]))
-	_overlay.draw_rect(bar, CockpitPalette.YELLOW_DARK, false, 1.0)
+	_overlay.draw_rect(bar, HubStyle.FAINT_LINE, false, 1.0)
 	_overlay.draw_string(font, Vector2(x, bar.end.y + 14.0), "LESS", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, HubStyle.DIM)
 	_overlay.draw_string(font, Vector2(bar.end.x - font.get_string_size("MORE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x, bar.end.y + 14.0), "MORE", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, HubStyle.DIM)
 	_overlay.draw_string(font, Vector2(x, box.end.y - 8.0), note, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, HubStyle.DIM)
@@ -331,13 +343,60 @@ func _draw_legends() -> void:
 	var labels: Array[String] = ["Mothership, outbound", "Mothership, return"]
 	key.size.x = font.get_string_size(labels[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 60.0 + padding
 	_overlay.draw_rect(key, Color(BACKGROUND, 0.92))
-	_overlay.draw_rect(key, CockpitPalette.STEEL_DARK, false, 2.0)
+	_overlay.draw_rect(key, HubStyle.FAINT_LINE, false, 1.0)
 	var line_y := key.position.y + 18.0
 	_overlay.draw_line(Vector2(key.position.x + padding, line_y), Vector2(key.position.x + 44.0, line_y), ROUTE_COLOR, 3.0)
 	_overlay.draw_string(font, Vector2(key.position.x + 52.0, line_y + 4.0), labels[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, HubStyle.TEXT)
 	line_y += 22.0
 	_draw_dashed_polyline(PackedVector2Array([Vector2(key.position.x + padding, line_y), Vector2(key.position.x + 44.0, line_y)]), 8.0, 4.0, ROUTE_COLOR, 3.0)
 	_overlay.draw_string(font, Vector2(key.position.x + 52.0, line_y + 4.0), labels[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, HubStyle.TEXT)
+
+
+# Prospectors' tips the player bought: where each one points, its ore and the runs left.
+func _draw_leads() -> void:
+	for lead in GameState.prospecting.owned:
+		var runs_left := GameState.get_lead_runs_left(lead)
+
+		if runs_left <= 0:
+			continue
+
+		var at := km_to_px(lead.km)
+		var diamond := PackedVector2Array([at + Vector2(0.0, -9.0), at + Vector2(9.0, 0.0), at + Vector2(0.0, 9.0), at + Vector2(-9.0, 0.0), at + Vector2(0.0, -9.0)])
+		_overlay.draw_polyline(diamond, CockpitPalette.OUTLINE, 5.0)
+		_overlay.draw_polyline(diamond, LEAD_COLOR, 2.5)
+		_overlay.draw_circle(at, 2.5, LEAD_COLOR)
+		var ore := CellMaterials.get_material(lead.get_find()).display_name.to_upper()
+		_draw_tag("TIP: %s · %d RUN%s" % [ore, runs_left, "S" if runs_left > 1 else ""], at + Vector2(-40.0, 14.0))
+
+
+# Which ores turn up at each depth, as a strip of stacked bars along the top of the belt.
+func _draw_assay() -> void:
+	var font := get_theme_default_font()
+	var top := km_to_px(Vector2(0.0, -_belt.width_km * 0.5)).y
+	var depth := 0.0
+
+	while depth < _belt.depth_km:
+		var weights := _belt.get_ore_weights(depth + ASSAY_STEP_KM * 0.5)
+		var total := 0.0
+
+		for weight in weights:
+			total += weight
+
+		var x0 := km_to_px(Vector2(depth, 0.0)).x
+		var width := ASSAY_STEP_KM * _scale - 1.0
+		var x := x0
+
+		for i in weights.size():
+			if total <= 0.0 or weights[i] <= 0.0:
+				continue
+
+			var part := width * weights[i] / total
+			_overlay.draw_rect(Rect2(Vector2(x, top + 2.0), Vector2(part, ASSAY_HEIGHT)), CellMaterials.get_material(CellMaterials.ORES[i]).color)
+			x += part
+
+		depth += ASSAY_STEP_KM
+
+	_overlay.draw_string(font, Vector2(km_to_px(Vector2.ZERO).x + 2.0, top + ASSAY_HEIGHT + 14.0), "ORE MIX BY DEPTH", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, HubStyle.TEXT)
 
 
 # --- Drawing helpers
@@ -403,14 +462,15 @@ func _draw_chevrons(points: PackedVector2Array) -> void:
 		travelled += length
 
 
-# A strip of masking tape with a label, sized to its text.
+# A small dark tag with a label, sized to its text.
 func _draw_tag(text: String, at: Vector2) -> void:
-	var font := get_theme_default_font()
+	var font := HubStyle.mono_font()
 	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
 	var rect := Rect2(at, text_size + Vector2(12.0, 4.0))
 	rect.position = rect.position.clamp(Vector2(2.0, RULER_HEIGHT + 2.0), size - rect.size - Vector2(2.0, 2.0))
-	_overlay.draw_rect(rect, Color(CockpitPalette.CREAM, 0.92))
-	_overlay.draw_string(font, rect.position + Vector2(6.0, text_size.y - 2.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, CockpitPalette.MARKER_INK)
+	_overlay.draw_rect(rect, Color(BACKGROUND, 0.9))
+	_overlay.draw_rect(rect, Color(HubStyle.TEXT, 0.45), false, 1.0)
+	_overlay.draw_string(font, rect.position + Vector2(6.0, text_size.y - 2.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, HubStyle.TEXT)
 
 
 # A dark box with a few lines of text, kept inside the map.
@@ -430,8 +490,8 @@ func _draw_box(lines: Array[String], at: Vector2, colors: Array[Color]) -> void:
 	if rect.end.y > size.y - 4.0:
 		rect.position.y = at.y - rect.size.y - 24.0
 
-	_overlay.draw_rect(rect, Color(CockpitPalette.OUTLINE, 0.9))
-	_overlay.draw_rect(rect, TRANSFER_COLOR, false, 1.0)
+	_overlay.draw_rect(rect, Color(BACKGROUND, 0.94))
+	_overlay.draw_rect(rect, HubStyle.FAINT_LINE, false, 1.0)
 
 	for i in lines.size():
 		_overlay.draw_string(font, rect.position + Vector2(8.0, 4.0 + line_height * (i + 1) - 4.0), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, colors[i])

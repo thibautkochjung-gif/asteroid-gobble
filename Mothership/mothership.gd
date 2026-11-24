@@ -13,6 +13,9 @@ extends AnimatableBody2D
 # ring do collide. Slot lights: green = slow enough, amber = too fast.
 #
 # Space: +x = the direction of travel. The locomotive's back is at x = 0, the cars trail behind.
+# Rocks: when the train appears, rocks over it or right around it (clear_margin) are moved out
+# sideways, so none ends up stuck between the cars. The AsteroidField does the same for rocks that
+# stream in while a train is there (clear_rock()).
 # MothershipArt draws the parts that don't move, once. MothershipLights draws plumes and lights
 # every frame.
 #
@@ -58,6 +61,7 @@ const FIELD_DEPTH: float = 120.0 # px ahead of the ring
 @export var light_range: float = 900.0 # px from the slot. Closer: the slot lights react to the player
 @export var too_fast_message_delay: float = 1.5 # s between two "too fast" messages
 @export var despawn_delay: float = 60.0 # s off screen, in a row, before a leaving train disappears
+@export var clear_margin: float = 80.0 # px kept free of rocks around the train when it appears
 
 @export_group("Deflector")
 @export var push_side_speed: float = 160.0 # px/s. Rocks in the field are pushed sideways at least this fast...
@@ -181,6 +185,7 @@ func _ready() -> void:
 
 	_add_collisions()
 	_add_field()
+	_clear_rocks()
 
 	_art = MothershipArt.new()
 	add_child(_art)
@@ -210,6 +215,33 @@ func _physics_process(delta: float) -> void:
 				_count_off_screen(delta)
 		State.DOCKING:
 			_pull_ship(delta)
+
+
+# Moves a rock out of the train's way if it's over the train or within clear_margin of it: straight
+# out sideways, to the nearer side. Only rocks floating in a field: not ones bolted, netted or held.
+func clear_rock(rock: Asteroid) -> void:
+	if not rock.get_parent() is AsteroidField or rock.cells.is_empty():
+		return
+
+	var center := to_local(rock.get_global_center())
+	var reach := rock.get_bound_radius() + clear_margin
+	var zone := extent.grow(reach)
+
+	if not zone.has_point(center):
+		return
+
+	var side := 1.0 if center.y >= extent.get_center().y else -1.0
+	var target_y := extent.end.y + reach if side > 0.0 else extent.position.y - reach
+	var shift := global_transform.basis_xform(Vector2(0.0, target_y - center.y))
+	rock.global_position += shift
+
+
+func _clear_rocks() -> void:
+	var center := to_global(extent.get_center())
+	var radius := extent.size.length() * 0.5 + clear_margin
+
+	for rock in Asteroid.find_near(get_tree(), center, radius):
+		clear_rock(rock)
 
 
 # For ShipDamage: the hull moves, it's not a wall at rest.

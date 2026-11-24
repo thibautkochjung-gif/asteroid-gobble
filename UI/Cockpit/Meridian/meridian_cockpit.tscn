@@ -1,0 +1,605 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://UI/Cockpit/Meridian/meridian_cockpit.gd" id="1_cockpit"]
+
+[ext_resource type="Script" path="res://UI/Cockpit/Meridian/meridian_pod.gd" id="2_pod"]
+
+[ext_resource type="Script" path="res://UI/Cockpit/Meridian/meridian_pill.gd" id="3_pill"]
+
+[ext_resource type="Script" path="res://UI/Cockpit/Meridian/meridian_bar.gd" id="4_bar"]
+
+[ext_resource type="Script" path="res://UI/Cockpit/Meridian/meridian_door_switch.gd" id="5_door"]
+
+[ext_resource type="Script" path="res://UI/Cockpit/Meridian/meridian_loadout.gd" id="6_loadout"]
+
+[ext_resource type="Script" path="res://UI/Cockpit/Widgets/hud_radar.gd" id="7_radar"]
+
+[ext_resource type="Script" path="res://UI/Cockpit/cockpit_disturbance.gd" id="8_disturbance"]
+
+[ext_resource type="FontFile" path="res://UI/Fonts/inter_regular.otf" id="f_regular"]
+
+[ext_resource type="FontFile" path="res://UI/Fonts/inter_semibold.otf" id="f_semibold"]
+
+[ext_resource type="FontFile" path="res://UI/Fonts/ibm_plex_mono_regular.ttf" id="f_mono"]
+
+
+[sub_resource type="LabelSettings" id="ls_caption"]
+font = ExtResource("f_semibold")
+font_size = 10
+font_color = Color(0.635294, 0.709804, 0.772549, 1)
+
+[sub_resource type="LabelSettings" id="ls_readout"]
+font = ExtResource("f_semibold")
+font_size = 24
+font_color = Color(0.901961, 0.933333, 0.956863, 1)
+
+[sub_resource type="LabelSettings" id="ls_unit"]
+font = ExtResource("f_regular")
+font_size = 10
+font_color = Color(0.635294, 0.709804, 0.772549, 1)
+
+[sub_resource type="LabelSettings" id="ls_title"]
+font = ExtResource("f_semibold")
+font_size = 11
+font_color = Color(0.635294, 0.709804, 0.772549, 1)
+
+[sub_resource type="LabelSettings" id="ls_hint"]
+font = ExtResource("f_regular")
+font_size = 10
+font_color = Color(0.427451, 0.509804, 0.576471, 1)
+
+[sub_resource type="LabelSettings" id="ls_value"]
+font = ExtResource("f_semibold")
+font_size = 10
+font_color = Color(0.901961, 0.933333, 0.956863, 1)
+
+[sub_resource type="LabelSettings" id="ls_screen"]
+font = ExtResource("f_semibold")
+font_size = 10
+font_color = Color(0.560784, 0.709804, 0.823529, 1)
+
+[sub_resource type="StyleBoxFlat" id="sb_glass"]
+bg_color = Color(0.0431373, 0.0784314, 0.109804, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="sb_key"]
+bg_color = Color(0.227451, 0.286275, 0.341176, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[node name="Cockpit" type="Control"]
+script = ExtResource("1_cockpit")
+offset_right = 1280.0
+offset_bottom = 720.0
+mouse_filter = 2
+terminal_max_lines = 4
+log_dim_color = Color(0.427451, 0.509804, 0.576471, 1)
+
+[node name="FlightPod" type="Control" parent="."]
+script = ExtResource("2_pod")
+unique_name_in_owner = true
+anchor_left = 0
+anchor_top = 0
+anchor_right = 0
+anchor_bottom = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 300.0
+offset_bottom = 70.0
+mouse_filter = 2
+cut_bottom_right = 30.0
+closed_left = true
+closed_top = true
+
+[node name="Screen" type="Panel" parent="FlightPod"]
+offset_left = 12.0
+offset_top = 10.0
+offset_right = 252.0
+offset_bottom = 58.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("sb_glass")
+
+[node name="SpeedCaption" type="Label" parent="FlightPod/Screen"]
+offset_left = 10.0
+offset_top = 3.0
+offset_right = 70.0
+offset_bottom = 17.0
+mouse_filter = 2
+text = "Speed"
+label_settings = SubResource("ls_caption")
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="SpeedValue" type="Label" parent="FlightPod/Screen"]
+unique_name_in_owner = true
+offset_left = 9.0
+offset_top = 14.0
+offset_right = 69.0
+offset_bottom = 46.0
+mouse_filter = 2
+text = "000"
+label_settings = SubResource("ls_readout")
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="SpeedUnit" type="Label" parent="FlightPod/Screen"]
+offset_left = 64.0
+offset_top = 24.0
+offset_right = 104.0
+offset_bottom = 40.0
+mouse_filter = 2
+text = "m/s"
+label_settings = SubResource("ls_unit")
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="Divider" type="ColorRect" parent="FlightPod/Screen"]
+offset_left = 124.0
+offset_top = 8.0
+offset_right = 125.0
+offset_bottom = 40.0
+mouse_filter = 2
+color = Color(0.560784, 0.709804, 0.823529, 0.18)
+
+[node name="SpinCaption" type="Label" parent="FlightPod/Screen"]
+offset_left = 136.0
+offset_top = 3.0
+offset_right = 196.0
+offset_bottom = 17.0
+mouse_filter = 2
+text = "Spin"
+label_settings = SubResource("ls_caption")
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="SpinValue" type="Label" parent="FlightPod/Screen"]
+unique_name_in_owner = true
+offset_left = 135.0
+offset_top = 14.0
+offset_right = 183.0
+offset_bottom = 46.0
+mouse_filter = 2
+text = "0"
+label_settings = SubResource("ls_readout")
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="SpinUnit" type="Label" parent="FlightPod/Screen"]
+unique_name_in_owner = true
+offset_left = 154.0
+offset_top = 24.0
+offset_right = 214.0
+offset_bottom = 40.0
+mouse_filter = 2
+text = "°/s"
+label_settings = SubResource("ls_unit")
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="StatusPod" type="Control" parent="."]
+script = ExtResource("2_pod")
+unique_name_in_owner = true
+anchor_left = 1
+anchor_top = 0
+anchor_right = 1
+anchor_bottom = 0
+offset_left = -300.0
+offset_top = 0.0
+offset_right = 0.0
+offset_bottom = 92.0
+mouse_filter = 2
+grow_horizontal = 0
+cut_bottom_left = 30.0
+closed_top = true
+closed_right = true
+
+[node name="ImpactPill" type="Control" parent="StatusPod"]
+script = ExtResource("3_pill")
+unique_name_in_owner = true
+offset_left = 24.0
+offset_top = 12.0
+offset_right = 104.0
+offset_bottom = 38.0
+mouse_filter = 2
+text = "Impact"
+font = ExtResource("f_semibold")
+font_size = 11
+glows = true
+
+[node name="CargoPill" type="Control" parent="StatusPod"]
+script = ExtResource("3_pill")
+unique_name_in_owner = true
+offset_left = 110.0
+offset_top = 12.0
+offset_right = 190.0
+offset_bottom = 38.0
+mouse_filter = 2
+text = "Cargo"
+font = ExtResource("f_semibold")
+font_size = 11
+glows = true
+
+[node name="LowFuelPill" type="Control" parent="StatusPod"]
+script = ExtResource("3_pill")
+unique_name_in_owner = true
+offset_left = 196.0
+offset_top = 12.0
+offset_right = 276.0
+offset_bottom = 38.0
+mouse_filter = 2
+text = "Low fuel"
+font = ExtResource("f_semibold")
+font_size = 11
+glows = true
+
+[node name="GrindPill" type="Control" parent="StatusPod"]
+script = ExtResource("3_pill")
+unique_name_in_owner = true
+offset_left = 40.0
+offset_top = 50.0
+offset_right = 94.0
+offset_bottom = 68.0
+mouse_filter = 2
+text = "Grind"
+font = ExtResource("f_semibold")
+font_size = 9
+glows = false
+
+[node name="SmeltPill" type="Control" parent="StatusPod"]
+script = ExtResource("3_pill")
+unique_name_in_owner = true
+offset_left = 100.0
+offset_top = 50.0
+offset_right = 154.0
+offset_bottom = 68.0
+mouse_filter = 2
+text = "Smelt"
+font = ExtResource("f_semibold")
+font_size = 9
+glows = false
+
+[node name="DoorPill" type="Control" parent="StatusPod"]
+script = ExtResource("3_pill")
+unique_name_in_owner = true
+offset_left = 160.0
+offset_top = 50.0
+offset_right = 214.0
+offset_bottom = 68.0
+mouse_filter = 2
+text = "Door"
+font = ExtResource("f_semibold")
+font_size = 9
+glows = false
+
+[node name="TrimPill" type="Control" parent="StatusPod"]
+script = ExtResource("3_pill")
+unique_name_in_owner = true
+offset_left = 220.0
+offset_top = 50.0
+offset_right = 274.0
+offset_bottom = 68.0
+mouse_filter = 2
+text = "Trim"
+font = ExtResource("f_semibold")
+font_size = 9
+glows = false
+
+[node name="ControlsPod" type="Control" parent="."]
+script = ExtResource("2_pod")
+unique_name_in_owner = true
+anchor_left = 0
+anchor_top = 1
+anchor_right = 0
+anchor_bottom = 1
+offset_left = 0.0
+offset_top = -122.0
+offset_right = 410.0
+offset_bottom = 0.0
+mouse_filter = 2
+grow_vertical = 0
+cut_top_right = 36.0
+closed_left = true
+closed_bottom = true
+
+[node name="HardpointsTitle" type="Label" parent="ControlsPod"]
+offset_left = 14.0
+offset_top = 8.0
+offset_right = 104.0
+offset_bottom = 26.0
+mouse_filter = 2
+text = "Hardpoints"
+label_settings = SubResource("ls_title")
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="PairLabel" type="Label" parent="ControlsPod"]
+unique_name_in_owner = true
+offset_left = 64.0
+offset_top = 8.0
+offset_right = 164.0
+offset_bottom = 26.0
+mouse_filter = 2
+text = ""
+label_settings = SubResource("ls_hint")
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="HardpointArea" type="Control" parent="ControlsPod"]
+unique_name_in_owner = true
+offset_left = 14.0
+offset_top = 30.0
+offset_right = 164.0
+offset_bottom = 110.0
+mouse_filter = 2
+
+[node name="AuxTitle" type="Label" parent="ControlsPod"]
+offset_left = 176.0
+offset_top = 8.0
+offset_right = 266.0
+offset_bottom = 26.0
+mouse_filter = 2
+text = "Auxiliary"
+label_settings = SubResource("ls_title")
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="AuxArea" type="Control" parent="ControlsPod"]
+unique_name_in_owner = true
+offset_left = 176.0
+offset_top = 30.0
+offset_right = 390.0
+offset_bottom = 110.0
+mouse_filter = 2
+
+[node name="SystemsPod" type="Control" parent="."]
+script = ExtResource("2_pod")
+unique_name_in_owner = true
+anchor_left = 1
+anchor_top = 1
+anchor_right = 1
+anchor_bottom = 1
+offset_left = -392.0
+offset_top = -200.0
+offset_right = 0.0
+offset_bottom = 0.0
+mouse_filter = 2
+grow_horizontal = 0
+grow_vertical = 0
+cut_top_left = 40.0
+closed_right = true
+closed_bottom = true
+
+[node name="GaugesScreen" type="Panel" parent="SystemsPod"]
+offset_left = 14.0
+offset_top = 48.0
+offset_right = 210.0
+offset_bottom = 96.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("sb_glass")
+
+[node name="FuelCaption" type="Label" parent="SystemsPod/GaugesScreen"]
+offset_left = 10.0
+offset_top = 6.0
+offset_right = 50.0
+offset_bottom = 22.0
+mouse_filter = 2
+text = "Fuel"
+label_settings = SubResource("ls_caption")
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="FuelBar" type="Control" parent="SystemsPod/GaugesScreen"]
+script = ExtResource("4_bar")
+unique_name_in_owner = true
+offset_left = 50.0
+offset_top = 11.0
+offset_right = 132.0
+offset_bottom = 17.0
+mouse_filter = 2
+
+[node name="FuelValue" type="Label" parent="SystemsPod/GaugesScreen"]
+unique_name_in_owner = true
+offset_left = 136.0
+offset_top = 6.0
+offset_right = 190.0
+offset_bottom = 22.0
+mouse_filter = 2
+text = "0"
+label_settings = SubResource("ls_value")
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="CargoCaption" type="Label" parent="SystemsPod/GaugesScreen"]
+offset_left = 10.0
+offset_top = 26.0
+offset_right = 50.0
+offset_bottom = 42.0
+mouse_filter = 2
+text = "Cargo"
+label_settings = SubResource("ls_caption")
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="CargoBar" type="Control" parent="SystemsPod/GaugesScreen"]
+script = ExtResource("4_bar")
+unique_name_in_owner = true
+offset_left = 50.0
+offset_top = 31.0
+offset_right = 132.0
+offset_bottom = 37.0
+mouse_filter = 2
+
+[node name="CargoValue" type="Label" parent="SystemsPod/GaugesScreen"]
+unique_name_in_owner = true
+offset_left = 136.0
+offset_top = 26.0
+offset_right = 190.0
+offset_bottom = 42.0
+mouse_filter = 2
+text = "0%"
+label_settings = SubResource("ls_value")
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="TerminalScreen" type="Panel" parent="SystemsPod"]
+offset_left = 14.0
+offset_top = 102.0
+offset_right = 210.0
+offset_bottom = 164.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("sb_glass")
+
+[node name="Terminal" type="RichTextLabel" parent="SystemsPod/TerminalScreen"]
+unique_name_in_owner = true
+offset_left = 8.0
+offset_top = 4.0
+offset_right = 190.0
+offset_bottom = 60.0
+mouse_filter = 2
+bbcode_enabled = true
+scroll_active = false
+autowrap_mode = 3
+theme_override_fonts/normal_font = ExtResource("f_mono")
+theme_override_font_sizes/normal_font_size = 10
+theme_override_constants/line_separation = -1
+theme_override_colors/default_color = Color(0.74902, 0.878431, 0.960784, 1)
+text = ""
+
+[node name="DoorCaption" type="Label" parent="SystemsPod"]
+offset_left = 16.0
+offset_top = 172.0
+offset_right = 52.0
+offset_bottom = 190.0
+mouse_filter = 2
+text = "Door"
+label_settings = SubResource("ls_title")
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="DoorSwitch" type="Control" parent="SystemsPod"]
+script = ExtResource("5_door")
+unique_name_in_owner = true
+offset_left = 54.0
+offset_top = 172.0
+offset_right = 94.0
+offset_bottom = 190.0
+mouse_filter = 2
+
+[node name="DoorKey" type="Label" parent="SystemsPod"]
+unique_name_in_owner = true
+offset_left = 102.0
+offset_top = 171.0
+offset_right = 152.0
+offset_bottom = 191.0
+mouse_filter = 2
+text = "Space"
+label_settings = SubResource("ls_unit")
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_styles/normal = SubResource("sb_key")
+
+[node name="RadarScreen" type="Panel" parent="SystemsPod"]
+offset_left = 220.0
+offset_top = 12.0
+offset_right = 380.0
+offset_bottom = 192.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("sb_glass")
+
+[node name="RadarCaption" type="Label" parent="SystemsPod/RadarScreen"]
+offset_left = 10.0
+offset_top = 4.0
+offset_right = 50.0
+offset_bottom = 20.0
+mouse_filter = 2
+text = "Nav"
+label_settings = SubResource("ls_screen")
+horizontal_alignment = 0
+vertical_alignment = 1
+
+[node name="RadarRange" type="Label" parent="SystemsPod/RadarScreen"]
+unique_name_in_owner = true
+offset_left = 90.0
+offset_top = 4.0
+offset_right = 152.0
+offset_bottom = 20.0
+mouse_filter = 2
+text = ""
+label_settings = SubResource("ls_caption")
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="Radar" type="Control" parent="SystemsPod/RadarScreen"]
+script = ExtResource("7_radar")
+unique_name_in_owner = true
+offset_left = 4.0
+offset_top = 24.0
+offset_right = 156.0
+offset_bottom = 176.0
+mouse_filter = 2
+radius = 72.0
+blip_size = 4.0
+prop_size = 2.0
+mothership_size = 8.0
+scope_color = Color(0.560784, 0.709804, 0.823529, 1)
+grid_color = Color(0.560784, 0.709804, 0.823529, 0.16)
+ore_color = Color(0.878431, 0.678431, 0.384314, 1)
+prop_color = Color(0.901961, 0.933333, 0.956863, 1)
+ship_color = Color(0.901961, 0.933333, 0.956863, 1)
+grid_width = 1.0
+rim_color = Color(0.560784, 0.709804, 0.823529, 0.3)
+
+[node name="BlueprintPod" type="Control" parent="."]
+script = ExtResource("2_pod")
+unique_name_in_owner = true
+anchor_left = 0.5
+anchor_top = 1
+anchor_right = 0.5
+anchor_bottom = 1
+offset_left = -220.0
+offset_top = -158.0
+offset_right = 220.0
+offset_bottom = 0.0
+mouse_filter = 2
+grow_horizontal = 2
+grow_vertical = 0
+cut_top_left = 26.0
+cut_top_right = 26.0
+closed_bottom = true
+
+[node name="Screen" type="Panel" parent="BlueprintPod"]
+offset_left = 14.0
+offset_top = 12.0
+offset_right = 426.0
+offset_bottom = 152.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("sb_glass")
+
+[node name="Loadout" type="Control" parent="BlueprintPod/Screen"]
+script = ExtResource("6_loadout")
+unique_name_in_owner = true
+offset_left = 4.0
+offset_top = 4.0
+offset_right = 408.0
+offset_bottom = 136.0
+mouse_filter = 2
+margin_left = 112.0
+margin_right = 104.0
+margin_vertical = 26.0
+font = ExtResource("f_semibold")
+font_size = 12
+title_font = ExtResource("f_semibold")
+title_size = 10
+small_font = ExtResource("f_regular")
+small_size = 10
+hull_size = 26
+
+[node name="Disturbance" type="Node" parent="."]
+script = ExtResource("8_disturbance")
+unique_name_in_owner = true
+max_shake = 4.0

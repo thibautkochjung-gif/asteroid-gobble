@@ -12,10 +12,13 @@ extends RefCounted
 # - Survey: fully scan `target` rocks of at least `min_cells` cells during a run.
 # - Specimen tow: dock with an uncut rock of at least `target` cells near the ship.
 # - Claim markers: dock with `target` beacons each left next to a different rock that holds ore.
+# - Core sample: dock with a chunk in a specimen room holding at least `target` seen cells of
+#   `ore_id`. A chunk that qualifies goes to the specimen room by itself (SpecimenRoom), and the
+#   guild takes it at docking.
 # Field contracts (all but deliveries) count one run at a time: `progress` starts again at each
 # undock, and is paid only if the ship docks.
 
-enum Type { DELIVERY, RUSH_DELIVERY, SPEED_TRIAL, SURVEY, SPECIMEN_TOW, CLAIM_MARKERS }
+enum Type { DELIVERY, RUSH_DELIVERY, SPEED_TRIAL, SURVEY, SPECIMEN_TOW, CLAIM_MARKERS, CORE_SAMPLE } # Saved as numbers: new types go at the end
 
 const TYPE_NAMES: Dictionary[Type, String] = {
 	Type.DELIVERY: "Delivery",
@@ -24,10 +27,11 @@ const TYPE_NAMES: Dictionary[Type, String] = {
 	Type.SURVEY: "Survey",
 	Type.SPECIMEN_TOW: "Specimen tow",
 	Type.CLAIM_MARKERS: "Claim markers",
+	Type.CORE_SAMPLE: "Core sample",
 }
 
 var type: Type = Type.DELIVERY
-var ore_id: int = -1 # Deliveries only
+var ore_id: int = -1 # Deliveries and core samples
 var target: float = 0.0 # Units, m/s, rocks, cells or beacons, depending on the type
 var min_cells: int = 0 # Survey: the smallest rock that counts
 var reward: int = 0
@@ -61,6 +65,8 @@ func get_goal_text() -> String:
 			return "Dock with an uncut rock of %d+ cells next to your ship" % roundi(target)
 		Type.CLAIM_MARKERS:
 			return "Dock after leaving %d beacons, each next to a different rock holding ore" % roundi(target)
+		Type.CORE_SAMPLE:
+			return "Dock with a chunk holding %d+ %s cells in your specimen room" % [roundi(target), _ore_name()]
 
 	return ""
 
@@ -74,6 +80,8 @@ func get_needs_text() -> String:
 			return "Needs a way to tow: net, tractor beam or rock bolter"
 		Type.CLAIM_MARKERS:
 			return "Needs a beacon rack"
+		Type.CORE_SAMPLE:
+			return "Needs a specimen room"
 
 	return ""
 
@@ -91,6 +99,8 @@ func get_progress_text() -> String:
 			return "%d/%d cells nearby" % [floori(progress), roundi(target)]
 		Type.CLAIM_MARKERS:
 			return "%d/%d beacons placed" % [floori(progress), roundi(target)]
+		Type.CORE_SAMPLE:
+			return "%d/%d %s cells stored" % [floori(progress), roundi(target), _ore_name()]
 
 	return ""
 

@@ -49,7 +49,7 @@ func get_free_cells() -> int:
 
 # Returns false if the bin is full.
 func store_cell(material_id: int, ore_type: int) -> bool:
-	if get_free_cells() <= 0:
+	if get_free_cells() <= 0 or CellMaterials.is_gem(material_id):
 		return false
 
 	var counts_as := material_id if CellMaterials.is_ore(material_id) else ore_type
@@ -69,6 +69,36 @@ func take_cells(max_cells: int) -> Array[Vector2i]:
 		contents_changed.emit()
 
 	return taken
+
+
+# Takes up to max_cells cells made of one of these materials (CellMaterials.Id), the last ones in
+# first. Returns how many. The fab shop, the ice still and the weld shop use it.
+func take_material(material_ids: Array[int], max_cells: int) -> int:
+	var taken := 0
+
+	for i in range(contents.size() - 1, -1, -1):
+		if taken >= max_cells:
+			break
+
+		if material_ids.has(contents[i].x):
+			contents.remove_at(i)
+			taken += 1
+
+	if taken > 0:
+		contents_changed.emit()
+
+	return taken
+
+
+# Cells made of one of these materials.
+func count_material(material_ids: Array[int]) -> int:
+	var count := 0
+
+	for entry in contents:
+		if material_ids.has(entry.x):
+			count += 1
+
+	return count
 
 
 # What the cells are worth once sold: CellMaterials.Id of the ore -> units.
@@ -140,7 +170,7 @@ func takes_chunks() -> bool:
 
 
 func fits_chunk(chunk: Asteroid) -> bool:
-	return chunk.cells.size() == 1
+	return chunk.cells.size() == 1 and not chunk.has_gem_cells() # Gems go to a specimen room
 
 
 func can_accept_chunk(chunk: Asteroid) -> bool:

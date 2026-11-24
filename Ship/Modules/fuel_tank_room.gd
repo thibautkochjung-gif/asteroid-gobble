@@ -39,6 +39,17 @@ func draw_fuel(amount: float) -> float:
 	return granted
 
 
+# Returns how much fuel found room.
+func add_fuel(amount: float) -> float:
+	var taken := clampf(capacity - fuel, 0.0, amount)
+
+	if taken > 0.0:
+		fuel += taken
+		contents_changed.emit()
+
+	return taken
+
+
 func refuel() -> void:
 	fuel = capacity
 	contents_changed.emit()

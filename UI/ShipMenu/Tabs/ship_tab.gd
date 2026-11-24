@@ -17,7 +17,7 @@ func refresh() -> void:
 	var left := add_column(240.0)
 	var schematic_card := add_card(left)
 	schematic_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	schematic_card.body.add_child(VectorStyle.make_heading_row("Condition"))
+	schematic_card.body.add_child(style.make_heading_row("Condition"))
 	var schematic := ShipSchematic.new()
 	schematic.setup(menu.ship, menu.ship_damage)
 	schematic_card.body.add_child(schematic)
@@ -25,9 +25,9 @@ func refresh() -> void:
 	var legend := HBoxContainer.new()
 	legend.add_theme_constant_override("separation", 12)
 	legend.alignment = BoxContainer.ALIGNMENT_CENTER
-	legend.add_child(VectorStyle.make_lamp(VectorStyle.ACCENT, "OK"))
-	legend.add_child(VectorStyle.make_lamp(VectorStyle.WARN, "Worn"))
-	legend.add_child(VectorStyle.make_lamp(VectorStyle.BAD, "< 20 %"))
+	legend.add_child(style.make_lamp(style.accent, "OK"))
+	legend.add_child(style.make_lamp(style.warn, "Worn"))
+	legend.add_child(style.make_lamp(style.bad, "< 20 %"))
 	schematic_card.body.add_child(legend)
 
 	var middle := add_column()
@@ -43,11 +43,11 @@ func _add_hull(column: VBoxContainer) -> void:
 		return
 
 	var ratio := menu.ship_damage.get_hull_ratio()
-	var color := VectorStyle.get_health_color(ratio)
+	var color := style.get_health_color(ratio)
 	var card := add_card(column)
-	var value := VectorStyle.make_label("%d %%" % roundi(ratio * 100.0), &"VectorTitle", color)
-	card.body.add_child(VectorStyle.make_heading_row("Hull", "Repair it at the mechanic. Under 70 %, the undock screen reminds you.", value))
-	card.body.add_child(VectorStyle.make_bar(ratio, color, 14.0))
+	var value := style.make_label("%d %%" % roundi(ratio * 100.0), &"MenuTitle", color)
+	card.body.add_child(style.make_heading_row("Hull", "Repair it at the mechanic. Under 70 %, the undock screen reminds you.", value))
+	card.body.add_child(style.make_bar(ratio, color, 14.0))
 
 
 func _add_parts(column: VBoxContainer) -> void:
@@ -56,7 +56,7 @@ func _add_parts(column: VBoxContainer) -> void:
 
 	var card := add_card(column)
 	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	card.body.add_child(VectorStyle.make_heading_row("Parts", "A part under 20 % stops working. Above that, it works as well as its health."))
+	card.body.add_child(style.make_heading_row("Parts", "A part under 20 % stops working. Above that, it works as well as its health."))
 
 	var parts: Array[Node] = []
 
@@ -81,14 +81,14 @@ func _add_parts(column: VBoxContainer) -> void:
 	for part in parts:
 		var health := ShipDamage.get_health(part)
 		var ratio := health.get_ratio()
-		var color := VectorStyle.get_health_color(ratio)
+		var color := style.get_health_color(ratio)
 
-		var name_label := VectorStyle.make_label(ShipDamage.get_part_name(part))
+		var name_label := style.make_label(ShipDamage.get_part_name(part))
 		name_label.custom_minimum_size.x = PART_NAME_WIDTH
 		name_label.clip_text = true
 		grid.add_child(name_label)
-		grid.add_child(VectorStyle.make_bar(ratio, color, 8.0))
-		grid.add_child(VectorStyle.make_label("%3d %%" % roundi(ratio * 100.0), &"VectorValue", color))
+		grid.add_child(style.make_bar(ratio, color, 8.0))
+		grid.add_child(style.make_label("%3d %%" % roundi(ratio * 100.0), &"MenuValue", color))
 
 		var effect := ""
 
@@ -97,7 +97,7 @@ func _add_parts(column: VBoxContainer) -> void:
 		elif ratio < 1.0:
 			effect = "works at %d %%" % roundi(health.get_performance() * 100.0)
 
-		var effect_label := VectorStyle.make_label(effect, &"VectorSmall", color if health.is_broken() else VectorStyle.DIM)
+		var effect_label := style.make_label(effect, &"MenuSmall", color if health.is_broken() else style.dim)
 		effect_label.custom_minimum_size.x = PART_EFFECT_WIDTH
 		grid.add_child(effect_label)
 
@@ -107,15 +107,15 @@ func _add_parts(column: VBoxContainer) -> void:
 
 func _add_supplies(column: VBoxContainer) -> void:
 	var card := add_card(column)
-	card.body.add_child(VectorStyle.make_heading_row("Supplies", "Topped up at the undock screen, before each drop."))
+	card.body.add_child(style.make_heading_row("Supplies", "Topped up at the undock screen, before each drop."))
 
 	if menu.rooms != null and menu.rooms.get_fuel_capacity() > 0.0:
 		var fuel := menu.rooms.get_fuel() / menu.rooms.get_fuel_capacity()
 		card.body.add_child(make_line("Fuel", "%d %%" % roundi(fuel * 100.0)))
-		card.body.add_child(VectorStyle.make_bar(fuel, VectorStyle.ACCENT, 8.0))
+		card.body.add_child(style.make_bar(fuel, style.accent, 8.0))
 
 	if menu.hardpoints != null and menu.hardpoints.get_ammo_capacity() > 0:
 		var ammo := menu.hardpoints.get_ammo()
 		var capacity := menu.hardpoints.get_ammo_capacity()
 		card.body.add_child(make_line("Ammo", "%d / %d" % [ammo, capacity]))
-		card.body.add_child(VectorStyle.make_bar(float(ammo) / capacity, VectorStyle.DIM, 8.0))
+		card.body.add_child(style.make_bar(float(ammo) / capacity, style.dim, 8.0))

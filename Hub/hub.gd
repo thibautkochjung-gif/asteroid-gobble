@@ -2,8 +2,10 @@ extends Control
 
 # The station screen: Union Ring Four, seen from above. Each service is a part of the station the
 # player hovers and clicks: the exchange (market), the repair hangar (mechanic), the drydock (ship
-# yard), the guild tower and the hub at the centre (undock). Callout tags name each one and show
-# something useful.
+# yard), the guild tower, the captain's office next to Berth 6 and the hub at the centre (undock).
+# Callout tags name each one and show something useful.
+# The office opens a screen of its own over the map (OfficeScreen), whose objects open the office
+# panel (OfficePanel).
 #
 # The ring spins for gravity, but it's drawn still: the sky, the traffic and the hub at the centre
 # (which doesn't spin, so ships can dock at its axis) turn around it instead.
@@ -14,6 +16,9 @@ extends Control
 # rather than paint over). The art goes through smooth_pixels.gdshader, so its pixels stay even
 # whatever the window size.
 #
+# When a sale unlocks field notes (OreTraits), a notice at the top of the screen says so, with a
+# button to read them in the office.
+#
 # Debug builds: F9 gives 10,000 cr, F10 starts a new game.
 
 const STAGE_SIZE := Vector2(1280.0, 720.0)
@@ -22,6 +27,8 @@ const CENTER := Vector2(640.0, 360.0)
 const TRAFFIC_OUTER_RADIUS: float = 1350.0 # px from the centre. Traffic reaches this far, for wide windows
 const SPIN_PERIOD: float = 240.0 # s per turn. A real ring this size turns in about a minute: slowed so the screen stays calm
 const PANEL_POSITION := Vector2(816.0, 70.0)
+const NOTICE_WIDTH: float = 440.0
+const NOTICE_TIME: float = 8.0 # s on screen before it fades
 
 const SKY_TEXTURE: Texture2D = preload("res://Hub/Art/sky.png")
 const HUB_CORE_TEXTURE: Texture2D = preload("res://Hub/Art/hub_core.png")
@@ -49,17 +56,24 @@ const AREAS := {
 	&"shipyard": { "name": "SHIPYARD", "tag": Rect2(930, 470, 330, 58), "anchor": Vector2(954, 360) },
 	&"guild": { "name": "MINING GUILD", "tag": Rect2(930, 96, 330, 58), "anchor": Vector2(803, 156) },
 	&"undock": { "name": "UNDOCK", "tag": Rect2(880, 630, 330, 58), "anchor": Vector2(660, 380) },
+	&"office": { "name": "CAPTAIN'S OFFICE", "tag": Rect2(1000, 220, 260, 58), "anchor": Vector2(858, 260) },
 }
 
 var _ui: Dictionary[StringName, Dictionary] = {} # Area id -> { highlight, tag, line, status }
 var _hovered: StringName = &""
 var _open_id: StringName = &""
 var _panel: HubPanel
+var _place_pending: bool = false
 var _time: float = 0.0
 var _lights: Array[ColorRect] = []
 var _sparks: Array[ColorRect] = []
 var _credits_label: Label
+var _title_label: Label
+var _subtitle_label: Label
+var _office: OfficeScreen
+var _scrim: ColorRect # Dims the station while a panel is open
 var _pixel_material := ShaderMaterial.new()
+var _notice: PanelContainer
 
 @onready var stage: Control = $Stage
 @onready var spin: Control = $Stage/Spin
@@ -73,7 +87,9 @@ var _pixel_material := ShaderMaterial.new()
 
 
 func _ready() -> void:
+	theme = HubStyle.get_theme()
 	_pixel_material.shader = SMOOTH_PIXELS
+	_build_scrim()
 	_use_smooth_pixels(station)
 	_fit_stage()
 	get_viewport().size_changed.connect(_fit_stage)
@@ -88,11 +104,20 @@ func _ready() -> void:
 	GameState.prices_changed.connect(_refresh_status)
 	GameState.loadout_changed.connect(_refresh_status)
 	GameState.guild_changed.connect(_refresh_status)
+	GameState.office_changed.connect(_refresh_status)
 	_refresh_status()
 
 	if not GameState.last_report.is_empty():
 		_show_panel(&"report", ReportPanel.new(GameState.last_report))
 		GameState.last_report = {}
+
+	GameState.field_notes_unlocked.connect(_show_new_notes)
+	_show_new_notes() # Notes from guild deliveries at the end of the run
+
+
+# The override is the hub's: the rest of the game uses the window's own oversampling.
+func _exit_tree() -> void:
+	get_viewport().oversampling_override = 0.0
 
 
 func _process(delta: float) -> void:
@@ -109,6 +134,11 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"ui_cancel") and _panel != null:
 		_panel.close_panel()
+		get_viewport().set_input_as_handled()
+		return
+
+	if event.is_action_pressed(&"ui_cancel") and _office != null:
+		_office.close()
 		get_viewport().set_input_as_handled()
 		return
 
@@ -132,8 +162,34 @@ func _fit_stage() -> void:
 	stage.scale = Vector2(scale_factor, scale_factor)
 	stage.position = (view - STAGE_SIZE * scale_factor) * 0.5
 
+	# Fonts are rasterized for the window's stretch only, not for the stage's scale on top of it:
+	# scaled afterwards, letters lose or double pixel columns and look thin in places. Telling the
+	# viewport the real scale (screen px per stage px) rasterizes them at the size they're shown.
+	var screen_per_view := float(get_window().size.x) / view.x
+	get_viewport().oversampling_override = scale_factor * screen_per_view
+
+	# The header (station name, credits, debug hint) covers the whole screen rather than the stage,
+	# so its parts sit in the screen's corners when the window isn't 16:9.
+	header.position = -stage.position / scale_factor
+	header.size = view / scale_factor
+
+	if _scrim != null:
+		_scrim.position = header.position
+		_scrim.size = header.size
+
 
 # --- Building the screen
+
+
+# Over the station (and the office screen), under the header and the panels, whole screen (placed
+# by _fit_stage). The map stays clickable through it: clicking another part of the station opens
+# its panel instead.
+func _build_scrim() -> void:
+	_scrim = ColorRect.new()
+	_scrim.color = HubStyle.SCRIM
+	_scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scrim.visible = false
+	stage.add_child(_scrim)
 
 
 # The sky, the traffic and the hub, on a pivot at the centre of the ring.
@@ -274,7 +330,7 @@ func _build_areas() -> void:
 		text.position = Vector2(12.0, 5.0)
 		text.add_theme_constant_override(&"separation", 0)
 		tag.add_child(text)
-		var title := HubStyle.label(data.name, 20, HubStyle.GOOD)
+		var title := HubStyle.strong(data.name, 20, HubStyle.GOOD)
 		text.add_child(title)
 		var status := HubStyle.label("", 15, HubStyle.TEXT)
 		text.add_child(status)
@@ -283,30 +339,40 @@ func _build_areas() -> void:
 
 
 func _build_header() -> void:
-	var title := HubStyle.label("UNION RING FOUR", 34, CockpitPalette.CREAM)
-	title.position = Vector2(24.0, 14.0)
-	title.add_theme_color_override(&"font_shadow_color", Color.BLACK)
-	title.add_theme_constant_override(&"shadow_offset_x", 3)
-	title.add_theme_constant_override(&"shadow_offset_y", 3)
-	header.add_child(title)
+	_title_label = HubStyle.strong("UNION RING FOUR", 34, HubStyle.TEXT)
+	_title_label.position = Vector2(24.0, 14.0)
+	_title_label.add_theme_color_override(&"font_shadow_color", Color.BLACK)
+	_title_label.add_theme_constant_override(&"shadow_offset_x", 3)
+	_title_label.add_theme_constant_override(&"shadow_offset_y", 3)
+	header.add_child(_title_label)
 
-	var subtitle := HubStyle.label("Berth 6 · ring spin 1 rpm · 0.9 g on the rim", 16, HubStyle.DIM)
-	subtitle.position = Vector2(26.0, 58.0)
-	header.add_child(subtitle)
+	_subtitle_label = HubStyle.label("", 16, HubStyle.DIM)
+	_subtitle_label.position = Vector2(26.0, 58.0)
+	header.add_child(_subtitle_label)
+	_set_header_place(false)
 
 	var plate := PanelContainer.new()
-	plate.add_theme_stylebox_override(&"panel", HubStyle.box(Color(0.07, 0.07, 0.05, 0.92), CockpitPalette.OUTLINE, 3, 8))
-	plate.position = Vector2(1060.0, 18.0)
+	plate.add_theme_stylebox_override(&"panel", HubStyle.box(HubStyle.TAG_BG, HubStyle.FAINT_LINE, 1, 8))
 	plate.custom_minimum_size = Vector2(196.0, 0.0)
 	header.add_child(plate)
-	_credits_label = HubStyle.label("", 24, HubStyle.GOOD)
+	# Pinned to the top right corner of the screen
+	plate.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	plate.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	plate.offset_right = -24.0
+	plate.offset_left = -24.0 - plate.custom_minimum_size.x
+	plate.offset_top = 18.0
+	_credits_label = HubStyle.strong("", 24, HubStyle.GOOD)
 	_credits_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	plate.add_child(_credits_label)
 
 	if OS.is_debug_build():
-		var hint := HubStyle.label("Debug: F9 +10,000 cr · F10 new game", 13, HubStyle.DIM)
-		hint.position = Vector2(26.0, 690.0)
+		var hint := HubStyle.label("Debug: F9 +10,000 cr · F10 new game · F7 screen shape", 13, HubStyle.DIM)
 		header.add_child(hint)
+		hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		hint.offset_left = 26.0
+		hint.offset_bottom = -12.0
+		hint.offset_top = -12.0
 
 
 # --- State
@@ -332,6 +398,8 @@ func _refresh_status() -> void:
 	_ui[&"shipyard"].status.text = "%d ship%s · flying the %s" % [GameState.ships.size(), "s" if GameState.ships.size() > 1 else "", GameState.get_hull().display_name.trim_prefix("The ")]
 	_ui[&"guild"].status.text = "%d/%d contracts · rank %s" % [GameState.guild.active.size(), Guild.MAX_ACTIVE, GuildPanel.ROMAN[GameState.get_guild_rank() - 1]]
 	_ui[&"undock"].status.text = "Hub lift · mothership turns at %d km" % roundi(GameState.get_next_route().turnaround.x)
+	_ui[&"office"].status.text = "Debt %s" % HubStyle.format_credits(GameState.debt) if GameState.debt > 0 else "Charts, newsletter, tips, credit, notes"
+	_ui[&"office"].status.add_theme_color_override(&"font_color", HubStyle.BAD if GameState.debt > 0 else HubStyle.TEXT)
 
 
 func _on_hover(id: StringName) -> void:
@@ -348,7 +416,7 @@ func _on_unhover(id: StringName) -> void:
 
 func _update_highlights() -> void:
 	for id in _ui:
-		var is_lit := id == _hovered or id == _open_id
+		var is_lit := id == _hovered or id == _open_id or id == &"office" and _office != null
 		var color := HubStyle.ACCENT if is_lit else HubStyle.GOOD
 		_ui[id].highlight.visible = is_lit
 		_ui[id].title.add_theme_color_override(&"font_color", color)
@@ -371,8 +439,40 @@ func _open(id: StringName) -> void:
 			_show_panel(id, ShipyardPanel.new())
 		&"guild":
 			_show_panel(id, GuildPanel.new())
+		&"office":
+			_open_office()
 		_:
 			_show_panel(id, ServicePanel.new(id, title))
+
+
+# The office screen covers the station map until it's closed. Its objects open the office panel.
+func _open_office() -> void:
+	if _office != null:
+		return
+
+	_hovered = &""
+	_office = OfficeScreen.new(_pixel_material)
+	_office.closed.connect(_on_office_closed)
+	_office.service_opened.connect(func(tab: OfficePanel.Tab) -> void: _show_panel(&"office", OfficePanel.new(tab)))
+	stage.add_child(_office)
+	stage.move_child(_office, header.get_index()) # Under the header (credits) and the panels
+	_set_header_place(true)
+	_update_highlights()
+
+
+func _on_office_closed() -> void:
+	_office = null
+	_set_header_place(false)
+
+	if _panel != null:
+		_panel.close_panel()
+
+	_update_highlights()
+
+
+func _set_header_place(in_office: bool) -> void:
+	_title_label.text = "CAPTAIN'S OFFICE" if in_office else "UNION RING FOUR"
+	_subtitle_label.text = "Rim deck, outer hull side, next to Berth 6" if in_office else "Berth 6 · ring spin 1 rpm · 0.9 g on the rim"
 
 
 func _show_panel(id: StringName, panel: HubPanel) -> void:
@@ -381,12 +481,46 @@ func _show_panel(id: StringName, panel: HubPanel) -> void:
 
 	_panel = panel
 	_open_id = id
-	# Wide panels (the mechanic) sit in the middle of the stage, the others on the right.
-	var is_wide := panel.custom_minimum_size.x > HubPanel.PANEL_WIDTH
-	panel.position = Vector2((STAGE_SIZE.x - panel.custom_minimum_size.x) * 0.5, PANEL_POSITION.y) if is_wide else PANEL_POSITION
+	stage.move_child(_scrim, header.get_index() - 1 if _scrim.get_index() < header.get_index() else header.get_index())
+	_scrim.visible = true
 	panel.closed.connect(_on_panel_closed.bind(panel))
+	# A panel's size follows its content, so it's placed again whenever that changes.
+	panel.minimum_size_changed.connect(_queue_place_panel)
+	panel.modulate.a = 0.0 # Hidden until placed, so it doesn't flash in the corner for a frame
 	panels.add_child(panel)
+	_queue_place_panel()
 	_update_highlights()
+
+
+# Placing waits for the end of the frame, once the containers have laid everything out: during
+# the first pass the sizes are still wrong.
+func _queue_place_panel() -> void:
+	if _place_pending:
+		return
+
+	_place_pending = true
+	_place_panel.call_deferred()
+
+
+# Wide panels (the mechanic) sit in the middle of the stage, the others on the right. Sized to
+# their content and always kept inside the stage (UiFit).
+func _place_panel() -> void:
+	_place_pending = false
+	var panel := _panel
+
+	if not is_instance_valid(panel):
+		return
+
+	# A Control grows to fit its content but never shrinks back on its own. Flow containers ask for
+	# a lot of height while they're still narrow, during the first layout pass: without this the
+	# panel keeps that height, with a big empty area at the bottom.
+	panel.set_max_body_height(STAGE_SIZE.y - HubPanel.CHROME_HEIGHT)
+	panel.reset_size()
+	var shown := UiFit.shrink_to_fit(panel, STAGE_SIZE)
+	var is_wide := panel.size.x > HubPanel.PANEL_WIDTH
+	var wanted := Vector2((STAGE_SIZE.x - shown.x) * 0.5, PANEL_POSITION.y) if is_wide else PANEL_POSITION
+	UiFit.place_inside(panel, Rect2(Vector2.ZERO, STAGE_SIZE), wanted)
+	panel.modulate.a = 1.0
 
 
 func _on_panel_closed(panel: HubPanel) -> void:
@@ -395,8 +529,84 @@ func _on_panel_closed(panel: HubPanel) -> void:
 
 	_panel = null
 	_open_id = &""
+	_scrim.visible = false
 	_update_highlights()
 	_refresh_status()
+
+
+# --- Field notes notice
+
+
+func _show_new_notes() -> void:
+	var notes := GameState.take_new_notes()
+
+	if notes.is_empty():
+		return
+
+	if _notice != null:
+		_notice.queue_free()
+
+	var last := notes[notes.size() - 1]
+	var ore_material := CellMaterials.get_material(last.x)
+	var note: Dictionary = OreTraits.get_notes(last.x)[last.y]
+
+	_notice = PanelContainer.new()
+	_notice.add_theme_stylebox_override(&"panel", HubStyle.box(HubStyle.PANEL_BG, HubStyle.LINE, 1, 12))
+	_notice.custom_minimum_size = Vector2(NOTICE_WIDTH, 0.0)
+	_notice.position = Vector2((STAGE_SIZE.x - NOTICE_WIDTH) * 0.5, 18.0)
+	stage.add_child(_notice)
+
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override(&"separation", 6)
+	_notice.add_child(column)
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override(&"separation", 10)
+	column.add_child(top)
+	var swatch := HubStyle.swatch(ore_material.color, ore_material.is_gem)
+	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(swatch)
+	var caption := HubStyle.caption("New field note · %s" % ore_material.display_name, HubStyle.GOOD)
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(caption)
+
+	if notes.size() > 1:
+		top.add_child(HubStyle.caption("+%d more" % (notes.size() - 1)))
+
+	column.add_child(HubStyle.strong(note.title, 17))
+
+	var bottom := HBoxContainer.new()
+	bottom.add_theme_constant_override(&"separation", 12)
+	column.add_child(bottom)
+	var hint := HubStyle.label("Read it in the captain's office.", 14, HubStyle.DIM)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bottom.add_child(hint)
+	var open := HubStyle.button("Open notes", 14)
+	open.custom_minimum_size.x = 110.0
+	open.pressed.connect(_open_notes.bind(last.x))
+	bottom.add_child(open)
+
+	var notice := _notice
+	var tween := notice.create_tween()
+	tween.tween_interval(NOTICE_TIME)
+	tween.tween_property(notice, "modulate:a", 0.0, 0.6)
+	tween.tween_callback(func() -> void:
+		if _notice == notice:
+			_notice = null
+
+		notice.queue_free()
+	)
+
+
+func _open_notes(ore_id: int) -> void:
+	if _notice != null:
+		_notice.queue_free()
+		_notice = null
+
+	_open_office()
+	var panel := OfficePanel.new(OfficePanel.Tab.NOTES)
+	panel.notes_ore = ore_id
+	_show_panel(&"office", panel)
 
 
 # --- Helpers

@@ -4,17 +4,20 @@ extends Node2D
 # Stand-in for an asteroid chunk once it is inside the ship.
 # It copies the chunk's cells (so it looks exactly like the chunk did when it crossed the doors),
 # rides the conveyor to its target, and loses cells one by one as the smelter melts them.
+# The specimen room uses it too, to carry a stone to its spot, turning it on the way (turn_speed).
 # No physics: inside the ship, a chunk only needs to be drawn and moved.
 
 var cells: Dictionary[Vector2i, int] = {} # Cell -> CellMaterials.Id
 var revealed_ore: Dictionary[Vector2i, bool] = {}
-var ore_type: int = CellMaterials.Id.NICKEL_IRON
+var ore_type: int = CellMaterials.Id.IRON
 var cell_size: float = 4.0
 var hot_color: Color = Color(1.0, 0.45, 0.1)
 var heat: float = 0.0 # 0..1, tints the cells toward hot_color
 var pivot: Vector2 = Vector2.ZERO # Point of the cell grid (local px) that sits on this node's origin
 var target: Vector2 = Vector2.ZERO # In the parent's space
 var speed: float = 40.0 # px/s along the conveyor
+var target_rotation: float = 0.0 # Radians, in the parent's space. Only with turn_speed
+var turn_speed: float = 0.0 # rad/s toward target_rotation. 0: keeps its rotation (the smelter's conveyor)
 
 
 static func create_from(asteroid: Asteroid) -> CarriedChunk:
@@ -33,8 +36,13 @@ static func create_from(asteroid: Asteroid) -> CarriedChunk:
 
 
 func _physics_process(delta: float) -> void:
-	if not has_arrived():
-		position = position.move_toward(target, speed * delta)
+	if has_arrived():
+		return
+
+	position = position.move_toward(target, speed * delta)
+
+	if turn_speed > 0.0:
+		rotation = rotate_toward(rotation, target_rotation, turn_speed * delta)
 
 
 func _draw() -> void:
@@ -45,6 +53,9 @@ func _draw() -> void:
 
 
 func has_arrived() -> bool:
+	if turn_speed > 0.0 and absf(angle_difference(rotation, target_rotation)) > 0.001:
+		return false
+
 	return position == target
 
 

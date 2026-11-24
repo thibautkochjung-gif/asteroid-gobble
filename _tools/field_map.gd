@@ -8,7 +8,7 @@ extends RefCounted
 
 const ORE_COLORS := {
 	CellMaterials.Id.WATER_ICE: Color(0.5, 0.8, 1.0),
-	CellMaterials.Id.NICKEL_IRON: Color(0.85, 0.5, 0.35),
+	CellMaterials.Id.IRON: Color(0.85, 0.5, 0.35),
 	CellMaterials.Id.COBALT: Color(0.3, 0.5, 1.0),
 	CellMaterials.Id.GOLD: Color(1.0, 0.8, 0.2),
 	CellMaterials.Id.PLATINUM: Color(0.95, 0.95, 1.0),

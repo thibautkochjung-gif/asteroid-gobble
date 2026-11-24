@@ -35,6 +35,10 @@ extends Resource
 @export_range(0.0, 1.0) var min_ore_ratio: float = 0.04
 @export_range(0.0, 1.0) var max_ore_ratio: float = 0.08
 
+@export_group("Gem")
+@export var forced_gem: int = -1 # A CellMaterials gem id every rock rolls instead of the depth's mix (a prospector's tip). -1: the depth decides
+@export_range(0.0, 1.0) var forced_gem_chance: float = 0.0 # With forced_gem: chance a rock holds it. Rocks too small to bury a gem still get none
+
 @export_group("Motion")
 @export var max_drift: float = 1.5 # px/s, shared by the whole formation
 

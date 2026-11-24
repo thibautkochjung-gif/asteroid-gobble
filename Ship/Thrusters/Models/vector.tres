@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="ThrusterModel" format=3]
+
+[ext_resource type="Script" path="res://Ship/Thrusters/thruster_model.gd" id="1_model"]
+
+[resource]
+script = ExtResource("1_model")
+model = 6
+display_name = "Vector"
+maker = "Kestrel"
+maker_short = "Kestrel"
+fits = 1
+description = "Stock push on a gimbal: while you turn under thrust, the nozzle swivels and helps the turn."
+price_ratio = 2.5
+gimbal_degrees = 12.0
+recolor = true
+core_color = Color(1.0, 1.0, 1.0, 1)
+mid_color = Color(1.0, 0.69, 0.251, 1)
+outer_color = Color(0.878, 0.251, 0.102, 1)
+hot_mid_color = Color(1.0, 0.941, 0.816, 1)
+hot_outer_color = Color(1.0, 0.376, 0.188, 1)

@@ -27,7 +27,7 @@ extends Node2D
 
 # Scenes and saves store these as numbers: new types go at the end, and a removed type's number is
 # never reused (7 was the capacitor pack, removed with the power system).
-enum Type { DROP_TANK = 0, ROCK_BOLTER = 1, BEACON_RACK = 2, HARPOON = 3, CHARGE_RACK = 4, MAGNETIC_CLAMP = 5, BALLAST = 6, PROBE_RACK = 8, FLARE_RACK = 9, CACHE_BUOY = 10, INGOT_CANISTER = 11, AMMO_BOX = 12, ORE_CANISTER = 13 }
+enum Type { DROP_TANK = 0, ROCK_BOLTER = 1, BEACON_RACK = 2, HARPOON = 3, CHARGE_RACK = 4, MAGNETIC_CLAMP = 5, BALLAST = 6, PROBE_RACK = 8, FLARE_RACK = 9, CACHE_BUOY = 10, INGOT_CANISTER = 11, AMMO_BOX = 12, ORE_CANISTER = 13, MAGNETIC_PICKER = 14 }
 
 const TYPE_NAMES := {
 	Type.DROP_TANK: "Drop tank",
@@ -43,6 +43,7 @@ const TYPE_NAMES := {
 	Type.INGOT_CANISTER: "Ingot canister",
 	Type.AMMO_BOX: "Ammo box",
 	Type.ORE_CANISTER: "Ore canister",
+	Type.MAGNETIC_PICKER: "Magnetic picker",
 }
 
 const TEXEL: float = 2.0
@@ -180,6 +181,12 @@ func get_mass_center() -> Vector2:
 	return to_global(footprint.get_center())
 
 
+# True when the module's mass changes during a run (fuel, ammo, items, a held rock). A ballast
+# balances the ship only for the mass it has now: see ShipMass.get_variable_mass_names().
+func has_variable_mass() -> bool:
+	return false
+
+
 # --- Text for the HUD
 
 
@@ -215,6 +222,11 @@ func get_fuel_capacity() -> float:
 
 # Rounds the hardpoint weapons can load. Returns how many were given.
 func draw_ammo(_count: int) -> int:
+	return 0
+
+
+# Takes in up to count rounds (the fab shop). Returns how many it took.
+func add_ammo(_count: int) -> int:
 	return 0
 
 

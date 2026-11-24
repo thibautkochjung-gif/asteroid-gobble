@@ -6,13 +6,18 @@ extends SoftPoint
 # side...). Hold the key to drop it, when you'd rather be light than balanced.
 # The balance view (B) shows what it does to the centre of mass and to each thruster's lever arm.
 
+const FOOTPRINT: Rect2 = Rect2(0, -10, 10, 20)
+const MIN_MASS: float = 1.0 # The lightest ballast the mechanic fits
+const MAX_MASS: float = 30.0 # The heaviest
+const DEFAULT_MASS: float = 8.0 # Until the mechanic sets a weight for this mount
+
 @export_group("Look")
 @export var block_color: Color = Color(0.24, 0.23, 0.26)
 
 
 func _init() -> void:
-	footprint = Rect2(0, -10, 10, 20)
-	dry_mass = 8.0
+	footprint = FOOTPRINT
+	dry_mass = DEFAULT_MASS
 	can_jettison = true
 	break_impulse = 2500.0 # Solid lump, solid bolts
 

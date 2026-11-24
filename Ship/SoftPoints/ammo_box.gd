@@ -41,6 +41,13 @@ func draw_ammo(count: int) -> int:
 	return granted
 
 
+func add_ammo(count: int) -> int:
+	var taken := clampi(capacity - rounds, 0, count)
+	rounds += taken
+	_redraw_if_changed()
+	return taken
+
+
 func get_ammo() -> int:
 	return rounds
 
@@ -60,6 +67,10 @@ func get_status_text() -> String:
 
 func _on_tap() -> void:
 	say("Ammo box: hold the key to jettison it")
+
+
+func has_variable_mass() -> bool:
+	return true
 
 
 func _get_load_mass() -> float:

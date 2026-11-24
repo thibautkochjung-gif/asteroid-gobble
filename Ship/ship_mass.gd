@@ -2,7 +2,7 @@ class_name ShipMass
 extends Node
 
 # Keeps the ship's RigidBody2D mass and centre of mass in sync with what it carries:
-# hull + chunks in the smelters + smelted ore in cargo + fuel + ammo + soft points (and what they
+# hull + chunks in the smelters + smelted ore in cargo + fuel + ammo + thruster models + soft points (and what they
 # hold, including a rock bolted on by a rock bolter).
 # Same thrust on a heavier ship = less acceleration and slower turns.
 #
@@ -53,6 +53,11 @@ func get_total_mass() -> float:
 		total += soft_points.get_total_mass()
 
 	total += _get_locker_mass()
+	total += _get_built_in_fuel_mass()
+
+	for thruster in _get_thrusters():
+		total += thruster.get_extra_mass()
+
 	return total
 
 
@@ -81,7 +86,33 @@ func get_center_of_mass() -> Vector2:
 		total += locker_mass
 		weighted += ship.to_local(hardpoints.global_position) * locker_mass
 
+	var fuel_mass := _get_built_in_fuel_mass()
+
+	if fuel_mass > 0.0:
+		total += fuel_mass
+		weighted += rooms.built_in_fuel_center * fuel_mass
+
+	for thruster in _get_thrusters():
+		var extra := thruster.get_extra_mass()
+		total += extra
+		weighted += (thruster.get_parent() as Node2D).transform * thruster.position * extra # In the ship's space
+
 	return weighted / total
+
+
+# Heavier or lighter thruster models (ThrusterModel.mass_per_kilothrust). Fixed during a run.
+func _get_thrusters() -> Array[Thruster]:
+	var found: Array[Thruster] = []
+	var group := ship.get_node_or_null(^"Thrusters")
+
+	if group == null:
+		return found
+
+	for child in group.get_children():
+		if child is Thruster:
+			found.append(child)
+
+	return found
 
 
 # force: skip the thresholds (first frame).
@@ -117,13 +148,47 @@ func _get_room_mass(room: Room) -> float:
 	if room is SmelterRoom:
 		return (room as SmelterRoom).get_cells() * ore_mass_per_cell
 
+	if room is IceStillRoom:
+		return (room as IceStillRoom).hopper * ore_mass_per_cell
+
 	if room is FuelTankRoom:
 		return (room as FuelTankRoom).fuel * fuel_mass_per_unit
+
+	if room is SpecimenRoom:
+		return (room as SpecimenRoom).get_used_cells() * ore_mass_per_cell
 
 	if room is AmmoRoom:
 		return (room as AmmoRoom).rounds * ShipHardpoints.AMMO_MASS_PER_ROUND
 
 	return 0.0
+
+
+# Everything in the ship whose weight changes during a run (cargo, fuel, ammo, items), so the balance
+# drifts with it. Named for the warnings: rooms by type and slot, soft points by mount, the hull's locker.
+func get_variable_mass_names() -> PackedStringArray:
+	var names := PackedStringArray()
+
+	for i in rooms.get_slot_count():
+		var room := rooms.get_room(i)
+
+		if room != null and _is_variable_room(room):
+			names.append("%s in room slot %d" % [Room.TYPE_NAMES[room.room_type], i + 1])
+
+	if soft_points != null:
+		names.append_array(soft_points.get_variable_mass_names())
+
+	if hardpoints != null and hardpoints.built_in_ammo_capacity > 0:
+		names.append("Hull ammo locker")
+
+	if rooms.built_in_fuel_capacity > 0.0:
+		names.append("Hull fuel tanks")
+
+	return names
+
+
+# The rooms _get_room_mass() counts by their contents.
+func _is_variable_room(room: Room) -> bool:
+	return room is IngotHoldRoom or room is OreBinRoom or room is SmelterRoom or room is IceStillRoom or room is FuelTankRoom or room is SpecimenRoom or room is AmmoRoom
 
 
 # The rounds in the hull's own locker. Its weight sits at the hardpoints node.
@@ -132,3 +197,8 @@ func _get_locker_mass() -> float:
 		return 0.0
 
 	return hardpoints.built_in_ammo * ShipHardpoints.AMMO_MASS_PER_ROUND
+
+
+# The fuel in the hull's own tanks (ShipRooms.built_in_fuel). Its weight sits at built_in_fuel_center.
+func _get_built_in_fuel_mass() -> float:
+	return rooms.built_in_fuel * fuel_mass_per_unit

@@ -30,6 +30,7 @@ uniform float flicker : hint_range(0.0, 0.5) = 0.12; // How much the plume lengt
 uniform float flicker_speed = 20.0;
 uniform float scroll_speed = 2.0; // How fast the turbulence travels away from the nozzle
 uniform float distortion : hint_range(0.0, 1.0) = 0.35; // How much the noise bends the plume edges
+uniform float shock_diamonds : hint_range(0.0, 1.0) = 0.0; // Bright bands along the plume (Halcyon engines). 0 = none
 
 
 void fragment() {
@@ -61,6 +62,7 @@ void fragment() {
 
 	// Heat is highest on the axis next to the nozzle
 	float heat = clamp((1.0 - d) * (1.0 - x), 0.0, 1.0);
+	heat *= mix(1.0, 0.75 + 0.5 * max(0.0, cos(x * 28.0)), shock_diamonds);
 	vec3 outer = mix(outer_color.rgb, hot_outer_color.rgb, burn_curve);
 	vec3 mid = mix(mid_color.rgb, hot_mid_color.rgb, burn_curve);
 	vec3 color = mix(outer, mid, smoothstep(0.0, 0.35, heat));

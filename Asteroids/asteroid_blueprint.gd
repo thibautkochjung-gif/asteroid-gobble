@@ -10,6 +10,8 @@ extends RefCounted
 # A giant (radius 150 cells, ~72 000 cells) takes a few seconds to build in GDScript, mostly
 # painting the look. That is why the AsteroidField builds blueprints on worker threads.
 
+const ICE_CHANCE: float = 0.25
+
 # Inputs: set them before build(). The defaults match Asteroid's exports.
 var generation_seed: int = 0
 var radius_in_cells: float = 24.0
@@ -19,7 +21,7 @@ var max_elongation: float = 1.35
 var tough_ratio: float = 0.5
 var rock_noise_frequency: float = 0.08
 var visible_depth: int = 5
-var ore_type: int = CellMaterials.Id.NICKEL_IRON
+var ore_type: int = CellMaterials.Id.IRON
 var ore_ratio: float = 0.0 # Share of the cells that are ore. 0 = no ore cells, only traces in the rock
 var min_ore_clusters: int = 2
 var max_ore_clusters: int = 4
@@ -29,6 +31,19 @@ var ore_reference_radius: float = 24.0 # Cells. A medium rock
 var ore_cluster_growth: float = 0.75 # Cluster count × size factor ^ this. Giant (×6): ~4× the clusters
 var ore_share_growth: float = 0.3 # Ore share × size factor ^ this. Giant: ~1.7× the share
 var max_ore_share: float = 0.25 # Ceiling on the share, whatever the size
+# Water ice: rolled apart from the ore, the same way for every rock in the belt, valuable or not.
+# A rock can hold both its ore and ice: ice is the one exception to "one ore per rock".
+var ice_chance: float = ICE_CHANCE # Share of asteroids that hold ice, before the size bias (OreTraits.get_ice_chance)
+var min_ice_ratio: float = 0.02 # Share of the cells that are ice, when there is ice
+var max_ice_ratio: float = 0.05
+var min_ice_vein: int = 3 # Cells. Ice comes in many small veins, not in big clusters like ore
+var max_ice_vein: int = 10
+var gem_chance: float = 0.0 # Chance this rock holds a gem. Set by the field from the depth (BeltSettings)
+var gem_size_scale: float = 1.0 # Gem sizes × this. Deeper: bigger stones
+var ruby_share: float = 0.0 # Share of the gems that are rubies. The rest are tanzanites
+var fleck_type: int = -1 # Spall: a few visible cells of this ore on the surface, from a giant nearby. -1: none
+var min_gem_cells: int = 3
+var max_gem_cells: int = 8
 var craters_per_100_cells: float = 0.0
 var min_crater_radius: float = 2.5
 var max_crater_radius: float = 6.0
@@ -55,14 +70,17 @@ func build() -> void:
 		cells[Vector2i.ZERO] = CellMaterials.Id.SOFT_ROCK # A pebble too small for the disc test
 
 	_assign_rock()
+	band = find_band(cells, visible_depth) # The shape alone decides it: known before any ore goes in
 
 	if ore_ratio > 0.0:
 		_place_ore_clusters()
 
-	band = find_band(cells, visible_depth)
+	_place_ice_veins()
+	_place_flecks()
+	_place_gems()
 
 	for cell in band:
-		if cells[cell] == ore_type:
+		if CellMaterials.is_hidden_when_buried(cells[cell]):
 			revealed_ore[cell] = true
 
 	look = AsteroidLook.new(cells.keys(), look_seed)
@@ -156,13 +174,17 @@ func _assign_rock() -> void:
 		i += 1
 
 
-# Clusters of the asteroid's ore, anywhere in the rock, centre included. Big rocks get more
-# clusters, each bigger, and a bigger share of ore overall (see ore_cluster_growth).
-# Each cluster grows from a random cell in random directions: a compact, irregular lump.
+# Clusters of the asteroid's ore. Big rocks get more clusters, each bigger, and a bigger share of
+# ore overall (see ore_cluster_growth).
+# Each cluster grows from a random cell in random directions: a compact, irregular lump. Where it
+# starts and which rock it grows into follow the ore's traits (OreTraits): some start near the
+# surface, others in the hidden core; most follow soft or tough rock.
 # Clusters can overlap; overlapping ones merge into a bigger vein.
 func _place_ore_clusters() -> void:
 	var all_cells: Array[Vector2i] = []
 	all_cells.assign(cells.keys())
+	var seam := OreTraits.get_seam(ore_type)
+	var starts := _pick_rock(_pick_depth(all_cells, OreTraits.get_depth(ore_type)), seam)
 
 	# Same rolls as before for small and medium rocks: they come out exactly as they used to.
 	var size_factor := maxf(radius_in_cells / ore_reference_radius, 1.0)
@@ -178,22 +200,170 @@ func _place_ore_clusters() -> void:
 		if clusters_left == 1:
 			size = ore_target - placed
 
-		var start := all_cells[_rng.randi_range(0, all_cells.size() - 1)]
+		var start := starts[_rng.randi_range(0, starts.size() - 1)]
 
-		for cell in _grow(start, size):
+		for cell in _grow(start, size, _rng, seam):
 			if cells[cell] != ore_type:
 				cells[cell] = ore_type
 				placed += 1
 
 
-# Up to `count` cells connected to `start` by a side, grown in random directions.
-func _grow(start: Vector2i, count: int) -> Array[Vector2i]:
+# Water ice veins, anywhere in the rock but never over the ore. Rolled on a generator of their own,
+# seeded from generation_seed: adding ice changed nothing else (shape, rock, ore and craters come
+# out as before), and the odds don't depend on where the rock is.
+func _place_ice_veins() -> void:
+	var ice_rng := RandomNumberGenerator.new()
+	ice_rng.seed = hash([generation_seed, "water_ice"])
+
+	if ice_rng.randf() >= OreTraits.get_ice_chance(ice_chance, radius_in_cells):
+		return
+
+	var all_cells: Array[Vector2i] = []
+	all_cells.assign(cells.keys())
+	var seam := OreTraits.get_seam(CellMaterials.Id.WATER_ICE)
+	var starts := _pick_rock(all_cells, seam)
+	var ice_target := maxi(roundi(cells.size() * ice_rng.randf_range(min_ice_ratio, max_ice_ratio)), 1)
+	var placed := 0
+	var veins_left := ice_target # A vein can land on ore only and place nothing: this caps the tries
+
+	while placed < ice_target and veins_left > 0:
+		var size := mini(ice_rng.randi_range(min_ice_vein, max_ice_vein), ice_target - placed)
+		var start := starts[ice_rng.randi_range(0, starts.size() - 1)]
+		veins_left -= 1
+
+		for cell in _grow(start, size, ice_rng, seam):
+			if not CellMaterials.is_ore(cells[cell]):
+				cells[cell] = CellMaterials.Id.WATER_ICE
+				placed += 1
+
+
+# One gem, buried below the visible band: found by cutting into the rock, by a probe or a scanner.
+# Rolled on a generator of its own, like the ice: adding gems changed nothing else in any rock.
+# Rocks too small to have cells under the band get none. Call after the band is known.
+func _place_gems() -> void:
+	if gem_chance <= 0.0:
+		return
+
+	var gem_rng := RandomNumberGenerator.new()
+	gem_rng.seed = get_gem_seed(generation_seed)
+
+	if gem_rng.randf() >= gem_chance:
+		return
+
+	var deep: Array[Vector2i] = []
+
+	for cell in cells:
+		if not band.has(cell):
+			deep.append(cell)
+
+	if deep.is_empty():
+		return
+
+	deep.sort() # Dictionary order isn't something to count on for a repeatable pick
+	var gem := CellMaterials.Id.RUBY if gem_rng.randf() < ruby_share else CellMaterials.Id.TANZANITE
+	var size := maxi(1, roundi(gem_rng.randi_range(min_gem_cells, max_gem_cells) * gem_size_scale))
+	var seam := OreTraits.get_seam(gem)
+	var starts := _pick_rock(deep, seam)
+	var start := starts[gem_rng.randi_range(0, starts.size() - 1)]
+
+	for cell in _grow(start, size, gem_rng, seam):
+		cells[cell] = gem
+
+
+# Spall: a few single cells of a nearby giant's ore, on the surface where they show. Rolled on a
+# generator of its own, like the ice. Never over ore or ice.
+func _place_flecks() -> void:
+	if fleck_type < 0:
+		return
+
+	var fleck_rng := RandomNumberGenerator.new()
+	fleck_rng.seed = hash([generation_seed, "spall"])
+	var surface: Array[Vector2i] = []
+
+	for cell in band:
+		if not CellMaterials.is_ore(cells[cell]):
+			surface.append(cell)
+
+	if surface.is_empty():
+		return
+
+	surface.sort()
+	var count := clampi(roundi(cells.size() / 60.0), 1, 4)
+
+	for i in count:
+		var cell := surface[fleck_rng.randi_range(0, surface.size() - 1)]
+		cells[cell] = fleck_type
+
+
+# The cells of `from` at the wanted depth in the rock: the visible band (SURFACE) or under it (CORE).
+# All of them when there are none, or for ANY.
+func _pick_depth(from: Array[Vector2i], depth: OreTraits.Depth) -> Array[Vector2i]:
+	if depth == OreTraits.Depth.ANY:
+		return from
+
+	var wants_band := depth == OreTraits.Depth.SURFACE
+	var picked: Array[Vector2i] = []
+
+	for cell in from:
+		if band.has(cell) == wants_band:
+			picked.append(cell)
+
+	return picked if not picked.is_empty() else from
+
+
+# The cells of `from` made of `rock`. All of them when there are none, or when rock is -1.
+func _pick_rock(from: Array[Vector2i], rock: int) -> Array[Vector2i]:
+	if rock < 0:
+		return from
+
+	var picked: Array[Vector2i] = []
+
+	for cell in from:
+		if cells[cell] == rock:
+			picked.append(cell)
+
+	return picked if not picked.is_empty() else from
+
+
+# The seed of a rock's gem roll. The sounding room makes the same first roll to know if a rock it
+# hasn't built holds a gem (rolls_gem).
+static func get_gem_seed(rock_seed: int) -> int:
+	return hash([rock_seed, "gem"])
+
+
+# Whether a rock of this seed and size holds ice: the same roll as _place_ice_veins. The planner uses
+# it to give a giant's neighbours their flecks (spall).
+static func rolls_ice(rock_seed: int, radius: float, base_chance: float) -> bool:
+	var ice_rng := RandomNumberGenerator.new()
+	ice_rng.seed = hash([rock_seed, "water_ice"])
+	return ice_rng.randf() < OreTraits.get_ice_chance(base_chance, radius)
+
+
+static func rolls_gem(rock_seed: int, chance: float) -> bool:
+	if chance <= 0.0:
+		return false
+
+	var gem_rng := RandomNumberGenerator.new()
+	gem_rng.seed = get_gem_seed(rock_seed)
+	return gem_rng.randf() < chance
+
+
+# Up to `count` cells connected to `start` by a side, grown in random directions. With a `seam`
+# rock, the growth mostly follows that rock (OreTraits.SEAM_PULL): the vein runs along its seams.
+func _grow(start: Vector2i, count: int, rng: RandomNumberGenerator, seam: int = -1) -> Array[Vector2i]:
 	var part: Array[Vector2i] = []
 	var taken: Dictionary[Vector2i, bool] = { start: true }
 	var frontier: Array[Vector2i] = [start]
+	var along: Array[Vector2i] = [] # Frontier cells of the seam rock
 
-	while part.size() < count and not frontier.is_empty():
-		var cell: Vector2i = frontier.pop_at(_rng.randi_range(0, frontier.size() - 1))
+	while part.size() < count and not (frontier.is_empty() and along.is_empty()):
+		var cell: Vector2i
+
+		if not along.is_empty() and (frontier.is_empty() or rng.randf() < OreTraits.SEAM_PULL):
+			cell = along.pop_at(rng.randi_range(0, along.size() - 1))
+		else:
+			cell = frontier.pop_at(rng.randi_range(0, frontier.size() - 1))
+
 		part.append(cell)
 
 		for offset in Asteroid.NEIGHBOURS:
@@ -201,7 +371,11 @@ func _grow(start: Vector2i, count: int) -> Array[Vector2i]:
 
 			if cells.has(neighbour) and not taken.has(neighbour):
 				taken[neighbour] = true
-				frontier.append(neighbour)
+
+				if seam >= 0 and cells[neighbour] == seam:
+					along.append(neighbour)
+				else:
+					frontier.append(neighbour)
 
 	return part
 

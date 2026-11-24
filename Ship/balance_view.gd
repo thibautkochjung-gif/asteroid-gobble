@@ -56,7 +56,7 @@ func _process(_delta: float) -> void:
 
 
 func _draw() -> void:
-	var center := ship.center_of_mass
+	var center := _get_center()
 	var net_force := Vector2.ZERO
 	var net_torque := 0.0
 
@@ -103,7 +103,7 @@ func _draw() -> void:
 func get_role_report() -> PackedStringArray:
 	var lines := PackedStringArray()
 	var inverse_inertia := _get_inverse_inertia()
-	var center := ship.center_of_mass
+	var center := _get_center()
 
 	for role in report_roles:
 		var force := Vector2.ZERO
@@ -123,6 +123,11 @@ func get_role_report() -> PackedStringArray:
 		lines.append("%-12s %4.0f px/s²  %s" % [ROLE_NAMES.get(role, role), acceleration, turn_text])
 
 	return lines
+
+
+# Live, from ShipMass: the mechanic's preview has no physics running, so ship.center_of_mass can be stale there.
+func _get_center() -> Vector2:
+	return ship_mass.get_center_of_mass() if ship_mass != null else ship.center_of_mass
 
 
 func _get_thrusters() -> Array[Thruster]:

@@ -12,7 +12,7 @@ var curve: Callable # float (x) -> float (y)
 var x_max: float = 1.0
 var y_min: float = 0.0
 var y_max: float = 1.0
-var color := CockpitPalette.YELLOW_LIT
+var color := HubStyle.TEXT
 var left_text: String = "0"
 var right_text: String = ""
 var top_text: String = ""
@@ -33,13 +33,13 @@ func set_marker(x: float, text: String) -> void:
 
 func _draw() -> void:
 	var font := get_theme_default_font()
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.1, 0.1, 0.09))
-	draw_rect(Rect2(Vector2.ZERO, size), CockpitPalette.OUTLINE, false, 2.0)
-	draw_string(font, PAD + Vector2(0.0, 11.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, HubStyle.DIM)
+	draw_rect(Rect2(Vector2.ZERO, size), HubStyle.WELL_BG)
+	draw_rect(Rect2(Vector2.ZERO, size), HubStyle.FAINT_LINE, false, 1.0)
+	draw_string(HubStyle.caption_font(), PAD + Vector2(0.0, 11.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, HubStyle.DIM)
 
 	var plot := Rect2(PAD + Vector2(0.0, 18.0), size - PAD * 2.0 - Vector2(0.0, 32.0))
-	draw_line(plot.position, Vector2(plot.position.x, plot.end.y), CockpitPalette.STEEL_DARK, 1.0)
-	draw_line(Vector2(plot.position.x, plot.end.y), plot.end, CockpitPalette.STEEL_DARK, 1.0)
+	draw_line(plot.position, Vector2(plot.position.x, plot.end.y), HubStyle.RULE, 1.0)
+	draw_line(Vector2(plot.position.x, plot.end.y), plot.end, HubStyle.RULE, 1.0)
 
 	var points := PackedVector2Array()
 
@@ -51,7 +51,7 @@ func _draw() -> void:
 
 	var marker := _to_plot(plot, clampf(marker_x, 0.0, x_max), curve.call(clampf(marker_x, 0.0, x_max)))
 	draw_dashed_line(marker, Vector2(marker.x, plot.end.y), HubStyle.TEXT, 1.0, 3.0)
-	draw_circle(marker, 4.0, CockpitPalette.ALARM)
+	draw_circle(marker, 4.0, HubStyle.BAD)
 	draw_circle(marker, 4.0, CockpitPalette.OUTLINE, false, 1.0)
 
 	# Marker text on the side with room for it.

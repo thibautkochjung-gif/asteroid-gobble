@@ -31,6 +31,9 @@ extends Resource
 @export_range(0.0, 1.0) var lone_min_ore_ratio: float = 0.04
 @export_range(0.0, 1.0) var lone_max_ore_ratio: float = 0.08
 
+@export_group("Gems")
+@export_range(0.0, 1.0) var gem_chance: float = 0.05 # Fields without a belt (tests): chance a rock holds a gem. Belt fields go by depth (BeltSettings)
+
 @export_group("Ore in big rocks")
 @export var ore_reference_radius: float = 24.0 # Cells. Rocks up to this size keep the base ore rules
 @export var ore_cluster_growth: float = 0.75 # Ore clusters × (radius / reference) ^ this

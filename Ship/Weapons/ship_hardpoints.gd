@@ -42,6 +42,7 @@ const WEAPON_SCENE_PATHS := {
 	HardpointWeapon.Type.SMART_TRACTOR_BEAM: "res://Ship/Weapons/TractorBeam/smart_tractor_beam.tscn",
 	HardpointWeapon.Type.BREACHING_LANCE: "res://Ship/Weapons/Lance/breaching_lance.tscn",
 	HardpointWeapon.Type.DEFLECTOR_PROW: "res://Ship/Weapons/Prow/deflector_prow.tscn",
+	HardpointWeapon.Type.DISCOMBOBULATOR: "res://Ship/Weapons/Discombobulator/discombobulator.tscn",
 }
 
 @export var ship: RigidBody2D
@@ -50,6 +51,7 @@ const WEAPON_SCENE_PATHS := {
 @export var soft_points: ShipSoftPoints # Optional: ammo boxes
 @export var starting_layout: Array[HardpointWeapon.Type] = [HardpointWeapon.Type.LASER, HardpointWeapon.Type.DRILL]
 @export var built_in_ammo_capacity: int = 120 # The hull's own locker. Set per ship
+@export var fixed_slots: Array[int] = [] # Slots whose starting weapon is built into the hull: the mechanic can't swap it (GameState.is_slot_fixed)
 
 var slots: Array[Node2D] = []
 var weapons: Array[HardpointWeapon] = [] # Same index as slots. null = empty hardpoint
@@ -58,6 +60,7 @@ var active_pair: int = 0
 var module_settings: Dictionary = {} # Settings key -> the weapon's settings. Set by ShipLoadout.apply()
 
 var _held_slots: Array[int] = [-1, -1] # Slot pressed by LMB, by RMB. -1 = none
+var _is_mouse_taken: bool = false # Drone mode (DroneControl) has the mouse buttons: nothing fires
 
 
 func _ready() -> void:
@@ -148,9 +151,20 @@ func switch_pair() -> void:
 	active_pair_changed.emit(active_pair)
 
 
+# While true, LMB and RMB don't fire: something else (drone mode) uses them.
+func set_mouse_taken(is_taken: bool) -> void:
+	_is_mouse_taken = is_taken
+
+	if is_taken:
+		_release_held()
+
+
 func _input(event: InputEvent) -> void:
 	if event.is_action_pressed(SWITCH_ACTION):
 		switch_pair()
+		return
+
+	if _is_mouse_taken:
 		return
 
 	for side in 2:
@@ -267,6 +281,21 @@ func draw_ammo(count: int) -> int:
 	var from_locker := mini(count - granted, built_in_ammo)
 	built_in_ammo -= from_locker
 	return granted + from_locker
+
+
+# Rounds made aboard (the fab shop): the locker first, then the ammo rooms, then the ammo boxes,
+# the reverse of draw_ammo(). Returns how many rounds found room.
+func add_ammo(count: int) -> int:
+	var taken := mini(count, built_in_ammo_capacity - built_in_ammo)
+	built_in_ammo += taken
+
+	if rooms != null and taken < count:
+		taken += rooms.add_ammo(count - taken)
+
+	if soft_points != null and taken < count:
+		taken += soft_points.add_ammo(count - taken)
+
+	return taken
 
 
 # Station service. Fills every store, then takes back what the magazines already hold, so the

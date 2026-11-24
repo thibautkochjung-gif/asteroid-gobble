@@ -38,6 +38,7 @@ const SCENE_PATHS := {
 	SoftPoint.Type.INGOT_CANISTER: "res://Ship/SoftPoints/canister_rack.tscn",
 	SoftPoint.Type.AMMO_BOX: "res://Ship/SoftPoints/ammo_box.tscn",
 	SoftPoint.Type.ORE_CANISTER: "res://Ship/SoftPoints/ore_canister_rack.tscn",
+	SoftPoint.Type.MAGNETIC_PICKER: "res://Ship/SoftPoints/magnetic_picker.tscn",
 }
 
 @export var ship: RigidBody2D
@@ -45,9 +46,11 @@ const SCENE_PATHS := {
 @export var starting_layout: Array[SoftPoint.Type] = [SoftPoint.Type.HARPOON, SoftPoint.Type.DROP_TANK, SoftPoint.Type.ROCK_BOLTER, SoftPoint.Type.BEACON_RACK]
 @export var recover_speed: float = 40.0 # px/s. Props touching the hull slower than this are taken back
 @export var tear_off_enabled: bool = false # Hard hits no longer tear modules off. Code kept in case a ship gets it back
+@export var fixed_slots: Array[int] = [] # Mounts whose starting module is built into the hull: the mechanic can't swap it (GameState.is_slot_fixed)
 
 var mounts: Array[SoftPointMount] = []
 var modules: Array[SoftPoint] = [] # Same index as mounts. null = empty mount
+var ballast_masses: Dictionary = {} # Mount index -> mass of the ballast on it (set from ShipLoadout). Missing: the default
 
 var _last_velocity: Vector2 = Vector2.ZERO # Ship's velocity before the last physics step
 # Bodies the ship doesn't collide with for a while: instance id -> seconds left.
@@ -96,6 +99,10 @@ func install(mount_index: int, type: SoftPoint.Type) -> void:
 
 	var module: SoftPoint = load(SCENE_PATHS[type]).instantiate()
 	module.soft_point_type = type
+
+	if module is BallastPod and ballast_masses.has(mount_index):
+		module.dry_mass = float(ballast_masses[mount_index])
+
 	_put_on(mount_index, module)
 
 
@@ -194,6 +201,19 @@ func ignore_collisions_for(body: RigidBody2D, seconds: float) -> void:
 	_ignored[id] = maxf(_ignored.get(id, 0.0), seconds)
 
 
+# Soft points whose mass changes during a run, named by where they sit: "Drop tank on Port 2".
+func get_variable_mass_names() -> PackedStringArray:
+	var names := PackedStringArray()
+
+	for i in modules.size():
+		var module := modules[i]
+
+		if module != null and module.has_variable_mass():
+			names.append("%s on %s" % [module.get_type_name(), get_mount_name(i)])
+
+	return names
+
+
 # --- Resources, for the ship's systems
 
 
@@ -245,6 +265,20 @@ func draw_ammo(count: int) -> int:
 	return granted
 
 
+# Ammo boxes, in mount order. Returns how many rounds they took.
+func add_ammo(count: int) -> int:
+	var taken := 0
+
+	for module in modules:
+		if taken >= count:
+			break
+
+		if module != null:
+			taken += module.add_ammo(count - taken)
+
+	return taken
+
+
 func get_ammo() -> int:
 	var total := 0
 
@@ -263,6 +297,43 @@ func get_ammo_capacity() -> int:
 			total += module.get_ammo_capacity()
 
 	return total
+
+
+# Beacon racks. Beacons are bought at undock: RunLink takes out the ones the player didn't buy.
+func get_beacon_count() -> int:
+	var total := 0
+
+	for module in modules:
+		if module is BeaconRack:
+			total += (module as BeaconRack).count
+
+	return total
+
+
+func get_beacon_capacity() -> int:
+	var total := 0
+
+	for module in modules:
+		if module is BeaconRack:
+			total += (module as BeaconRack).capacity
+
+	return total
+
+
+func remove_beacons(amount: int) -> void:
+	for module in modules:
+		if amount <= 0:
+			return
+
+		var rack := module as BeaconRack
+
+		if rack == null:
+			continue
+
+		var taken := mini(amount, rack.count)
+		rack.count -= taken
+		rack.queue_redraw()
+		amount -= taken
 
 
 func restock() -> void:

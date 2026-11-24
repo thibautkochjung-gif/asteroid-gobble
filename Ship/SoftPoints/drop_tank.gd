@@ -63,6 +63,10 @@ func _on_tap() -> void:
 	say("Drop tank: hold the key to jettison it")
 
 
+func has_variable_mass() -> bool:
+	return true
+
+
 func _get_load_mass() -> float:
 	return fuel * fuel_mass_per_unit
 

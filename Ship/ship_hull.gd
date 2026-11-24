@@ -9,43 +9,51 @@ extends HullArt
 # - The hangar prongs at the nose, shaped from the hangar's door line and doorway width.
 # - The generator housing and the main engine bell at the back. The bell ends on the main thruster.
 # - A nozzle housing on every other thruster, wherever it's placed.
+# - Saddle tanks strapped along the flanks (the hull's own fuel: ShipRooms.built_in_fuel_capacity).
 # - Bolted-on extras: crew cabin, radiator fins beside one slot, rear outriggers, an exposed fuel line.
+#   Every extra is optional (radiator_slot -1, an empty rect, a fuel line with no length).
 # Visuals only, like every HullArt: the collision shapes are set by hand in the scene.
 
 @export var main_engine: Node2D # The bell is drawn ending here. Gets no nozzle housing
 
 @export_group("Sections")
 @export var hull_padding: float = 6.0 # Hull around each slot, in px
-@export var section_colors: Array[Color] = [Color(0.31, 0.3, 0.31), Color(0.46, 0.24, 0.15), Color(0.31, 0.3, 0.31)] # One per slot; the last one repeats
-@export var patch_rect: Rect2 = Rect2(-40, 24, 16, 12) # Primer patch over an old breach
+@export var section_colors: Array[Color] = [Color(0.31, 0.3, 0.31)] # One per slot; the last one repeats
+@export var patch_rect: Rect2 = Rect2() # Primer patch over an old breach. Empty: none
 
 @export_group("Prongs")
-@export var prong_back_x: float = 72.0
+@export var prong_back_x: float = 70.0
 @export var prong_outer_y: float = 32.0
 @export var prong_chamfer: float = 8.0
 @export var left_prong_color: Color = Color(0.48, 0.47, 0.45) # The replacement: bare, unpainted
 @export var right_prong_color: Color = Color(0.46, 0.24, 0.15)
 
 @export_group("Tail")
-@export var tail_rect: Rect2 = Rect2(-96, -18, 20, 36) # Generator housing
-@export var engine_mount_half_width: float = 12.0
-@export var engine_exit_half_width: float = 18.0
+@export var tail_rect: Rect2 = Rect2(-34, -14, 44, 28) # Generator housing, between the saddle tanks
+@export var engine_mount_half_width: float = 10.0
+@export var engine_exit_half_width: float = 14.0
+
+@export_group("Saddle tanks")
+@export var saddle_tanks: Array[Rect2] = [Rect2(-38, -32, 48, 16), Rect2(-38, 16, 48, 16)] # Drawn under everything else
+@export var saddle_tank_colors: Array[Color] = [Color(0.59, 0.38, 0.27), Color(0.46, 0.24, 0.15)] # One per tank; the last one repeats
+@export var strap_spacing: float = 24.0 # px between the straps across each tank
 
 @export_group("Extras")
-@export var cabin_rect: Rect2 = Rect2(-30, -50, 36, 14) # Bolted on the left flank
-@export var radiator_slot: int = 0 # Fins on both sides of this slot (the smelter's)
+@export var cabin_rect: Rect2 = Rect2(26, -42, 24, 12) # Bolted on the left flank. Empty: none
+@export var radiator_slot: int = -1 # Fins on both sides of this slot (a smelter's). -1: none
 @export var radiator_depth: float = 14.0
-@export var outrigger_x: float = -82.0
-@export var outrigger_reach: float = 42.0 # From the centreline to the end of each strut
+@export var outrigger_x: float = -22.0
+@export var outrigger_reach: float = 36.0 # From the centreline to the end of each strut
 @export var fuel_line_y: float = 38.0
-@export var fuel_line_from_x: float = -56.0
-@export var fuel_line_to_x: float = 72.0
+@export var fuel_line_from_x: float = 0.0
+@export var fuel_line_to_x: float = 0.0 # Not past fuel_line_from_x: no fuel line
 
 
 func _draw() -> void:
 	_rng.seed = grime_seed
 	var slots := _get_slots()
 
+	_draw_saddle_tanks()
 	_draw_outriggers()
 	_draw_engine()
 	_draw_plate(tail_rect, dark_color)
@@ -116,6 +124,24 @@ func _draw_prongs() -> void:
 			x += TEXEL * 2.0
 
 		_draw_grime(Rect2(prong_back_x, minf(inner_y, outer_y), front_x - prong_chamfer - prong_back_x, absf(outer_y - inner_y)), 12)
+
+
+# --- Saddle tanks
+
+
+# A plate per tank with straps across it. The outriggers are drawn over them.
+func _draw_saddle_tanks() -> void:
+	for i in saddle_tanks.size():
+		var rect := saddle_tanks[i]
+		var color: Color = saddle_tank_colors[mini(i, saddle_tank_colors.size() - 1)] if not saddle_tank_colors.is_empty() else dark_color
+		_draw_plate(rect, color)
+
+		var x := rect.position.x + TEXEL * 6.0
+
+		while x < rect.end.x - TEXEL * 3.0:
+			draw_rect(Rect2(x, rect.position.y, TEXEL * 2.0, rect.size.y), outline_color)
+			draw_rect(Rect2(x, rect.position.y + TEXEL, TEXEL, rect.size.y - TEXEL * 2.0), pipe_color)
+			x += strap_spacing
 
 
 # --- Tail

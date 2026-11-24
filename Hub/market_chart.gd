@@ -9,7 +9,6 @@ const PAD_RIGHT: float = 12.0
 const PAD_TOP: float = 12.0
 const PAD_BOTTOM: float = 22.0
 const FONT_SIZE: int = 12
-const BACKGROUND := Color(0.08, 0.09, 0.07)
 
 var _prices: Array[float] = []
 var _hover: int = -1 # Index of the hovered point, -1 for none
@@ -48,14 +47,11 @@ func _notification(what: int) -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), BACKGROUND)
-	draw_rect(Rect2(Vector2.ZERO, size), CockpitPalette.OUTLINE, false, 2.0)
-
 	if _prices.size() < 2:
 		return
 
 	var plot := _get_plot_rect()
-	var font := get_theme_default_font()
+	var font := HubStyle.mono_font()
 	var low: float = _prices[0]
 	var high: float = _prices[0]
 
@@ -70,7 +66,7 @@ func _draw() -> void:
 	# Scale: lowest and highest price on the left
 	for value in [low, high]:
 		var y := _get_y(value, low, high, plot)
-		draw_line(Vector2(plot.position.x, y), Vector2(plot.end.x, y), Color(HubStyle.DIM, 0.25), 1.0)
+		draw_line(Vector2(plot.position.x, y), Vector2(plot.end.x, y), HubStyle.RULE, 1.0)
 		draw_string(font, Vector2(4, y + 4), "%.1f" % value, HORIZONTAL_ALIGNMENT_RIGHT, PAD_LEFT - 10, FONT_SIZE, HubStyle.DIM)
 
 	var points := PackedVector2Array()
@@ -78,8 +74,8 @@ func _draw() -> void:
 	for i in _prices.size():
 		points.append(_get_point(i, low, high, plot))
 
-	draw_polyline(points, HubStyle.ACCENT, 2.0, true)
-	draw_circle(points[-1], 3.5, HubStyle.ACCENT)
+	draw_polyline(points, HubStyle.LINE, 2.0, true)
+	draw_circle(points[-1], 3.5, HubStyle.LINE)
 
 	var bottom := size.y - 6
 	draw_string(font, Vector2(plot.position.x, bottom), "%d runs ago" % (_prices.size() - 1), HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, HubStyle.DIM)
@@ -104,8 +100,8 @@ func _draw_hover(point: Vector2, plot: Rect2, font: Font) -> void:
 		box.position.x = point.x - 8 - box.size.x
 
 	box.position.y = clampf(box.position.y, 2, size.y - box.size.y - 2)
-	draw_rect(box, Color(BACKGROUND, 0.92))
-	draw_rect(box, HubStyle.DIM, false, 1.0)
+	draw_rect(box, Color(HubStyle.PANEL_BG, 0.96))
+	draw_rect(box, HubStyle.FAINT_LINE, false, 1.0)
 	draw_string(font, box.position + Vector2(4, text_size.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, HubStyle.TEXT)
 
 

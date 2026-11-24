@@ -1,0 +1,15 @@
+hardpoint 0: Discombobulator, soft point 2: Magnetic picker
+ore bin cells at start: 0
+grille: mixed chunk still out (x = 117, vx = 15), pure chunk taken in
+ore bin cells after grille test: 1
+test rock: 240 cells, 30 iron
+charge: released at 0.5 s -> 0 cells came off
+charge: released at 1.1 s -> 17 cells came off
+t=0.0 pulse 1: rock 206 cells, loose bits 34, picker holds 0 (0 locked)
+t=1.7 pulse 2: rock 186 cells, loose bits 54, picker holds 6 (6 locked)
+t=3.4 pulse 3: rock 173 cells, loose bits 67, picker holds 8 (8 locked)
+t=5.1 pulse 4: rock 154 cells, loose bits 86, picker holds 8 (8 locked)
+t=6.8 pulse 5: rock 139 cells, loose bits 101, picker holds 8 (8 locked)
+gathered: 9 locked, spread 11 px around the gather point
+flew 78 px with the clump: 9 still locked, spread 11 px
+2 s after letting go: 9 cells, spread 19 px, fastest drift 8.2 px/s

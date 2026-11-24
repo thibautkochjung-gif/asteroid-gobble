@@ -8,6 +8,7 @@ extends Resource
 
 @export var id: StringName = &"bucket"
 @export var display_name: String = "The Bucket"
+@export var brand: StringName = &"garrow" # Picks the ship menu's look (MenuSkin.for_brand)
 @export_multiline var description: String = ""
 @export_file("*.tscn") var scene_path: String = ""
 @export var price: int = 8000

@@ -133,14 +133,30 @@ func is_fully_scanned(rock: Asteroid) -> bool:
 
 
 # One to three ores, the real one among them, sorted so its place gives nothing away.
-# Seeded by the rock's look, which its chunks inherit: the guesses don't change as it's cut.
 func get_probable_ores(rock: Asteroid) -> Array[int]:
+	return guess_ores(rock)
+
+
+# Credits for the ore cells found so far, once refined (one ore cell = one unit).
+func get_found_value(rock: Asteroid) -> float:
+	return get_value_of_found_ore(rock)
+
+
+# Seeded by the rock's look, which its chunks inherit: the guesses don't change as it's cut.
+# Static: the Sparrowhawk's SideScanArray guesses the same way.
+# A gem in the rock always shows among the guesses: gem cells read clearly on a scanner.
+static func guess_ores(rock: Asteroid) -> Array[int]:
+	var gem := rock.get_main_gem() if rock.has_gem_cells() else -1
+
+	if gem >= 0 and not rock.has_ore_cells():
+		return [gem]
+
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(rock.look_seed)
 
 	var others: Array[int] = []
 
-	for ore in CellMaterials.ORES:
+	for ore in CellMaterials.VALUABLE_ORES:
 		if ore != rock.ore_type:
 			others.append(ore)
 
@@ -149,13 +165,15 @@ func get_probable_ores(rock: Asteroid) -> Array[int]:
 	for i in rng.randi_range(0, 2):
 		ores.append(others.pop_at(rng.randi_range(0, others.size() - 1)))
 
+	if gem >= 0:
+		ores.append(gem)
+
 	ores.sort()
 	return ores
 
 
-# Credits for the ore cells found so far, once refined (one ore cell = one unit).
-func get_found_value(rock: Asteroid) -> float:
-	return rock.revealed_ore.size() * CellMaterials.get_material(rock.ore_type).value
+static func get_value_of_found_ore(rock: Asteroid) -> float:
+	return rock.get_revealed_ore_count() * CellMaterials.get_material(rock.ore_type).value
 
 
 # --- Look

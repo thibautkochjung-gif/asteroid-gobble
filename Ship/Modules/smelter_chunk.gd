@@ -10,7 +10,7 @@ extends RigidBody2D
 
 var cells: Dictionary[Vector2i, int] = {} # Cell -> CellMaterials.Id
 var revealed_ore: Dictionary[Vector2i, bool] = {}
-var ore_type: int = CellMaterials.Id.NICKEL_IRON # Rock cells hold traces of it
+var ore_type: int = CellMaterials.Id.IRON # Rock cells hold traces of it
 var cell_size: float = 4.0
 var mass_per_cell: float = 0.1
 var rects: Array[Rect2i] = [] # Cells merged into rectangles, in cell units. For collision

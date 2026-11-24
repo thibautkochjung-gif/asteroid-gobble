@@ -36,8 +36,8 @@ signal hull_changed
 signal destroyed
 
 @export var ship: RigidBody2D
-@export var lethal_speed: float = 400.0 # px/s. One head-on hit at this speed destroys the hull. Hull points grow with its square (was 283: hull damage halved)
-@export var part_break_speed: float = 180.0 # px/s. One head-on hit at this speed destroys a standard part (was 90: part damage halved)
+@export var lethal_speed: float = 566.0 # px/s. One head-on hit at this speed destroys the hull. Hull points grow with its square (was 400, before that 283: each x1.41 halves hull damage)
+@export var part_break_speed: float = 360.0 # px/s. One head-on hit at this speed destroys a standard part (was 180, before that 90: each x2 halves part damage)
 @export var heavy_hit_share: float = 0.25 # Share of the hull a head-on hit must take to count as heavy. Start of the speed danger
 @export var min_impact_speed: float = 4.0 # px/s. Slower contacts are settling, not hits
 @export var full_damage_radius: float = 12.0 # px from the contact point to a part

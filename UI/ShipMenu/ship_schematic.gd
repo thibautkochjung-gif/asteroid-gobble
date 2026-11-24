@@ -1,12 +1,11 @@
 class_name ShipSchematic
 extends Control
 
-# The ship from above, nose up, in vector lines: the hull from its collision shapes
-# (HudLoadout.get_hull_polygons) and a square on each part, coloured by its health.
+# The ship from above, nose up: the hull from its collision shapes (HudLoadout.get_hull_polygons) and a
+# mark on each part, coloured by its health. The current skin draws both (MenuSkin.draw_hull, draw_part).
 # Drawn once per refresh: the menu pauses the game, nothing moves while it's open.
 
 const MARGIN: float = 14.0
-const MARK_SIZE: float = 8.0
 
 var ship: RigidBody2D
 var ship_damage: ShipDamage
@@ -29,6 +28,7 @@ func _draw() -> void:
 	if ship == null:
 		return
 
+	var skin := MenuSkin.get_current()
 	var polygons := HudLoadout.get_hull_polygons(ship)
 
 	if polygons.is_empty():
@@ -51,21 +51,17 @@ func _draw() -> void:
 		for point in polygon:
 			points.append(origin + _turn(point) * scale_factor)
 
-		draw_colored_polygon(points, Color(VectorStyle.ACCENT, 0.05))
-		points.append(points[0])
-		draw_polyline(points, VectorStyle.ACCENT, 1.5)
+		skin.draw_hull(self, points)
 
 	if ship_damage == null:
 		return
 
 	for part in ship_damage.get_parts():
-		var color := VectorStyle.get_health_color(ShipDamage.get_health(part).get_ratio())
+		var color := skin.get_health_color(ShipDamage.get_health(part).get_ratio())
 
 		for point in ShipDamage.get_damage_points(part):
 			var at := origin + _turn(ship.to_local(point)) * scale_factor
-			var mark := Rect2(at - Vector2.ONE * MARK_SIZE / 2.0, Vector2.ONE * MARK_SIZE)
-			draw_rect(mark, Color(color, 0.3))
-			draw_rect(mark, color, false, 1.5)
+			skin.draw_part(self, at, color)
 
 
 func _turn(point: Vector2) -> Vector2:

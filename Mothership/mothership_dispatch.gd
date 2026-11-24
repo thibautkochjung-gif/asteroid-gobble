@@ -7,6 +7,8 @@ extends Node
 # Drop-off: the player starts in a random slot, lined up with it and facing aft (a crosswise hull:
 # across it, nose out, see Mothership.get_player_berth_rotation), moving at the train's speed. The clamps release and push the ship out sideways (drop_off_push); from there the
 # main engine brakes it.
+# At a beacon (has_drop_off_target), the train is placed so that the ship, left alone, drifts past
+# the beacon about approach_time seconds after the clamps let go, on the side away from the train.
 #
 # Pickup: a train appears min_distance..max_distance from the player, already moving, and
 # heading at most max_heading_angle away from "straight away from the player": it never comes
@@ -28,6 +30,8 @@ const MOTHERSHIP_SCENE: PackedScene = preload("res://Mothership/mothership.tscn"
 @export var speed: float = 80.0 # px/s
 @export var drop_off_heading: float = -90.0 # Degrees. Where the mothership travels at the drop-off. -90 = up the screen
 @export var drop_off_push: float = 40.0 # px/s. The clamps push the ship sideways out of its slot at this speed
+@export var approach_time: float = 12.0 # s. Beacon drops: time from release to passing the beacon
+@export var approach_miss: float = 250.0 # px. Beacon drops: the ship passes this far short of the beacon, so it doesn't knock it away
 
 @export_group("Pickup")
 @export var min_distance: float = 6250.0 # px from the player to where the train appears (was 25000)
@@ -38,6 +42,10 @@ const MOTHERSHIP_SCENE: PackedScene = preload("res://Mothership/mothership.tscn"
 
 var fees_paid: int = 0
 var is_home: bool = false
+var has_drop_off_target: bool = false # Set by RunLink for a beacon drop
+var drop_off_target := Vector2.ZERO # Global position of the beacon
+var has_drop_off_point: bool = false
+var drop_off_point := Vector2.ZERO # Global position where the clamps let the ship go. The map shows it
 
 var _pickup: Mothership
 
@@ -58,6 +66,11 @@ func _drop_off() -> void:
 	var mothership := _make(heading, false)
 	mothership.state = Mothership.State.CARRYING
 	mothership.player_left_bay.connect(_on_player_left_bay)
+	var outward := Vector2.from_angle(heading.angle() + mothership.get_player_exit_angle())
+
+	if has_drop_off_target:
+		var drift := mothership.cruise_velocity + outward * drop_off_push
+		ship.global_position = drop_off_target - outward * approach_miss - drift * approach_time
 
 	# The ship is where it is in the scene: the train is placed around it, slot on the ship.
 	mothership.position = ship.global_position - mothership.get_player_slot_transform().origin.rotated(heading.angle())
@@ -66,9 +79,10 @@ func _drop_off() -> void:
 	var ship_transform := Transform2D(heading.angle() + mothership.get_player_berth_rotation(), ship.global_position)
 	ship.global_transform = ship_transform
 	PhysicsServer2D.body_set_state(ship.get_rid(), PhysicsServer2D.BODY_STATE_TRANSFORM, ship_transform)
-	var outward := Vector2.from_angle(heading.angle() + mothership.get_player_exit_angle())
 	ship.linear_velocity = mothership.cruise_velocity + outward * drop_off_push
 	ship.angular_velocity = 0.0
+	has_drop_off_point = true
+	drop_off_point = ship.global_position
 
 	message.emit("Dispatch: drop-off, slot %02d. Clamps released" % mothership.player_slot.number)
 
