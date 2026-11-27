@@ -179,13 +179,15 @@ func refresh() -> void:
 
 		if CellMaterials.is_gem(ore_id):
 			# Gems sell by the stone: the price is per cell for a one-cell stone, and grows fast with size.
+			# Crushed gems (grit, from the ore bins) sell by the unit at the one-cell price.
 			var stones := GameState.count_gems(ore_id)
-			has_some = stones > 0
+			var grit := GameState.get_stored(ore_id)
+			has_some = stones > 0 or grit >= 0.1
 			row.price.text = "%.0f" % price
 			row.price.tooltip_text = "Per cell, for a one-cell stone. Doubles every %d cells of stone." % roundi(CellMaterials.get_material(ore_id).gem_doubling_cells)
 			row.price.mouse_filter = Control.MOUSE_FILTER_PASS
-			row.held.text = "%d stone%s" % [stones, "" if stones == 1 else "s"] if has_some else "–"
-			row.sell.text = "Sell · %s" % HubStyle.format_credits(GameState.get_gems_quote(ore_id)) if has_some else ""
+			row.held.text = _describe_gems_held(stones, grit) if has_some else "–"
+			row.sell.text = "Sell · %s" % HubStyle.format_credits(GameState.get_gems_quote(ore_id) + GameState.get_sale_quote(ore_id, grit).revenue) if has_some else ""
 		else:
 			var held := GameState.get_stored(ore_id)
 			has_some = held >= 1.0
@@ -236,9 +238,23 @@ func _on_pick(ore_id: int) -> void:
 	_refresh_chart()
 
 
+# "2 stones", "1.5 u grit", "2 stones + 1.5 u grit".
+func _describe_gems_held(stones: int, grit: float) -> String:
+	var parts := PackedStringArray()
+
+	if stones > 0:
+		parts.append("%d stone%s" % [stones, "" if stones == 1 else "s"])
+
+	if grit >= 0.1:
+		parts.append("%.1f u grit" % grit)
+
+	return " + ".join(parts)
+
+
 func _on_sell(ore_id: int) -> void:
 	if CellMaterials.is_gem(ore_id):
 		GameState.sell_gems(ore_id)
+		GameState.sell(ore_id, GameState.get_stored(ore_id)) # Grit
 		return
 
 	GameState.sell(ore_id, GameState.get_stored(ore_id))

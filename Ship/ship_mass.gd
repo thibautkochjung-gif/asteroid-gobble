@@ -3,7 +3,7 @@ extends Node
 
 # Keeps the ship's RigidBody2D mass and centre of mass in sync with what it carries:
 # hull + chunks in the smelters + smelted ore in cargo + fuel + ammo + thruster models + soft points (and what they
-# hold, including a rock bolted on by a rock bolter).
+# hold, including a rock bolted on by a rock bolter) + chunks secured to the deck (Hangar.stows_chunks, the Collier).
 # Same thrust on a heavier ship = less acceleration and slower turns.
 #
 # Centre of mass: the average position of every part of the ship, weighted by its mass.
@@ -13,15 +13,24 @@ extends Node
 # so a shifted centre of mass changes how the ship turns, with no extra code in ShipMovement.
 # Soft points sit on the flanks: a heavy one on one side pulls the centre of mass sideways.
 # The balance view (B, BalanceView) shows the result.
+#
+# Cargo is heavy on purpose: a full ship should feel sluggish. A raw cell (ore bin, smelter,
+# specimen room, ice hopper, canister) weighs ORE_CELL_MASS. Smelted ore is denser still: a unit
+# weighs less than the raw cell it came from (the slag is gone), but it takes 20x less room
+# (IngotHoldRoom.compaction), so a full ingot hold weighs more than a full ore bin of the same size.
+# Rocks floating in space keep Asteroid.mass_per_cell: only what the ship carries is weighed here.
+
+const ORE_CELL_MASS: float = 0.6 # Per raw cell aboard (was 0.1, the same as a cell in space)
+const INGOT_UNIT_MASS: float = 0.25 # Per unit of smelted ore (was 0.1)
 
 @export var ship: RigidBody2D
 @export var rooms: ShipRooms
 @export var soft_points: ShipSoftPoints # Optional
 @export var hardpoints: ShipHardpoints # Optional: the hull's ammo locker
+@export var hangar: Hangar # Optional: chunks secured to its deck
 
 @export var hull_mass: float = 20.0
 @export var hull_center_of_mass: Vector2 = Vector2(-10, 0) # Empty ship, in the ship's space
-@export var ore_mass_per_cell: float = 0.1 # Per raw cell in the smelter, and per refined unit in cargo. Keep equal to Asteroid.mass_per_cell
 @export var fuel_mass_per_unit: float = 0.05
 @export var update_threshold: float = 0.05 # Skips tiny changes (fuel burns a bit every frame)
 @export var center_update_threshold: float = 0.5 # px. Same idea, for the centre of mass
@@ -32,6 +41,9 @@ func _ready() -> void:
 
 	if soft_points != null:
 		soft_points.mass_changed.connect(_update.bind(true))
+
+	if hangar != null:
+		hangar.stowed_mass_changed.connect(_update.bind(true))
 
 	_update(true)
 
@@ -54,6 +66,9 @@ func get_total_mass() -> float:
 
 	total += _get_locker_mass()
 	total += _get_built_in_fuel_mass()
+
+	if hangar != null:
+		total += hangar.get_stowed_mass()
 
 	for thruster in _get_thrusters():
 		total += thruster.get_extra_mass()
@@ -85,6 +100,10 @@ func get_center_of_mass() -> Vector2:
 	if locker_mass > 0.0:
 		total += locker_mass
 		weighted += ship.to_local(hardpoints.global_position) * locker_mass
+
+	if hangar != null:
+		total += hangar.get_stowed_mass()
+		weighted += hangar.get_stowed_weighted_sum()
 
 	var fuel_mass := _get_built_in_fuel_mass()
 
@@ -140,22 +159,22 @@ func _move_center_of_mass(center: Vector2) -> void:
 
 func _get_room_mass(room: Room) -> float:
 	if room is IngotHoldRoom:
-		return (room as IngotHoldRoom).stored_cells * ore_mass_per_cell
+		return (room as IngotHoldRoom).stored_cells * INGOT_UNIT_MASS
 
 	if room is OreBinRoom:
-		return (room as OreBinRoom).get_cell_count() * ore_mass_per_cell
+		return (room as OreBinRoom).get_cell_count() * ORE_CELL_MASS
 
 	if room is SmelterRoom:
-		return (room as SmelterRoom).get_cells() * ore_mass_per_cell
+		return (room as SmelterRoom).get_cells() * ORE_CELL_MASS
 
 	if room is IceStillRoom:
-		return (room as IceStillRoom).hopper * ore_mass_per_cell
+		return (room as IceStillRoom).hopper * ORE_CELL_MASS
 
 	if room is FuelTankRoom:
 		return (room as FuelTankRoom).fuel * fuel_mass_per_unit
 
 	if room is SpecimenRoom:
-		return (room as SpecimenRoom).get_used_cells() * ore_mass_per_cell
+		return (room as SpecimenRoom).get_used_cells() * ORE_CELL_MASS
 
 	if room is AmmoRoom:
 		return (room as AmmoRoom).rounds * ShipHardpoints.AMMO_MASS_PER_ROUND

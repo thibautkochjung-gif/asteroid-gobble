@@ -94,7 +94,7 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(target):
 		arm.move(delta, _target_angle, arm.max_reach)
 	else:
-		arm.move(delta, arm.get_rest_angle(), arm.rest_tip_distance)
+		arm.move_home(delta)
 
 	var forward := arm.get_direction()
 	var hits := Asteroid.find_hits_on_ray(get_tree(), global_position, global_position + forward * arm.max_reach, 1)

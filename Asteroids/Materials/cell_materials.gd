@@ -71,8 +71,15 @@ static func is_hidden_when_buried(id: int) -> bool:
 
 # What a stone of `cells` gem cells is worth at base price: value per cell, doubled every
 # gem_doubling_cells cells past the first. A stone twice as big is worth far more than two.
+# A star stone (OreTraits.is_star) is worth STAR_FACTOR more on top.
 static func get_gem_size_factor(id: int, cells: int) -> float:
-	return pow(2.0, (cells - 1) / get_material(id).gem_doubling_cells)
+	return pow(2.0, (cells - 1) / get_material(id).gem_doubling_cells) * OreTraits.get_star_factor(id, cells)
+
+
+# "Ruby", or "Star ruby" for a star stone.
+static func get_gem_name(id: int, cells: int) -> String:
+	var gem_name := get_material(id).display_name
+	return "Star " + gem_name.to_lower() if OreTraits.is_star(id, cells) else gem_name
 
 
 static func get_gem_value(id: int, cells: int) -> float:

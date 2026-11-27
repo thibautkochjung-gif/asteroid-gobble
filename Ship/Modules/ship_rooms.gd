@@ -35,7 +35,7 @@ const ROOM_SCENE_PATHS := {
 
 @export var ship: RigidBody2D # Rooms with physics inside (the smelter) need the ship's motion
 @export var starting_layout: Array[Room.Type] = [Room.Type.ORE_BIN, Room.Type.ORE_BIN, Room.Type.FUEL_TANK]
-@export var built_in_fuel_capacity: float = 0.0 # The hull's own tanks. Set per ship
+@export var built_in_fuel_capacity: float = 0.0 # The hull's own tanks. Set per ship: about 8.6 per unit of ShipMass.hull_mass (Bucket: 14 -> 120)
 @export var built_in_fuel_center: Vector2 = Vector2.ZERO # Where their weight sits, in the ship's space (ShipMass)
 
 var module_settings: Dictionary = {} # Settings key -> the room's settings. Set by ShipLoadout.apply()
@@ -357,6 +357,9 @@ func pour_into_smelters(material_id: int, ore_type: int) -> bool:
 # the ice stills' hoppers first. Then the ore bins, then a smelter that takes this material.
 # False if nothing has room for it.
 func store_loose_cell(material_id: int, ore_type: int) -> bool:
+	if CellMaterials.is_gem(material_id):
+		return store_ore_cell(material_id, ore_type) # Crushed gems: ore bins only, never a smelter
+
 	if material_id == CellMaterials.Id.WATER_ICE:
 		for room in rooms:
 			if room is IceStillRoom and (room as IceStillRoom).store_ice_cell():
@@ -372,7 +375,7 @@ func store_loose_cell(material_id: int, ore_type: int) -> bool:
 # leaves alone a chunk with no such cell: cutting it up would only clutter the hold.
 func can_store_loose(material_id: int) -> bool:
 	if CellMaterials.is_gem(material_id):
-		return false
+		return grinds_gems()
 
 	if has_ore_bin():
 		return true
@@ -590,6 +593,13 @@ func restock_ammo() -> void:
 
 
 # --- Specimens (gem chunks, kept whole)
+
+
+# No specimen room to keep gems whole, but an ore bin: the grinder crushes gems into grit
+# (OreBinRoom.gem_grit_yield) rather than leave them in the hold. A full specimen room doesn't count:
+# the gem waits for room there.
+func grinds_gems() -> bool:
+	return has_ore_bin() and not has_specimen_room()
 
 
 func has_specimen_room() -> bool:

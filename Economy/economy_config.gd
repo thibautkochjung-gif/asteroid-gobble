@@ -66,8 +66,9 @@ extends Resource
 @export var sample_base_reward: float = 250.0 # … plus this × tier
 @export var delivery_premium: float = 1.6 # A delivery pays its ore's base value × this
 @export var rush_premium: float = 2.4
+@export var water_delivery_multiplier: float = 3.0 # Water ice deliveries (normal and rush) pay this many times more: ice is cheap and mostly for fuel
 @export_range(0.1, 1.0) var rush_amount_ratio: float = 0.6 # Rush deliveries ask for less
-@export var max_delivery_units: float = 160.0 # A full ore bin on the Bucket is 189
+@export var max_delivery_units: float = 160.0 # Several Bucket runs: its ore bin is only the front half of its room
 @export var speed_trial_base: float = 200.0 # m/s. Target = base + per_tier × tier, plus 0-50
 @export var speed_trial_per_tier: float = 100.0
 @export var speed_trial_reward_per_ms: float = 2.5 # × target × tier
@@ -78,10 +79,14 @@ extends Resource
 @export_group("Drops")
 ## The belt the mothership drops players in. Each run draws a new one from its seed (BeltRoute).
 @export var belt: BeltSettings = preload("res://Asteroids/Belt/belt.tres")
-## Line fare: what the mothership charges to carry you to a depth, before the transfer. Grows
-## exponentially, from drop_fare_top at the station's lane to drop_fare_bottom at the belt's edge.
-@export var drop_fare_top: float = 200.0
-@export var drop_fare_bottom: float = 2000.0
+## Line fare: what the mothership charges to carry you to a depth, before the transfer. A flat
+## drop_fare_top down to drop_fare_flat_share of the belt's reference depth (the old 100 km edge),
+## then it grows with the square of the depth past that point, up to drop_fare_reference there.
+## Deeper, it keeps the same slope and bends up to drop_fare_bottom at the belt's far edge.
+@export var drop_fare_top: float = 40.0
+@export var drop_fare_reference: float = 2000.0 # Was drop_fare_bottom when the belt ended at 100 km
+@export var drop_fare_bottom: float = 20000.0
+@export_range(0.0, 1.0) var drop_fare_flat_share: float = 0.5
 @export var transfer_per_km: float = 0.08 # Drop fee = line fare × (1 + this × km between the route and the drop point)
 @export var free_drop_max_fee: int = 300 # Broke and nothing to sell: drops up to this fee are free (uninsured)
 @export var run_seed_base: int = 7919 # Run seeds are this + the run number: a new belt every run

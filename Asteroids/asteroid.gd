@@ -16,6 +16,8 @@ extends RigidBody2D
 # Ore can only be seen within visible_depth layers of open space (the "band"). Deeper ore is drawn
 # as tough rock until cuts bring open space close enough. Once seen, it stays seen, in chunks too.
 # The cells deeper than the band are the core: drawn darker, as a fog of war.
+# Glowing gems (ruby, OreTraits.glows): a cut within GLOW_RANGE cells of a buried one lights it up
+# (glowing_gems): it pulses red through the rock until it's revealed.
 #
 # Damage: the drill and the plasma gun wear cells down over time (add_damage). A cell keeps its
 # damage for damage_memory_time after its last hit, so a tool that slips off and comes back
@@ -38,6 +40,8 @@ const HEAT_GROUP: StringName = &"heat_scanned" # Rocks with heat_cells. ScanOver
 const NEIGHBOURS: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
 const ROW_KEY_OFFSET: int = 1 << 20 # Cell coordinates stay well within ±a million
 const ROW_KEY_STRIDE: int = 1 << 22
+const OVERLAP_PROBES: Array[Vector2] = [Vector2(0.5, 0.5), Vector2(0.2, 0.2), Vector2(0.8, 0.2), Vector2(0.2, 0.8), Vector2(0.8, 0.8)] # Points tested in each cell, in cell units (overlaps_cells_of)
+const CLEAR_CHECK_INTERVAL: float = 0.2 # s between overlap checks while waiting to collide again
 
 @export var cell_size: float = 4.0
 @export var radius_in_cells: int = 24
@@ -73,6 +77,7 @@ const ROW_KEY_STRIDE: int = 1 << 22
 
 var cells: Dictionary[Vector2i, int] = {} # Cell -> CellMaterials.Id. Filled by the parent before add_child() when this is a chunk
 var revealed_ore: Dictionary[Vector2i, bool] = {} # Ore cells the player has seen
+var glowing_gems: Dictionary[Vector2i, bool] = {} # Buried gem cells lit up by a cut nearby (OreTraits.glows). Chunks keep them
 var heat_cells: Dictionary[Vector2i, bool] = {} # Ore cells a basic scanner picked up: shown as a blurry heat map (ScanOverlay), not exactly
 var scanned_cells: Dictionary[Vector2i, bool] = {} # Cells a scanner's sweep has crossed, ore or not. Chunks keep them
 var scan_found_ore: bool = false # A scanner's sweep has crossed an ore cell of this rock
@@ -109,6 +114,8 @@ var _ore_count: int = 0 # Valuable ore cells left (ore_type), seen or not
 var _ice_count: int = 0 # Water ice cells left, seen or not
 var _gem_count: int = 0 # Gem cells left, seen or not
 var _bound_radius: float = 0.0 # px, from the centre to the farthest cell at creation. Cells only go away, so it stays an upper bound
+var _glow_cells: Array[Vector2i] = [] # Buried cells of glowing gems, not lit yet. Can hold cells gone since: checked when used
+var _tell_gem: int = -1 # A gem in this rock whose dust shows on the drill (OreTraits.has_dust_tell). -1: none
 
 
 func _ready() -> void:
@@ -173,16 +180,25 @@ func refresh_counts() -> void:
 	_ore_count = 0
 	_ice_count = 0
 	_gem_count = 0
+	_glow_cells.clear()
+	_tell_gem = -1
 
 	for cell in cells:
+		var id: int = cells[cell]
 		_cell_sum += Vector2(cell) + Vector2(0.5, 0.5)
 
-		if cells[cell] == ore_type:
+		if id == ore_type:
 			_ore_count += 1
-		elif cells[cell] == CellMaterials.Id.WATER_ICE:
+		elif id == CellMaterials.Id.WATER_ICE:
 			_ice_count += 1
-		elif CellMaterials.is_gem(cells[cell]):
+		elif CellMaterials.is_gem(id):
 			_gem_count += 1
+
+			if OreTraits.has_dust_tell(id):
+				_tell_gem = id
+
+			if OreTraits.glows(id) and not revealed_ore.has(cell) and not glowing_gems.has(cell):
+				_glow_cells.append(cell)
 
 	var center := _cell_sum / cells.size()
 	var farthest := 0.0
@@ -223,7 +239,7 @@ func _set_up_from_cells() -> void:
 		_look.paint_all(cells, revealed_ore, [], crater_floor_shade, crater_rim_shade)
 	else:
 		_look.copy_from(inherited_look)
-		_look.repaint(newly_revealed, cells, revealed_ore)
+		_look.repaint(newly_revealed, cells, revealed_ore, glowing_gems)
 		inherited_look = null # Done with it: don't keep the parent's image alive
 
 	_look.fill_cells(cells, _band)
@@ -328,6 +344,50 @@ func get_gem_cell_count() -> int:
 	return _gem_count
 
 
+# A gem whose dust tints the drill's (tanzanite): one is still in this rock, seen or not. -1: none.
+func get_dust_tell_gem() -> int:
+	return _tell_gem if _gem_count > 0 else -1
+
+
+# Each stone, one entry per group of gem cells touching by a side: x = gem id, y = its cells.
+# Twins come out as two stones. only_revealed: the stones as far as the player has seen them.
+func get_gem_stones(only_revealed: bool = false) -> Array[Vector2i]:
+	var gem_cells: Dictionary[Vector2i, int] = {}
+
+	for cell in (revealed_ore if only_revealed else cells):
+		var id: int = cells.get(cell, -1)
+
+		if id >= 0 and CellMaterials.is_gem(id):
+			gem_cells[cell] = id
+
+	var stones: Array[Vector2i] = []
+	var done: Dictionary[Vector2i, bool] = {}
+
+	for first in gem_cells:
+		if done.has(first):
+			continue
+
+		var gem := gem_cells[first]
+		var size := 0
+		var frontier: Array[Vector2i] = [first]
+		done[first] = true
+
+		while not frontier.is_empty():
+			var cell: Vector2i = frontier.pop_back()
+			size += 1
+
+			for offset in NEIGHBOURS:
+				var neighbour := cell + offset
+
+				if gem_cells.get(neighbour, -1) == gem and not done.has(neighbour):
+					done[neighbour] = true
+					frontier.append(neighbour)
+
+		stones.append(Vector2i(gem, size))
+
+	return stones
+
+
 # The gem most of its gem cells are made of. -1 without gems.
 func get_main_gem() -> int:
 	var counts: Dictionary[int, int] = {}
@@ -391,7 +451,7 @@ func reveal_ore_near(global_point: Vector2, radius: float) -> int:
 			newly_revealed.append(cell)
 
 	if not newly_revealed.is_empty():
-		_look.repaint(newly_revealed, cells, revealed_ore)
+		_look.repaint(newly_revealed, cells, revealed_ore, glowing_gems)
 
 	return newly_revealed.size()
 
@@ -415,7 +475,7 @@ func reveal_ore_cells(cell_list: Array[Vector2i]) -> int:
 		newly_revealed.append(cell)
 
 	if not newly_revealed.is_empty():
-		_look.repaint(newly_revealed, cells, revealed_ore)
+		_look.repaint(newly_revealed, cells, revealed_ore, glowing_gems)
 
 	return newly_revealed.size()
 
@@ -542,6 +602,54 @@ func may_cross(segment_start: Vector2, segment_end: Vector2) -> bool:
 	var center := get_global_center()
 	var closest := Geometry2D.get_closest_point_to_segment(center, segment_start, segment_end)
 	return closest.distance_squared_to(center) <= _bound_radius * _bound_radius
+
+
+# True if a cell of one body sits on a cell of the other. Walks the smaller body's cells: each one
+# is tested at its centre and near its four corners, so a grazing touch along an edge doesn't count
+# (the physics engine sorts that out gently). A circle test first: most pairs stop there.
+func overlaps_cells_of(other: Asteroid) -> bool:
+	if not is_instance_valid(other) or cells.is_empty() or other.cells.is_empty():
+		return false
+
+	var reach := _bound_radius + other.get_bound_radius()
+
+	if get_global_center().distance_squared_to(other.get_global_center()) > reach * reach:
+		return false
+
+	var small: Asteroid = self if cells.size() <= other.cells.size() else other
+	var big: Asteroid = other if small == self else self
+	var to_big := big.global_transform.affine_inverse() * small.global_transform
+
+	for cell in small.cells:
+		for probe in OVERLAP_PROBES:
+			var point := to_big * ((Vector2(cell) + probe) * small.cell_size) / big.cell_size
+
+			if big.cells.has(Vector2i(floori(point.x), floori(point.y))):
+				return true
+
+	return false
+
+
+# Collisions with `other` come back once the two no longer overlap, after `delay` at the earliest.
+# Turning them back on while cells overlap makes the engine shove the bodies apart in one step:
+# both fly off and spin wildly. A chunk that ended up inside its rock (the rock turned onto it,
+# or its own spin swung it back in) stays a ghost until it's out.
+# Not awaited by callers. Stops on its own if either body is freed.
+func restore_collision_when_clear(other: Asteroid, delay: float) -> void:
+	var tree := get_tree()
+
+	if tree == null:
+		return
+
+	if delay > 0.0:
+		await tree.create_timer(delay, false, true).timeout
+
+	while is_instance_valid(other):
+		if not overlaps_cells_of(other):
+			remove_collision_exception_with(other)
+			return
+
+		await tree.create_timer(CLEAR_CHECK_INTERVAL, false, true).timeout
 
 
 # Asteroids that may hold a cell within `distance` of a global point (a circle test, no cells).
@@ -884,15 +992,71 @@ func _apply_cell_changes() -> Array[Asteroid]:
 	for cell in newly_banded:
 		if CellMaterials.is_hidden_when_buried(cells[cell]) and not revealed_ore.has(cell):
 			revealed_ore[cell] = true
+			glowing_gems.erase(cell) # Seen now: it shines like a gem instead
 			newly_revealed.append(cell)
 
-	_look.repaint(newly_revealed, cells, revealed_ore)
+	newly_revealed.append_array(_light_glowing_gems())
+	_look.repaint(newly_revealed, cells, revealed_ore, glowing_gems)
 	_look.patch_cells(_removed + newly_banded, cells, _band)
 	_remerge_rects()
 	_apply_shapes()
 	_update_mass()
 	_removed.clear()
 	return broken_off
+
+
+# A cut (_removed) within GLOW_RANGE cells of a buried glowing gem lights it up, and all the other
+# glowing cells of the rock with it: a rock holds one such stone, so the whole stone glows at once.
+# Returns the cells lit now, to repaint.
+func _light_glowing_gems() -> Array[Vector2i]:
+	var lit: Array[Vector2i] = []
+	var waiting: Array[Vector2i] = []
+
+	for cell in _glow_cells:
+		if cells.has(cell) and not revealed_ore.has(cell) and not glowing_gems.has(cell):
+			waiting.append(cell)
+
+	_glow_cells = waiting
+
+	if _glow_cells.is_empty() or _removed.is_empty() or not _is_cut_near(_glow_cells):
+		return lit
+
+	for cell in _glow_cells:
+		glowing_gems[cell] = true
+		lit.append(cell)
+
+	_glow_cells.clear()
+	return lit
+
+
+# True if a cell of _removed is within GLOW_RANGE of one of these cells. A big break (a chunk of
+# thousands of cells) looks around each target instead of going through every removed cell.
+func _is_cut_near(targets: Array[Vector2i]) -> bool:
+	var reach := OreTraits.GLOW_RANGE
+	var reach_squared := reach * reach
+
+	if _removed.size() * targets.size() <= 20000:
+		for target in targets:
+			for cell in _removed:
+				if Vector2(cell - target).length_squared() <= reach_squared:
+					return true
+
+		return false
+
+	var removed_set: Dictionary[Vector2i, bool] = {}
+
+	for cell in _removed:
+		removed_set[cell] = true
+
+	var steps := floori(reach)
+
+	for target in targets:
+		for y in range(-steps, steps + 1):
+			for x in range(-steps, steps + 1):
+				if x * x + y * y <= reach_squared and removed_set.has(target + Vector2i(x, y)):
+					return true
+
+	return false
 
 
 # A cut opens the rock: cells near the hole may now be within visible_depth layers of open space.
@@ -1244,6 +1408,9 @@ func _cut_out(part: Array[Vector2i]) -> Asteroid:
 		if heat_cells.has(cell):
 			chunk.heat_cells[cell] = true
 
+		if glowing_gems.has(cell):
+			chunk.glowing_gems[cell] = true
+
 		if scanned_cells.has(cell):
 			chunk.scanned_cells[cell] = true
 
@@ -1278,6 +1445,7 @@ func _erase_cell(cell: Vector2i) -> void:
 	_cell_sum -= Vector2(cell) + Vector2(0.5, 0.5)
 	cells.erase(cell)
 	revealed_ore.erase(cell)
+	glowing_gems.erase(cell)
 	heat_cells.erase(cell)
 	scanned_cells.erase(cell)
 	_forget_damage(cell)

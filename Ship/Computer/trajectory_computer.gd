@@ -27,8 +27,9 @@ extends Node2D
 # Slow motion: when a damaging hit is closer than module.slow_motion_trigger game seconds, the whole
 # game slows to module.slow_motion_scale (Engine.time_scale). It speeds back up once the path is
 # clear or after slow_motion_max_time real seconds, then waits slow_motion_cooldown real seconds.
-# This is the only game node that touches Engine.time_scale (_tools/ aside): it puts it back to 1
-# when the game is paused, when the node leaves the tree and when the computer can't predict.
+# Settings sets Engine.time_scale to the player's game speed; this node slows it further and puts it
+# back to that speed (Settings.get_base_time_scale()) when the game is paused, when the node leaves
+# the tree and when the computer can't predict.
 
 
 # A body coasting: its transform now, its centre of mass, its speed and spin.
@@ -171,9 +172,10 @@ func _clear() -> void:
 
 
 # Only undoes this node's own change: other code (the _tools/ tests) may set the time scale too.
+# Back to the player's game speed (Settings), not always to 1.
 func _restore_time_scale() -> void:
 	if _has_slowed:
-		Engine.time_scale = 1.0
+		Engine.time_scale = Settings.get_base_time_scale()
 		_has_slowed = false
 
 
@@ -509,10 +511,11 @@ func _update_slow_motion(real_delta: float) -> void:
 	if not _is_slow and not _has_slowed:
 		return
 
-	var target := module.slow_motion_scale if _is_slow else 1.0
+	var base := Settings.get_base_time_scale()
+	var target := module.slow_motion_scale * base if _is_slow else base
 	var rate := SLOW_IN_RATE if _is_slow else SLOW_OUT_RATE
 	Engine.time_scale = move_toward(Engine.time_scale, target, rate * real_delta)
-	_has_slowed = Engine.time_scale != 1.0
+	_has_slowed = not is_equal_approx(Engine.time_scale, base)
 
 
 # --- Drawing (world space: this node is top level)

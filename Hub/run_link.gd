@@ -79,6 +79,8 @@ func _ready() -> void:
 			dispatch.drop_off_heading = rad_to_deg(drop.hop.heading.angle())
 
 		dispatch.call_fee = GameState.get_pickup_fee()
+		var hull := GameState.get_hull()
+		dispatch.intercept = hull != null and hull.iff_pickup
 		_apply_condition.call_deferred()
 
 	dispatch.fee_charged.connect(_on_fee_charged)
@@ -132,6 +134,18 @@ func _on_docked() -> void:
 	_is_ending = true
 	_contracts.finish() # Specimens and claims count as they are at the moment of docking
 	var ore := get_ore_aboard()
+	var stones := ship_rooms.get_stones()
+	var hangar := ship_rooms.get_parent().get_node_or_null(^"Hangar") as Hangar
+
+	# A hull that sells its hold (the Collier): the chunks still on the deck go with the cargo
+	if hangar != null and hangar.sells_hold_at_docking:
+		var hold: Dictionary[int, float] = hangar.get_hold_ore_value()
+
+		for ore_id in hold:
+			ore[ore_id] = ore.get(ore_id, 0.0) + hold[ore_id]
+
+		stones.append_array(hangar.get_hold_stones())
+
 	var fuel_missing := ship_rooms.get_fuel_capacity() - ship_rooms.get_fuel()
 	var ammo_missing := hardpoints.get_ammo_capacity() - hardpoints.get_ammo()
 	var beacons_missing := 0
@@ -147,7 +161,7 @@ func _on_docked() -> void:
 	await get_tree().create_timer(return_delay).timeout
 	GameState.loadout.canisters_missing = ship_rooms.get_canister_capacity() - ship_rooms.get_canister_count()
 	GameState.loadout.drones_missing = ship_rooms.get_drone_capacity() - ship_rooms.get_drone_count()
-	GameState.end_run_docked(ore, ship_rooms.get_stones(), fuel_missing, ammo_missing, beacons_missing, hull, _pickup_fees)
+	GameState.end_run_docked(ore, stones, fuel_missing, ammo_missing, beacons_missing, hull, _pickup_fees)
 
 
 func _on_destroyed() -> void:
@@ -161,6 +175,61 @@ func _on_destroyed() -> void:
 
 	await get_tree().create_timer(loss_delay).timeout
 	GameState.end_run_lost(_pickup_fees)
+
+
+# The player quit the run from the pause menu. Nothing to pay: the mothership takes the ship back
+# as it is, but the cargo stays in the field. Contracts settle as on docking, with nothing to hand in.
+# Synchronous up to the save, so the game can quit right after.
+func abandon() -> void:
+	if _is_ending or not GameState.is_run_active:
+		return
+
+	_is_ending = true
+	_contracts.finish()
+	var fuel_missing := ship_rooms.get_fuel_capacity() - ship_rooms.get_fuel()
+	var ammo_missing := hardpoints.get_ammo_capacity() - hardpoints.get_ammo()
+	var beacons_missing := 0
+
+	if _soft_points != null:
+		beacons_missing = _soft_points.get_beacon_capacity() - _soft_points.get_beacon_count()
+
+	if _beacons != null:
+		_beacons.save_field()
+
+	GameState.loadout.canisters_missing = ship_rooms.get_canister_capacity() - ship_rooms.get_canister_count()
+	GameState.loadout.drones_missing = ship_rooms.get_drone_capacity() - ship_rooms.get_drone_count()
+	var no_ore: Dictionary[int, float] = {}
+	var no_stones: Array[Vector2i] = []
+	GameState.end_run_docked(no_ore, no_stones, fuel_missing, ammo_missing, beacons_missing, ship_damage.get_hull_ratio(), _pickup_fees, true)
+
+
+# Docking or loss under way: the scene is about to change.
+func is_ending() -> bool:
+	return _is_ending
+
+
+# Total units aboard, for the pause menu.
+func get_ore_units() -> float:
+	var total := 0.0
+
+	for units in get_ore_aboard().values():
+		total += units
+
+	return total
+
+
+func get_soft_points() -> ShipSoftPoints:
+	return _soft_points
+
+
+# Developer menu (res://_dev/dev_menu.gd).
+func refill_for_testing() -> void:
+	ship_rooms.refuel()
+
+	if _soft_points != null:
+		_soft_points.restock()
+
+	hardpoints.restock_ammo() # After the soft points' restock: see restock_ammo()
 
 
 # Ingots, raw cells in the ore bins, and what the chunks still in the smelters would give.

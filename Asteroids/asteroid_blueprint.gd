@@ -69,6 +69,11 @@ func build() -> void:
 	if cells.is_empty():
 		cells[Vector2i.ZERO] = CellMaterials.Id.SOFT_ROCK # A pebble too small for the disc test
 
+	# A rock holding a dark-host gem (ruby) has more tough rock: a tell the player can read from afar.
+	# Only moves the threshold of the rock noise: no roll of _rng changes.
+	if radius_in_cells > visible_depth and OreTraits.darkens_host(roll_gem(generation_seed, gem_chance, ruby_share)):
+		tough_ratio = maxf(tough_ratio, OreTraits.DARK_HOST_TOUGH_RATIO)
+
 	_assign_rock()
 	band = find_band(cells, visible_depth) # The shape alone decides it: known before any ore goes in
 
@@ -189,7 +194,7 @@ func _place_ore_clusters() -> void:
 	# Same rolls as before for small and medium rocks: they come out exactly as they used to.
 	var size_factor := maxf(radius_in_cells / ore_reference_radius, 1.0)
 	var share := minf(ore_ratio * pow(size_factor, ore_share_growth), max_ore_share)
-	var ore_target := roundi(cells.size() * share)
+	var ore_target := maxi(roundi(cells.size() * share), 1) # A rock that holds ore holds at least one cell
 	var cluster_count := roundi(_rng.randi_range(min_ore_clusters, max_ore_clusters) * pow(size_factor, ore_cluster_growth))
 	var placed := 0
 
@@ -265,9 +270,43 @@ func _place_gems() -> void:
 	var seam := OreTraits.get_seam(gem)
 	var starts := _pick_rock(deep, seam)
 	var start := starts[gem_rng.randi_range(0, starts.size() - 1)]
+	var stone := _grow(start, size, gem_rng, seam)
 
-	for cell in _grow(start, size, gem_rng, seam):
+	for cell in stone:
 		cells[cell] = gem
+
+	if OreTraits.has_twins(gem) and gem_rng.randf() < OreTraits.TWIN_CHANCE:
+		_place_twin(gem, stone, start, size, deep, gem_rng, seam)
+
+
+# A second, smaller stone of the same gem a few cells away, never touching the first: two stones,
+# sold apart (Asteroid.get_gem_stones).
+func _place_twin(gem: int, stone: Array[Vector2i], start: Vector2i, size: int, deep: Array[Vector2i], gem_rng: RandomNumberGenerator, seam: int) -> void:
+	var around: Dictionary[Vector2i, bool] = {}
+
+	for cell in stone:
+		around[cell] = true
+
+		for offset in Asteroid.NEIGHBOURS:
+			around[cell + offset] = true
+
+	var starts: Array[Vector2i] = []
+
+	for cell in deep:
+		var distance := Vector2(cell - start).length()
+
+		if distance >= OreTraits.TWIN_MIN_DISTANCE and distance <= OreTraits.TWIN_MAX_DISTANCE and not around.has(cell):
+			starts.append(cell)
+
+	if starts.is_empty():
+		return
+
+	var twin_start := starts[gem_rng.randi_range(0, starts.size() - 1)]
+	var twin_size := maxi(1, roundi(size * OreTraits.TWIN_SIZE_SHARE))
+
+	for cell in _grow(twin_start, twin_size, gem_rng, seam):
+		if not around.has(cell):
+			cells[cell] = gem
 
 
 # Spall: a few single cells of a nearby giant's ore, on the surface where they show. Rolled on a
@@ -337,6 +376,21 @@ static func rolls_ice(rock_seed: int, radius: float, base_chance: float) -> bool
 	var ice_rng := RandomNumberGenerator.new()
 	ice_rng.seed = hash([rock_seed, "water_ice"])
 	return ice_rng.randf() < OreTraits.get_ice_chance(base_chance, radius)
+
+
+# Which gem a rock of this seed holds, from the same first two rolls as _place_gems: -1 for none.
+# Rocks too small to have cells under the band end up with none, whatever this says.
+static func roll_gem(rock_seed: int, chance: float, ruby_share: float) -> int:
+	if chance <= 0.0:
+		return -1
+
+	var gem_rng := RandomNumberGenerator.new()
+	gem_rng.seed = get_gem_seed(rock_seed)
+
+	if gem_rng.randf() >= chance:
+		return -1
+
+	return CellMaterials.Id.RUBY if gem_rng.randf() < ruby_share else CellMaterials.Id.TANZANITE
 
 
 static func rolls_gem(rock_seed: int, chance: float) -> bool:

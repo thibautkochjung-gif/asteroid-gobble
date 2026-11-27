@@ -8,8 +8,15 @@ var _report: Dictionary
 
 
 func _init(report: Dictionary) -> void:
-	super("BACK ABOARD" if report.get("outcome") == "docked" else "SHIP LOST", "Berth 6 · run report")
+	super(_get_title(report), "Berth 6 · run report")
 	_report = report
+
+
+static func _get_title(report: Dictionary) -> String:
+	if report.get("outcome") != "docked":
+		return "SHIP LOST"
+
+	return "RUN ABANDONED" if report.get("abandoned", false) else "BACK ABOARD"
 
 
 func _build() -> void:
@@ -34,7 +41,9 @@ func _build() -> void:
 			var gem_name := CellMaterials.get_material(stone.x).display_name
 			body.add_child(HubStyle.label("%s, %d cells   about %s" % [gem_name, stone.y, HubStyle.format_credits(GameState.get_gem_quote(stone.x, stone.y))], 17))
 
-		if not any:
+		if _report.get("abandoned", false):
+			body.add_child(HubStyle.label("The cargo was left in the field.", 17))
+		elif not any:
 			body.add_child(HubStyle.label("Empty hold.", 17))
 
 		body.add_child(HubStyle.label("Ore goes to your bay at the station. Sell it at the exchange.", 14, HubStyle.DIM))

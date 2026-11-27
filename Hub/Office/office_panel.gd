@@ -11,6 +11,8 @@ const WIDTH: float = 1000.0
 const TAB_NAMES: Array[String] = ["Cartography", "Newsletter", "Prospector tips", "Credit", "Field notes"]
 const NOTES_LIST_WIDTH: float = 250.0
 const NOTES_DETAIL_WIDTH: float = 680.0
+const NOTES_SAMPLE_SIDE: float = 172.0
+const NOTES_SCROLL_HEIGHT: float = 290.0 # The notes scroll under the header: a material can have up to 6
 const SCREEN_BG := Color(0.05, 0.075, 0.045)
 
 const CHART_NAMES: Array[String] = ["Mk I · Survey chart", "Mk II · Survey chart", "Mk III · Deep survey", "Mk IV · Assay overlay"]
@@ -530,18 +532,11 @@ func _build_notes() -> void:
 	list.add_theme_constant_override(&"separation", 0)
 	well.add_child(list)
 
-	list.add_child(_notes_caption("Ores"))
+	for note_group in OreTraits.get_note_groups():
+		list.add_child(_notes_caption(note_group.name))
 
-	for ore_id in CellMaterials.TRADED:
-		if CellMaterials.is_gem(ore_id):
-			continue
-
-		list.add_child(_notes_row(ore_id))
-
-	list.add_child(_notes_caption("Gems"))
-
-	for gem_id in CellMaterials.GEMS:
-		list.add_child(_notes_row(gem_id))
+		for id: int in note_group.ids:
+			list.add_child(_notes_row(id))
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -618,43 +613,58 @@ func _build_notes_detail(detail: VBoxContainer) -> void:
 	var is_gem := ore_material.is_gem
 	var sold := GameState.get_sold(ore_id)
 
+	var is_known := OreTraits.is_always_known(ore_id)
+
 	var header := HBoxContainer.new()
-	header.add_theme_constant_override(&"separation", 12)
+	header.add_theme_constant_override(&"separation", 14)
 	detail.add_child(header)
-	var chip := ColorRect.new()
-	chip.color = ore_material.color
-	chip.custom_minimum_size = Vector2(16.0, 16.0) if is_gem else Vector2(20.0, 20.0)
-	chip.pivot_offset = chip.custom_minimum_size * 0.5
-	chip.rotation_degrees = 45.0 if is_gem else 0.0
-	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	header.add_child(chip)
+	header.add_child(FieldSample.new(ore_id, NOTES_SAMPLE_SIDE))
 
 	var names := VBoxContainer.new()
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	names.add_theme_constant_override(&"separation", 0)
+	names.add_theme_constant_override(&"separation", 2)
 	header.add_child(names)
 	names.add_child(HubStyle.strong(ore_material.display_name, 24))
-	var value_text := "Gem · from %d cr per cell" % roundi(ore_material.value) if is_gem else "Ore · %d cr per unit" % roundi(ore_material.value)
-	names.add_child(_mono(value_text, HubStyle.DIM))
+	var value_text := "Ore · %d cr per unit" % roundi(ore_material.value)
 
-	var tally := VBoxContainer.new()
-	tally.add_theme_constant_override(&"separation", 0)
-	header.add_child(tally)
-	var tally_caption := HubStyle.caption("Gem cells sold" if is_gem else "Units sold")
-	tally_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	tally.add_child(tally_caption)
-	tally.add_child(HubStyle.figure(str(floori(sold)), 22, HubStyle.ACCENT))
+	if is_gem:
+		value_text = "Gem · from %d cr per cell" % roundi(ore_material.value)
+	elif is_known:
+		value_text = "Rock · traces of its asteroid's ore"
+
+	names.add_child(_mono(value_text, HubStyle.DIM))
+	names.add_child(_wrapped(OreTraits.describe_hardness(ore_id), 14, HubStyle.DIM))
+
+	if not is_known:
+		var tally := VBoxContainer.new()
+		tally.add_theme_constant_override(&"separation", 0)
+		header.add_child(tally)
+		var tally_caption := HubStyle.caption("Gem cells sold" if is_gem else "Units sold")
+		tally_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		tally.add_child(tally_caption)
+		tally.add_child(HubStyle.figure(str(floori(sold)), 22, HubStyle.ACCENT))
+
 	detail.add_child(HubStyle.rule())
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0.0, NOTES_SCROLL_HEIGHT)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	detail.add_child(scroll)
+	var cards := VBoxContainer.new()
+	cards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cards.add_theme_constant_override(&"separation", 8)
+	scroll.add_child(cards)
 
 	var notes := OreTraits.get_notes(ore_id)
 	var next_shown := false
 
 	for i in notes.size():
 		var note: Dictionary = notes[i]
-		var is_open: bool = sold >= note.at
+		var is_open: bool = sold >= note.at or is_known
 		var card := PanelContainer.new()
 		card.add_theme_stylebox_override(&"panel", HubStyle.card() if is_open else _locked_card())
-		detail.add_child(card)
+		cards.add_child(card)
 		var column := VBoxContainer.new()
 		column.add_theme_constant_override(&"separation", 4)
 		card.add_child(column)
@@ -664,7 +674,8 @@ func _build_notes_detail(detail: VBoxContainer) -> void:
 		var caption := HubStyle.caption("Note %d · %s" % [i + 1, note.kind], HubStyle.GOOD if is_open else HubStyle.DIM)
 		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top.add_child(caption)
-		top.add_child(_mono(("unlocked at %d sold" if is_open else "at %d sold") % note.at, HubStyle.DIM))
+		var when := "known" if is_known else ("unlocked at %d sold" if is_open else "at %d sold") % note.at
+		top.add_child(_mono(when, HubStyle.DIM))
 
 		if is_open:
 			column.add_child(HubStyle.strong(note.title, 17))

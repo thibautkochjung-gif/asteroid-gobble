@@ -53,7 +53,7 @@ func lose_power() -> void:
 
 
 func get_shake_offset() -> Vector2:
-	var amount := max_shake * _spike * _spike # Eased: small bumps barely rattle
+	var amount := max_shake * _spike * _spike * Settings.screen_shake # Eased: small bumps barely rattle
 
 	if amount <= 0.01:
 		return Vector2.ZERO
@@ -89,6 +89,9 @@ func _add_glitches(delta: float) -> void:
 func _update_flicker(target: Dictionary, delta: float) -> void:
 	var item: CanvasItem = target["item"]
 	var rate := flickers_per_second * level if _has_power else dead_blinks_per_second
+
+	if Settings.reduce_flashing:
+		rate = 0.0 # Lights stay on (or off, without power)
 	target["time_left"] -= delta
 
 	if target["time_left"] <= 0.0 and randf() < rate * delta:

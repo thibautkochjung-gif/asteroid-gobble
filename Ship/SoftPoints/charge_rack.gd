@@ -321,7 +321,16 @@ static func _end_ghosting(torn: Array[RigidBody2D], bodies: Array[RigidBody2D]) 
 			continue
 
 		for other in bodies:
-			if other != chunk and is_instance_valid(other):
+			if other == chunk or not is_instance_valid(other):
+				continue
+
+			var chunk_rock := chunk as Asteroid
+			var other_rock := other as Asteroid
+
+			# Two rocks: only once they're apart (see Asteroid.restore_collision_when_clear)
+			if chunk_rock != null and other_rock != null:
+				chunk_rock.restore_collision_when_clear(other_rock, 0.0)
+			else:
 				chunk.remove_collision_exception_with(other)
 
 

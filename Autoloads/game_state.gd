@@ -397,7 +397,16 @@ func _apply_insured_repairs(hull_left: float) -> float:
 
 
 func get_pickup_fee() -> int:
-	return roundi(run_drop.fee * ECONOMY.pickup_fee_multiplier) if run_drop != null else 0
+	if run_drop == null:
+		return 0
+
+	var fee: float = run_drop.fee * ECONOMY.pickup_fee_multiplier
+	var hull := get_hull()
+
+	if hull != null and hull.iff_pickup:
+		fee *= 0.5
+
+	return roundi(fee)
 
 
 # --- Ship and modules
@@ -692,7 +701,7 @@ func sell_spare(kind: Kind, type: int) -> void:
 
 # Modules that only exist built into a hull: the mechanic never sells them.
 const NATIVE_ONLY := {
-	Kind.HARDPOINT: [HardpointWeapon.Type.DISCOMBOBULATOR],
+	Kind.HARDPOINT: [HardpointWeapon.Type.DISCOMBOBULATOR, HardpointWeapon.Type.RAM_DOORS],
 	Kind.SOFT_POINT: [SoftPoint.Type.MAGNETIC_PICKER],
 }
 
@@ -984,8 +993,9 @@ func get_run_place_text() -> String:
 
 # The ship docked with the mothership. `ore` maps CellMaterials.Id to units (cargo and unsmelted
 # chunks alike: smelting only compacts ore). `stones`: the gems from the specimen rooms
-# (x = gem id, y = gem cells), for the station's locker.
-func end_run_docked(ore: Dictionary[int, float], stones: Array[Vector2i], fuel_left_missing: float, ammo_left_missing: int, beacons_left_missing: int, hull_left: float, pickup_fees: int) -> void:
+# (x = gem id, y = gem cells), for the station's locker. `abandoned`: the player quit the run from
+# the pause menu (RunLink.abandon()), leaving the cargo behind.
+func end_run_docked(ore: Dictionary[int, float], stones: Array[Vector2i], fuel_left_missing: float, ammo_left_missing: int, beacons_left_missing: int, hull_left: float, pickup_fees: int, abandoned: bool = false) -> void:
 	var delivered := ore.duplicate()
 	var contracts := guild.settle_run(ore, true, get_guild_rank()) # Deliveries take their ore out of `ore`
 
@@ -1010,6 +1020,7 @@ func end_run_docked(ore: Dictionary[int, float], stones: Array[Vector2i], fuel_l
 	hull_ratio = _apply_insured_repairs(hull_left)
 	last_report = {
 		"outcome": "docked",
+		"abandoned": abandoned,
 		"field": get_run_place_text(),
 		"ore": ore,
 		"stones": stones,
@@ -1516,9 +1527,9 @@ func _fit_ships_to_hulls() -> bool:
 		var before := [ship.rooms.size(), ship.hardpoints.size(), ship.soft_points.size()]
 
 		if before != counts:
-			ship.rooms = _fit_slots(ship.rooms, counts[0], Kind.ROOM)
-			ship.hardpoints = _fit_slots(ship.hardpoints, counts[1], Kind.HARDPOINT)
-			ship.soft_points = _fit_slots(ship.soft_points, counts[2], Kind.SOFT_POINT)
+			ship.rooms = _fit_slots(ship.rooms, counts[0], Kind.ROOM, layout.starting_rooms)
+			ship.hardpoints = _fit_slots(ship.hardpoints, counts[1], Kind.HARDPOINT, layout.starting_hardpoints)
+			ship.soft_points = _fit_slots(ship.soft_points, counts[2], Kind.SOFT_POINT, layout.starting_soft_points)
 			changed = true
 
 		if _fit_fixed_modules(ship, layout):
@@ -1555,11 +1566,18 @@ func _fit_fixed_slots(slots: Array[int], fixed: Array[bool], starting: Array[int
 	return changed
 
 
-func _fit_slots(slots: Array[int], count: int, kind: Kind) -> Array[int]:
+# A slot the hull gained since the save (the Bucket's room split in two) gets what the hull comes
+# with there. A slot it lost sends its module to the spares (rooms are lost).
+func _fit_slots(slots: Array[int], count: int, kind: Kind, starting: Array[int]) -> Array[int]:
 	var fitted: Array[int] = []
 
 	for i in maxi(slots.size(), count):
-		var type: int = slots[i] if i < slots.size() else ShipLoadout.EMPTY
+		var type: int = ShipLoadout.EMPTY
+
+		if i < slots.size():
+			type = slots[i]
+		elif i < starting.size():
+			type = starting[i]
 
 		if i < count:
 			fitted.append(type)

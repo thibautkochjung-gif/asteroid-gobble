@@ -23,6 +23,16 @@ extends Node2D
 # answer is the same, so it's reused instead of searched again. That's the usual case for an arm
 # at rest, or a drill pressed against one spot.
 #
+# Tucked (set_tucked): something shut in front of the weapon (the Bulwark's ram doors). The arm
+# swings out and lays itself back along the hull, aim tucked_back_degrees from straight ahead,
+# ignoring the hull on the way (it lies over the deck, drawn on top). The weapon's own move()
+# calls do nothing until it's back at rest.
+#
+# Going home (move_home): the weapon is off and the arm heads back to rest. The search below is
+# greedy, one small step at a time: it can wedge itself, say in front of the open hangar doors,
+# with every step blocked, and stay there for good. So if the arm stops getting closer to rest for
+# HOME_GIVE_UP_TIME, it folds home like after a tuck, ignoring the hull for that one trip.
+#
 # Expected children: UpperArm, Forearm (link sprites starting on their joint), ElbowJoint,
 # WristJoint, Head (with a Muzzle marker at the tip), Base.
 
@@ -41,15 +51,21 @@ extends Node2D
 @export var head_hitbox: PackedVector2Array = PackedVector2Array() # In head space. Leave the business end out
 @export var avoid_hull: bool = true # Refuse poses that overlap the ship's collision shapes (hull, doors)
 @export var has_hitbox: bool = true # Add the arm's shapes to the ship's body, so asteroids bump into it
+@export var tucked_back_degrees: float = 172.0 # Tucked aim, from straight ahead toward the outside: past sideways, along the hull
+@export var tucked_reach_ratio: float = 0.92 # Tucked tip distance, as a share of max_reach: almost straight, so the elbow stays close
+@export var tuck_speed_degrees: float = 150.0 # Swing per second while tucking or coming back
 
 const WRIST_STEP_DEGREES: float = 10.0 # Tilts tested when looking for a head angle
 const OUTER_ELBOW_MARGIN: float = 6.0 # px. The outer side must be clearly outer to switch to it
 const FLIP_GIVE_UP_TIME: float = 2.0 # A switch that can't happen (can't straighten) is dropped after this
+const HOME_GIVE_UP_TIME: float = 0.6 # s without getting closer to rest before folding home over the hull
+const HOME_MIN_PROGRESS: float = 1.0 # px (move_home's distance to rest) that count as getting closer
 
 var angle: float = 0.0 # Current aim (shoulder to tip), local
 var tip_distance: float = 0.0 # Current shoulder-to-tip distance
 var head_angle: float = 0.0 # Current head direction, local
 var speed_scale: float = 1.0 # Set by the weapon: a damaged arm moves slower. 0 = stuck
+var is_tucked: bool = false # Asked for (set_tucked)
 
 var _ship: RigidBody2D
 var _elbow_sign: float = -1.0 # Which side the elbow bends to
@@ -68,6 +84,9 @@ var _hull_key: Array = [] # Shape transforms (null = disabled) the outlines were
 var _hull_version: int = 0 # Goes up when the hull outlines change (a door moved)
 var _move_key: Array = [] # Last move()'s inputs, starting pose included
 var _move_result: Array = [] # ...and the pose it ended on
+var _is_folding: bool = false # Tucked, or on its way back to rest: move() runs _fold_step() instead
+var _home_best: float = INF # Closest to rest so far on this trip home (move_home)
+var _home_stall: float = 0.0 # s without getting closer than _home_best
 
 @onready var upper_arm: Sprite2D = $UpperArm
 @onready var forearm: Sprite2D = $Forearm
@@ -182,7 +201,47 @@ func refresh_hull() -> void:
 # So when the current side is blocked and the other isn't, the arm first straightens (head in line),
 # switches side while straight (no visible jump), then carries on.
 func move(delta: float, goal_angle: float, goal_tip_distance: float, wanted_head: float = NAN) -> void:
+	_home_best = INF
+	_home_stall = 0.0
+	_step(delta, goal_angle, goal_tip_distance, wanted_head)
+
+
+# Back to the rest pose. Like move(), plus a way out when the arm wedges itself (see the header).
+func move_home(delta: float) -> void:
+	_step(delta, get_rest_angle(), rest_tip_distance, NAN)
+
+	if _is_folding or speed_scale <= 0.0:
+		return
+
+	var distance := _get_distance_to_rest()
+
+	if distance < _home_best - HOME_MIN_PROGRESS or distance < HOME_MIN_PROGRESS:
+		_home_best = distance
+		_home_stall = 0.0
+		return
+
+	_home_stall += delta
+
+	if _home_stall > HOME_GIVE_UP_TIME:
+		_is_folding = true # is_tucked is false: _fold_step() brings it to rest, then hands back
+		_home_best = INF
+		_home_stall = 0.0
+
+
+# How far the pose is from rest, in px: the tip's swing and reach, and the head's tilt.
+func _get_distance_to_rest() -> float:
+	var swing := absf(angle_difference(angle, get_rest_angle())) * rest_tip_distance
+	var reach := absf(tip_distance - rest_tip_distance)
+	var tilt := absf(angle_difference(angle, head_angle)) * _head_length
+	return swing + reach + tilt
+
+
+func _step(delta: float, goal_angle: float, goal_tip_distance: float, wanted_head: float) -> void:
 	delta *= speed_scale
+
+	if _is_folding:
+		_fold_step(delta)
+		return
 
 	# NAN never equals itself: a stand-in keeps the key comparable
 	var key: Array = [angle, head_angle, tip_distance, _elbow_sign, goal_angle, goal_tip_distance, 1.0e9 if is_nan(wanted_head) else wanted_head, delta, _hull_version]
@@ -352,7 +411,35 @@ func get_rest_angle() -> float:
 # Folded in the rest pose, wrist in line: the weapon can skip the arm's work until it needs it again.
 func is_at_rest() -> bool:
 	var is_folded := is_equal_approx(angle, get_rest_angle()) and is_equal_approx(tip_distance, rest_tip_distance)
-	return is_folded and is_equal_approx(head_angle, angle) and not _flip_pending
+	return is_folded and is_equal_approx(head_angle, angle) and not _flip_pending and not _is_folding
+
+
+# --- Tucking (see the header)
+
+
+func set_tucked(value: bool) -> void:
+	is_tucked = value
+
+	if value:
+		_is_folding = true
+
+
+# One step toward the tucked pose, or back to rest. Straight interpolation: the hull isn't avoided.
+func _fold_step(delta: float) -> void:
+	var goal_angle := _side * deg_to_rad(tucked_back_degrees) if is_tucked else get_rest_angle()
+	var goal_tip := max_reach * tucked_reach_ratio if is_tucked else rest_tip_distance
+	angle = rotate_toward(angle, goal_angle, deg_to_rad(tuck_speed_degrees) * delta)
+	tip_distance = move_toward(tip_distance, goal_tip, extend_speed * delta)
+	head_angle = rotate_toward(head_angle, angle, deg_to_rad(wrist_speed_degrees) * delta)
+	_flip_pending = false
+
+	var is_there := is_equal_approx(angle, goal_angle) and is_equal_approx(tip_distance, goal_tip) and is_equal_approx(head_angle, angle)
+
+	if not is_tucked and is_there:
+		_is_folding = false
+		_move_key = [] # The pose came from here, not from a search: don't reuse an old result
+
+	_update_pose_nodes()
 
 
 # With a rigid wrist the head must fit between the shoulder and the tip. A bending wrist can

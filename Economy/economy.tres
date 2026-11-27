@@ -24,7 +24,7 @@ integrated_computer = true
 script = ExtResource("5_hull")
 id = &"crab"
 display_name = "The Crab"
-description = "Army surplus mining rig. A wide flat slab with four hardpoints across the nose, one of them a net launcher built into the hull, and wingtip jets: it turns and strafes like a much smaller ship. The rooms are small, so it cuts and gathers well but carries little home."
+description = "Army surplus mining rig on twin pontoons: two pods and a spine, held together by open girders. Four hardpoints across the nose, one of them a net launcher built into the hull, and wingtip jets, so it turns and strafes like a much smaller ship. The rooms are small: it cuts and gathers well but carries little home."
 scene_path = "res://Ship/Hulls/crab.tscn"
 price = 52000
 
@@ -55,6 +55,25 @@ brand = &"kestrel"
 description = "Kestrel's cherry-picker. The ring around the mouth is a discombobulator: each pulse shakes loose the outer layer of the rocks ahead, one cell at a time. The magnetic picker on the blade gathers the metal ones into a clump that follows the ship while you hold it, and the grille behind the doors only lets in pure ore, iron and better. Gyro room built in, one free hardpoint, a small ore bin. Take the good ore and go home."
 scene_path = "res://Ship/Hulls/harrier.tscn"
 price = 32000
+
+[sub_resource type="Resource" id="Hull_bulwark"]
+script = ExtResource("5_hull")
+id = &"bulwark"
+display_name = "CDS Bulwark"
+brand = &"cds"
+description = "A decommissioned navy frigate, built around its ram doors. Shut, the two doors close into a wedge ahead of the bow: rocks glance off it, and a fast hit tears a crater out of whatever you ram, in big chunks. But the doors cover the mouth and all four forward hardpoints, so nothing fires and nothing comes aboard until you open them again. Open, they fold back flat along the pods. Two projectile launchers on the pods, an ammo store and a fab shop built into them, a big ammo locker, little cargo space. Heavy and slow to turn."
+scene_path = "res://Ship/Hulls/bulwark.tscn"
+price = 85000
+
+[sub_resource type="Resource" id="Hull_collier"]
+script = ExtResource("5_hull")
+id = &"collier"
+display_name = "CDS Collier"
+brand = &"cds"
+description = "An ex-navy fleet tender, now a rock hauler. Almost all of its hammer head is an open well deck: lower the bow ramp and it swallows rocks whole, and a slow grinder works through them on the way back to the mothership. Whatever is still on the deck when you dock sells with the rest of the cargo. Three big rooms, a tractor and a grabber on the bow, a spare hardpoint pair on the flanks, a big ammo locker. It still broadcasts its old fleet codes: the mothership treats it as priority freight, heads straight for it when it calls, and charges half price. Huge, heavy, very slow to turn, worse when the deck is full."
+scene_path = "res://Ship/Hulls/collier.tscn"
+price = 140000
+iff_pickup = true
 
 [sub_resource type="Resource" id="Insurance_none"]
 script = ExtResource("3_insurance")
@@ -88,7 +107,7 @@ market_depth = Dictionary[int, float]({
 5: 200.0,
 6: 120.0
 })
-hulls = Array[ExtResource("5_hull")]([SubResource("Hull_bucket"), SubResource("Hull_commuter"), SubResource("Hull_crab"), SubResource("Hull_harvester"), SubResource("Hull_sparrowhawk"), SubResource("Hull_harrier")])
+hulls = Array[ExtResource("5_hull")]([SubResource("Hull_bucket"), SubResource("Hull_commuter"), SubResource("Hull_crab"), SubResource("Hull_harvester"), SubResource("Hull_sparrowhawk"), SubResource("Hull_harrier"), SubResource("Hull_bulwark"), SubResource("Hull_collier")])
 room_prices = Dictionary[int, int]({
 0: 4000,
 1: 1500,

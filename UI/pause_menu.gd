@@ -1,225 +1,696 @@
 extends CanvasLayer
 
-# The pause action (Escape) toggles the pause. While paused, the player can swap the ship's rooms,
-# hardpoint weapons and soft points. The refuel button also restocks the soft points.
-# Prototype only: room swapping will move to the hangar (station) later.
-# process_mode is ALWAYS (set in the scene) so this node still gets input while the tree is paused.
+# The pause menu, in the station's look (HubStyle, "Ring Terminal"). The pause action (Escape)
+# opens it in the field and at the station when nothing else is open: as an autoload, this node is
+# the last to get unhandled input, so the scene's own panels and menus see Escape first and close.
+# It doesn't open over something that already paused the game (ship menu, prompts).
+# The game behind fades: pause_backdrop.gdshader blurs, darkens and desaturates the frozen frame.
+# Pages: the main one (resume, settings, controls, quit), Settings (Audio, Display, Accessibility
+# tabs) and Controls (rebinding, Keybinds). Escape steps back a page, then resumes.
+# In the field, a strip shows where the run stands. Quitting a run, to the station or to the
+# desktop, costs nothing but the cargo aboard (RunLink.abandon()). A test run (F6) quits without
+# touching the save.
+# Debug builds only: a small DEV button in the field opens the developer menu (res://_dev/dev_menu.gd,
+# loaded by path so release exports can leave it out: see addons/dev_tools_export).
+# Autoload: PauseMenu (this scene, after Settings). Everything is built in code.
 
-const EMPTY_SOFT_POINT: int = 999 # Picker id for "no module". OptionButton ids can't be negative
+enum Page { MAIN, SETTINGS, CONTROLS, DEV }
 
-@export var rooms: ShipRooms
-@export var hardpoints: ShipHardpoints
-@export var soft_points: ShipSoftPoints
+const PANEL_WIDTH: float = 620.0
+const LIST_HEIGHT: float = 360.0 # px of the controls list before it scrolls
+const SETTINGS_HEIGHT: float = 276.0 # px: the longest settings tab (Accessibility, 6 rows)
+const FADE_TIME: float = 0.18 # s, real time
+const ROW_HEIGHT: float = 34.0
+const BINDING_WIDTH: float = 128.0
+const SLIDER_WIDTH: float = 220.0
+const BACKDROP_SHADER: Shader = preload("res://UI/Pause/pause_backdrop.gdshader")
+const SETTINGS_TABS: Array[String] = ["Audio", "Display", "Accessibility"]
+const DEV_MENU_PATH: String = "res://_dev/dev_menu.gd"
 
-var _pickers: Array[OptionButton] = []
-var _contents_labels: Array[Label] = []
-var _weapon_pickers: Array[OptionButton] = []
-var _soft_point_pickers: Array[OptionButton] = []
+var _page: Page = Page.MAIN
+var _settings_tab: int = 0
+var _confirming: StringName = &"" # &"hub" or &"desktop" while a quit waits for confirmation
+var _confirming_reset: bool = false
+var _listening_action: StringName = &"" # Set while the player rebinds a key
+var _listening_slot: int = 0
+var _list_scroll: float = 0.0 # Kept across rebuilds of the controls list
 
-@onready var slot_list: VBoxContainer = %SlotList
-@onready var hardpoint_list: VBoxContainer = %HardpointList
-@onready var soft_point_list: VBoxContainer = %SoftPointList
-@onready var status_label: Label = %StatusLabel
-@onready var refuel_button: Button = %RefuelButton
-@onready var empty_cargo_button: Button = %EmptyCargoButton
-@onready var resume_button: Button = %ResumeButton
-@onready var panel: PanelContainer = $Panel
+var _backdrop_material := ShaderMaterial.new()
+var _root: Control
+var _panel: PanelContainer
+var _place_label: Label
+var _content: VBoxContainer
+var _fade: Tween
+var _dev_menu: GDScript # Null in release builds
+var _dev_button: Button
 
 
 func _ready() -> void:
+	layer = 100 # Over the HUD and the menus, under Settings' colour filter
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	visible = false
-	_build_slot_rows()
-	_build_hardpoint_rows()
-	_build_soft_point_rows()
 
-	resume_button.pressed.connect(_set_paused.bind(false))
-	refuel_button.pressed.connect(rooms.refuel)
-	refuel_button.pressed.connect(soft_points.restock)
-	refuel_button.pressed.connect(hardpoints.restock_ammo) # After soft_points.restock: see restock_ammo()
-	soft_points.layout_changed.connect(_refresh_soft_point_rows)
-	empty_cargo_button.pressed.connect(rooms.empty_cargo)
-	rooms.layout_changed.connect(_refresh_slot_rows)
-	hardpoints.layout_changed.connect(_refresh_hardpoint_rows)
-	# Big ships have many rows: keep the panel on screen (UiFit).
-	panel.resized.connect(_fit_panel)
+	if OS.is_debug_build() and ResourceLoader.exists(DEV_MENU_PATH):
+		_dev_menu = load(DEV_MENU_PATH)
+
+	_build_frame()
 	get_viewport().size_changed.connect(_fit_panel)
+	get_tree().scene_changed.connect(_on_scene_changed)
+	Settings.keybinds_changed.connect(_on_keybinds_changed)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("pause"):
-		_set_paused(not get_tree().paused)
+	if not event.is_action_pressed(&"pause"):
+		return
+
+	if visible:
+		_step_back()
+	elif not get_tree().paused:
+		open()
+	else:
+		return
+
+	get_viewport().set_input_as_handled()
+
+
+# While rebinding, the next key or mouse button goes to the action, before the buttons see it.
+func _input(event: InputEvent) -> void:
+	if not visible or _listening_action.is_empty():
+		return
+
+	var key := event as InputEventKey
+	var mouse := event as InputEventMouseButton
+
+	if key != null and key.pressed and not key.echo:
 		get_viewport().set_input_as_handled()
 
+		if key.keycode == KEY_ESCAPE or key.physical_keycode == KEY_ESCAPE:
+			_stop_listening()
+		elif key.keycode == KEY_DELETE or key.keycode == KEY_BACKSPACE:
+			_bind(null)
+		else:
+			_bind(Keybinds.make_binding(key))
+	elif mouse != null and mouse.pressed:
+		var binding := Keybinds.make_binding(mouse)
 
-func _process(_delta: float) -> void:
+		if binding != null:
+			get_viewport().set_input_as_handled()
+			_bind(binding)
+
+
+func open() -> void:
+	_page = Page.MAIN
+	_confirming = &""
+	_stop_listening(false)
+	get_tree().paused = true
+	visible = true
+	_rebuild()
+	_fade_in()
+
+
+func close() -> void:
+	_stop_listening(false)
+	visible = false
+	get_tree().paused = false
+	get_viewport().gui_release_focus() # Otherwise Space would "click" the last focused button
+
+
+func _step_back() -> void:
+	if not _listening_action.is_empty():
+		_stop_listening()
+	elif not _confirming.is_empty():
+		_confirming = &""
+		_rebuild()
+	elif _page != Page.MAIN:
+		_show_page(Page.MAIN)
+	else:
+		close()
+
+
+func _show_page(page: Page) -> void:
+	_page = page
+	_confirming = &""
+	_confirming_reset = false
+	_list_scroll = 0.0
+	_stop_listening(false)
+	_rebuild()
+
+
+func _on_scene_changed() -> void:
 	if visible:
-		_refresh_contents()
+		close()
 
 
-func _set_paused(paused: bool) -> void:
-	get_tree().paused = paused
-	visible = paused
-
-	if paused:
-		_refresh_slot_rows()
-		_refresh_hardpoint_rows()
-		_refresh_soft_point_rows()
-	else:
-		get_viewport().gui_release_focus() # Otherwise Space would "click" the last focused button
+func _on_keybinds_changed() -> void:
+	if visible and _page == Page.CONTROLS:
+		_rebuild()
 
 
-func _build_slot_rows() -> void:
-	for i in rooms.get_slot_count():
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-
-		var slot_size := rooms.get_slot_size(i) / Room.TEXEL # Shown in texels, like the art
-
-		var name_label := Label.new()
-		name_label.text = "Slot %d (%dx%d)" % [i + 1, slot_size.x, slot_size.y]
-		name_label.custom_minimum_size.x = 120
-
-		var picker := OptionButton.new()
-		picker.custom_minimum_size.x = 140
-
-		for type in Room.TYPE_NAMES:
-			picker.add_item(Room.TYPE_NAMES[type], type)
-
-		picker.item_selected.connect(_on_room_picked.bind(i))
-
-		var contents_label := Label.new()
-		contents_label.modulate = Color(1.0, 1.0, 1.0, 0.7)
-
-		row.add_child(name_label)
-		row.add_child(picker)
-		row.add_child(contents_label)
-		slot_list.add_child(row)
-		_pickers.append(picker)
-		_contents_labels.append(contents_label)
+# --- Frame
 
 
-func _refresh_slot_rows() -> void:
-	for i in _pickers.size():
-		var room := rooms.get_room(i)
+func _build_frame() -> void:
+	var copy := BackBufferCopy.new() # The screen as drawn so far, HUD included
+	copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	add_child(copy)
 
-		if room != null:
-			_pickers[i].select(_pickers[i].get_item_index(room.room_type)) # select() doesn't emit item_selected
+	_backdrop_material.shader = BACKDROP_SHADER
+	var backdrop := ColorRect.new()
+	backdrop.material = _backdrop_material
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP # The game behind doesn't get clicks
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(backdrop)
 
-	_refresh_contents()
+	_root = CenterContainer.new()
+	_root.theme = HubStyle.get_theme()
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_root)
 
+	_panel = PanelContainer.new()
+	_panel.custom_minimum_size = Vector2(PANEL_WIDTH, 0.0)
+	_panel.add_theme_stylebox_override(&"panel", HubStyle.box(HubStyle.PANEL_BG, HubStyle.FRAME, 1, 20))
+	_panel.resized.connect(_fit_panel)
+	_root.add_child(_panel)
 
-func _refresh_contents() -> void:
-	for i in _contents_labels.size():
-		var room := rooms.get_room(i)
-		_contents_labels[i].text = room.get_status_text() if room != null else "Empty"
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override(&"separation", 12)
+	_panel.add_child(column)
 
-	status_label.text = "Fuel %d / %d    Ingots %d / %d u    Ore bins %d / %d cells    Smelters %d / %d cells    Ammo %d / %d" % [
-		rooms.get_fuel(),
-		rooms.get_fuel_capacity(),
-		rooms.get_ingot_units(),
-		rooms.get_ingot_capacity(),
-		rooms.get_ore_bin_cells(),
-		rooms.get_ore_bin_capacity(),
-		rooms.get_smelter_cells(),
-		rooms.get_smelter_capacity(),
-		hardpoints.get_ammo(),
-		hardpoints.get_ammo_capacity(),
-	]
+	var header := HBoxContainer.new()
+	column.add_child(header)
+	var title := HubStyle.strong("PAUSED", 26)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	_place_label = HubStyle.caption("")
+	_place_label.size_flags_vertical = Control.SIZE_SHRINK_END
+	header.add_child(_place_label)
 
+	_dev_button = HubStyle.button("DEV", 11)
+	_dev_button.custom_minimum_size = Vector2(40.0, 22.0)
+	_dev_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_dev_button.tooltip_text = "Developer menu (debug builds only)"
+	_dev_button.pressed.connect(_show_page.bind(Page.DEV))
+	_dev_button.visible = false
+	header.add_child(_dev_button)
+	column.add_child(HubStyle.rule())
 
-# item_selected gives the item index; the bound slot_index is appended after it.
-func _on_room_picked(index: int, slot_index: int) -> void:
-	var type := _pickers[slot_index].get_item_id(index) as Room.Type
-	rooms.install_room(slot_index, type)
-
-
-func _build_hardpoint_rows() -> void:
-	for i in hardpoints.get_slot_count():
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-
-		var name_label := Label.new()
-		name_label.text = "Slot %d (pair %d, %s)" % [i + 1, hardpoints.get_pair(i) + 1, _get_binding_text(hardpoints.get_trigger_action(i))]
-		name_label.custom_minimum_size.x = 200
-
-		var picker := OptionButton.new()
-		picker.custom_minimum_size.x = 180
-
-		for type in HardpointWeapon.TYPE_NAMES:
-			picker.add_item(HardpointWeapon.TYPE_NAMES[type], type)
-
-		picker.item_selected.connect(_on_weapon_picked.bind(i))
-
-		row.add_child(name_label)
-		row.add_child(picker)
-		hardpoint_list.add_child(row)
-		_weapon_pickers.append(picker)
+	_content = VBoxContainer.new()
+	_content.add_theme_constant_override(&"separation", 10)
+	column.add_child(_content)
 
 
-func _refresh_hardpoint_rows() -> void:
-	for i in _weapon_pickers.size():
-		var weapon := hardpoints.get_weapon(i)
+func _fade_in() -> void:
+	if _fade != null:
+		_fade.kill()
 
-		if weapon != null:
-			_weapon_pickers[i].select(_weapon_pickers[i].get_item_index(weapon.weapon_type))
-
-
-# item_selected gives the item index; the bound slot_index is appended after it.
-func _on_weapon_picked(index: int, slot_index: int) -> void:
-	var type := _weapon_pickers[slot_index].get_item_id(index) as HardpointWeapon.Type
-	hardpoints.install_weapon(slot_index, type)
+	_backdrop_material.set_shader_parameter(&"amount", 0.0)
+	_root.modulate.a = 0.0
+	_fade = create_tween().set_parallel().set_ignore_time_scale()
+	_fade.tween_method(_set_backdrop_amount, 0.0, 1.0, FADE_TIME)
+	_fade.tween_property(_root, ^"modulate:a", 1.0, FADE_TIME)
 
 
-func _build_soft_point_rows() -> void:
-	for i in soft_points.get_mount_count():
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-
-		var name_label := Label.new()
-		name_label.text = "%s (%s)" % [soft_points.get_mount_name(i), _get_binding_text(soft_points.get_action(i))]
-		name_label.custom_minimum_size.x = 200
-
-		var picker := OptionButton.new()
-		picker.custom_minimum_size.x = 180
-		picker.add_item("Empty", EMPTY_SOFT_POINT)
-
-		for type in SoftPoint.TYPE_NAMES:
-			picker.add_item(SoftPoint.TYPE_NAMES[type], type)
-
-		picker.item_selected.connect(_on_soft_point_picked.bind(i))
-
-		row.add_child(name_label)
-		row.add_child(picker)
-		soft_point_list.add_child(row)
-		_soft_point_pickers.append(picker)
-
-
-func _refresh_soft_point_rows() -> void:
-	for i in _soft_point_pickers.size():
-		var module := soft_points.get_module(i)
-		var id := module.soft_point_type as int if module != null else EMPTY_SOFT_POINT
-		_soft_point_pickers[i].select(_soft_point_pickers[i].get_item_index(id))
-
-
-# item_selected gives the item index; the bound mount_index is appended after it.
-func _on_soft_point_picked(index: int, mount_index: int) -> void:
-	var id := _soft_point_pickers[mount_index].get_item_id(index)
-
-	if id == EMPTY_SOFT_POINT:
-		soft_points.clear_mount(mount_index)
-	else:
-		soft_points.install(mount_index, id as SoftPoint.Type)
-
-
-# "Left Mouse Button" etc., read from the Input Map so the label follows any rebinding.
-func _get_binding_text(action: StringName) -> String:
-	var events := InputMap.action_get_events(action)
-
-	if events.is_empty():
-		return "unbound"
-
-	return events[0].as_text()
+func _set_backdrop_amount(amount: float) -> void:
+	_backdrop_material.set_shader_parameter(&"amount", amount)
 
 
 func _fit_panel() -> void:
-	UiFit.shrink_centered(panel, get_viewport().get_visible_rect().size)
+	UiFit.shrink_centered(_panel, get_viewport().get_visible_rect().size)
+
+
+func _rebuild() -> void:
+	for child in _content.get_children():
+		_content.remove_child(child)
+		child.queue_free()
+
+	_place_label.text = _get_place_text().to_upper()
+	_dev_button.visible = _dev_menu != null and _get_run_link() != null and _page != Page.DEV
+
+	match _page:
+		Page.MAIN:
+			_build_main()
+		Page.SETTINGS:
+			_build_settings()
+		Page.CONTROLS:
+			_build_controls()
+		Page.DEV:
+			_build_dev()
+
+
+# --- Main page
+
+
+func _build_main() -> void:
+	var run_link := _get_run_link()
+
+	if run_link != null and GameState.is_run_active:
+		_content.add_child(_build_run_strip(run_link))
+
+	if not _confirming.is_empty():
+		_build_confirmation(run_link)
+		return
+
+	var buttons := VBoxContainer.new()
+	buttons.add_theme_constant_override(&"separation", 8)
+	_content.add_child(buttons)
+
+	var resume := HubStyle.primary("Resume")
+	resume.pressed.connect(close)
+	buttons.add_child(resume)
+	resume.grab_focus.call_deferred()
+
+	var settings := HubStyle.button("Settings", 16)
+	settings.custom_minimum_size.y = ROW_HEIGHT
+	settings.pressed.connect(_show_page.bind(Page.SETTINGS))
+	buttons.add_child(settings)
+
+	var controls := HubStyle.button("Controls", 16)
+	controls.custom_minimum_size.y = ROW_HEIGHT
+	controls.pressed.connect(_show_page.bind(Page.CONTROLS))
+	buttons.add_child(controls)
+
+	buttons.add_child(HubStyle.rule(HubStyle.RULE))
+	var can_quit := run_link == null or not run_link.is_ending()
+
+	if run_link != null:
+		var to_hub := HubStyle.danger("Quit to hub", 16)
+		to_hub.custom_minimum_size.y = ROW_HEIGHT
+		to_hub.disabled = not can_quit
+		to_hub.pressed.connect(_ask_quit.bind(&"hub"))
+		buttons.add_child(to_hub)
+
+	var to_desktop := HubStyle.danger("Quit to desktop", 16)
+	to_desktop.custom_minimum_size.y = ROW_HEIGHT
+	to_desktop.disabled = not can_quit
+	to_desktop.pressed.connect(_ask_quit.bind(&"desktop"))
+	buttons.add_child(to_desktop)
+
+
+# Fuel, hull and cargo, as they stand.
+func _build_run_strip(run_link: RunLink) -> Control:
+	var strip := PanelContainer.new()
+	strip.add_theme_stylebox_override(&"panel", HubStyle.card())
+
+	var items := HBoxContainer.new()
+	items.add_theme_constant_override(&"separation", 24)
+	strip.add_child(items)
+
+	var rooms := run_link.ship_rooms
+	var fuel_capacity := rooms.get_fuel_capacity()
+	var fuel := rooms.get_fuel() / fuel_capacity if fuel_capacity > 0.0 else 0.0
+	var hull := run_link.ship_damage.get_hull_ratio()
+	_add_figure(items, "Fuel", "%d%%" % roundi(fuel * 100.0), HubStyle.BAD if fuel < 0.2 else HubStyle.TEXT)
+	_add_figure(items, "Hull", "%d%%" % roundi(hull * 100.0), HubStyle.BAD if hull < 0.5 else HubStyle.TEXT)
+	_add_figure(items, "Ore aboard", "%d u" % roundi(run_link.get_ore_units()), HubStyle.TEXT)
+	_add_figure(items, "Run", "#%d" % GameState.run_count, HubStyle.TEXT)
+	return strip
+
+
+func _add_figure(parent: Container, caption_text: String, value: String, color: Color) -> void:
+	var pair := VBoxContainer.new()
+	pair.add_theme_constant_override(&"separation", 2)
+	pair.add_child(HubStyle.caption(caption_text))
+	var figure := HubStyle.figure(value, 18, color)
+	figure.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	pair.add_child(figure)
+	parent.add_child(pair)
+
+
+func _ask_quit(where: StringName) -> void:
+	_confirming = where
+	_rebuild()
+
+
+func _build_confirmation(run_link: RunLink) -> void:
+	var is_run := run_link != null and GameState.is_run_active
+	var question := "Back to the station?" if _confirming == &"hub" else "Quit the game?"
+	var detail := ""
+
+	if is_run:
+		var units := roundi(run_link.get_ore_units())
+		detail = "The run ends here. Nothing to pay, but the cargo aboard is lost"
+		detail += " (%d u)." % units if units > 0 else "."
+	elif run_link != null:
+		detail = "Test run: nothing is saved."
+
+	_content.add_child(HubStyle.strong(question, 20))
+
+	if not detail.is_empty():
+		var detail_label := HubStyle.label(detail, 15, HubStyle.MUTED)
+		detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_content.add_child(detail_label)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 10)
+	row.alignment = BoxContainer.ALIGNMENT_END
+	_content.add_child(row)
+
+	var stay := HubStyle.button("Stay", 16)
+	stay.custom_minimum_size = Vector2(110.0, ROW_HEIGHT)
+	stay.pressed.connect(_step_back)
+	row.add_child(stay)
+
+	var quit := HubStyle.danger("Quit to hub" if _confirming == &"hub" else "Quit to desktop", 16)
+	quit.custom_minimum_size = Vector2(160.0, ROW_HEIGHT)
+	quit.pressed.connect(_quit.bind(_confirming))
+	row.add_child(quit)
+	stay.grab_focus.call_deferred()
+
+
+func _quit(where: StringName) -> void:
+	var run_link := _get_run_link()
+	close()
+
+	if run_link != null and GameState.is_run_active:
+		run_link.abandon() # Saves, then heads for the station
+	elif run_link != null and where == &"hub":
+		get_tree().change_scene_to_file(GameState.HUB_SCENE)
+	elif run_link == null:
+		GameState.save_game()
+
+	if where == &"desktop":
+		get_tree().quit()
+
+
+# --- Developer page (debug builds only)
+
+
+func _build_dev() -> void:
+	var run_link := _get_run_link()
+
+	if _dev_menu == null or run_link == null:
+		_page = Page.MAIN
+		_build_main()
+		return
+
+	_content.add_child(HubStyle.caption("Developer tools · swaps last for this sortie", HubStyle.BAD))
+	var scroll: ScrollContainer = _dev_menu.call(&"build", _content, run_link, _rebuild)
+	scroll.set_deferred(&"scroll_vertical", roundi(_list_scroll))
+	scroll.get_v_scroll_bar().value_changed.connect(func(value: float) -> void: _list_scroll = value)
+	_add_back_footer()
+
+
+# --- Settings page
+
+
+func _build_settings() -> void:
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override(&"separation", 18)
+	_content.add_child(tabs)
+	var group := ButtonGroup.new()
+
+	for i in SETTINGS_TABS.size():
+		var tab := HubStyle.tab(SETTINGS_TABS[i], group)
+		tab.button_pressed = i == _settings_tab
+		tab.pressed.connect(_show_settings_tab.bind(i))
+		tabs.add_child(tab)
+
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override(&"separation", 0)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.custom_minimum_size.y = SETTINGS_HEIGHT # Same panel height on every tab
+	_content.add_child(list)
+
+	match _settings_tab:
+		0:
+			_add_slider_row(list, "Master volume", "", &"master_volume")
+			_add_slider_row(list, "Music", "", &"music_volume")
+			_add_slider_row(list, "Effects", "", &"sfx_volume")
+		1:
+			_add_choice_row(list, "Window", "", &"window_mode", ["Windowed", "Fullscreen", "Exclusive"], [Settings.WindowMode.WINDOWED, Settings.WindowMode.FULLSCREEN, Settings.WindowMode.EXCLUSIVE], ["", "", "Exclusive fullscreen: can lower input lag, slower to switch windows."])
+			_add_choice_row(list, "V-Sync", "Locks the frame rate to the screen's refresh rate and stops tearing.", &"vsync", ["On", "Off"], [true, false])
+		2:
+			_add_slider_row(list, "Screen shake", "Camera and cockpit shake from hits, recoil and speed.", &"screen_shake")
+			_add_slider_row(list, "Speed effects", "Blur, streaking dust and rumble at high speed. The overspeed alert stays.", &"speed_effects")
+			_add_choice_row(list, "Camera lean", "The view leans toward the mouse.", &"camera_lean", ["On", "Off"], [true, false])
+			_add_choice_row(list, "Reduce flashing", "Cockpit lights stop flickering on hits. Alerts glow instead of blinking.", &"reduce_flashing", ["Off", "On"], [false, true])
+			_add_choice_row(list, "Colour filter", "Shifts colours so ores stay easy to tell apart.", &"color_filter", ["Off", "Protan", "Deutan", "Tritan"], [Settings.ColorFilter.OFF, Settings.ColorFilter.PROTANOPIA, Settings.ColorFilter.DEUTERANOPIA, Settings.ColorFilter.TRITANOPIA], ["", "Protanopia: red-weak", "Deuteranopia: green-weak", "Tritanopia: blue-weak"])
+			_add_choice_row(list, "Game speed", "Slows the whole game in the field. The station runs at normal speed.", &"game_speed", ["100%", "85%", "70%", "50%"], [1.0, 0.85, 0.7, 0.5])
+
+	_add_back_footer()
+
+
+func _show_settings_tab(index: int) -> void:
+	_settings_tab = index
+	_rebuild()
+
+
+func _add_slider_row(list: Container, text: String, tip: String, key: StringName) -> void:
+	var items := _add_row(list, text, tip)
+
+	var slider := HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = 1.0
+	slider.step = 0.05
+	slider.value = Settings.get(key)
+	slider.custom_minimum_size = Vector2(SLIDER_WIDTH, 0.0)
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_style_slider(slider)
+	items.add_child(slider)
+
+	var figure := HubStyle.figure(_percent(slider.value), 14)
+	figure.custom_minimum_size = Vector2(48.0, 0.0)
+	items.add_child(figure)
+
+	slider.value_changed.connect(func(value: float) -> void:
+		figure.text = _percent(value)
+		Settings.set_setting(key, value)
+	)
+
+
+func _add_choice_row(list: Container, text: String, tip: String, key: StringName, labels: Array, values: Array, tips: Array = []) -> void:
+	var items := _add_row(list, text, tip)
+	var group := ButtonGroup.new()
+	var current: Variant = Settings.get(key)
+
+	var segments := HBoxContainer.new()
+	segments.add_theme_constant_override(&"separation", 4)
+	items.add_child(segments)
+
+	for i in labels.size():
+		var segment := HubStyle.segment(labels[i], group)
+		segment.custom_minimum_size.x = 64.0
+		segment.button_pressed = is_equal_approx(float(current), float(values[i])) if current is float else current == values[i]
+		segment.tooltip_text = tips[i] if i < tips.size() else ""
+		segment.pressed.connect(Settings.set_setting.bind(key, values[i]))
+		segments.add_child(segment)
+
+
+# A line of a settings list: the name (with its tooltip) on the left. Returns the box to add the
+# setting's control to.
+func _add_row(list: Container, text: String, tip: String) -> HBoxContainer:
+	var line := PanelContainer.new()
+	line.add_theme_stylebox_override(&"panel", HubStyle.row(6))
+	list.add_child(line)
+
+	var items := HBoxContainer.new()
+	items.add_theme_constant_override(&"separation", 10)
+	items.custom_minimum_size.y = ROW_HEIGHT
+	line.add_child(items)
+
+	var name_label := HubStyle.label(text, 16)
+	items.add_child(name_label)
+
+	if not tip.is_empty():
+		var info := HubStyle.figure("(?)", 13, HubStyle.DIM)
+		info.tooltip_text = tip
+		info.mouse_filter = Control.MOUSE_FILTER_PASS
+		info.mouse_default_cursor_shape = Control.CURSOR_HELP
+		items.add_child(info)
+
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	items.add_child(gap)
+	return items
+
+
+func _style_slider(slider: HSlider) -> void:
+	var track := HubStyle.box(Color(1.0, 1.0, 1.0, 0.08), Color.TRANSPARENT, 0, 0)
+	track.content_margin_top = 2
+	track.content_margin_bottom = 2
+	var filled := HubStyle.box(HubStyle.LINE, Color.TRANSPARENT, 0, 0)
+	filled.content_margin_top = 2
+	filled.content_margin_bottom = 2
+	slider.add_theme_stylebox_override(&"slider", track)
+	slider.add_theme_stylebox_override(&"grabber_area", filled)
+	slider.add_theme_stylebox_override(&"grabber_area_highlight", filled)
+	slider.add_theme_stylebox_override(&"focus", StyleBoxEmpty.new())
+	slider.add_theme_icon_override(&"grabber", _grabber_texture(HubStyle.TEXT))
+	slider.add_theme_icon_override(&"grabber_highlight", _grabber_texture(HubStyle.ACCENT))
+	slider.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+
+func _grabber_texture(color: Color) -> ImageTexture:
+	var image := Image.create(6, 16, false, Image.FORMAT_RGBA8)
+	image.fill(color)
+	return ImageTexture.create_from_image(image)
+
+
+func _percent(value: float) -> String:
+	return "%d%%" % roundi(value * 100.0)
+
+
+func _add_back_footer(extra: Array[Control] = []) -> void:
+	_content.add_child(HubStyle.rule(HubStyle.RULE))
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override(&"separation", 10)
+	_content.add_child(footer)
+
+	var back := HubStyle.button("Back", 15)
+	back.custom_minimum_size = Vector2(90.0, ROW_HEIGHT)
+	back.pressed.connect(_show_page.bind(Page.MAIN))
+	footer.add_child(back)
+
+	for control in extra:
+		footer.add_child(control)
+
+
+# --- Controls page
+
+
+func _build_controls() -> void:
+	var scroll := HubStyle.scroll(LIST_HEIGHT)
+	_content.add_child(scroll)
+
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override(&"separation", 0)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override(&"separation", 8)
+	list.add_child(head)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(spacer)
+
+	for title in ["Key", "Alternate"]:
+		var caption := HubStyle.caption(title)
+		caption.custom_minimum_size.x = BINDING_WIDTH
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		head.add_child(caption)
+
+	for section in Keybinds.SECTIONS:
+		var heading := HubStyle.caption(section.name, HubStyle.LINE)
+		heading.custom_minimum_size.y = 30.0
+		heading.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		list.add_child(heading)
+
+		for entry in section.actions:
+			if InputMap.has_action(entry[0]):
+				_add_binding_row(list, entry[0], entry[1])
+
+	# Keep the list where it was when a row was rebound
+	scroll.set_deferred(&"scroll_vertical", roundi(_list_scroll))
+	scroll.get_v_scroll_bar().value_changed.connect(func(value: float) -> void: _list_scroll = value)
+
+	var hint := HubStyle.label("Press a key or a mouse button. Esc cancels, Delete clears.", 14, HubStyle.ACCENT)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hint.visible = not _listening_action.is_empty()
+
+	var reset := HubStyle.danger("Sure? Reset all" if _confirming_reset else "Reset all", 15)
+	reset.custom_minimum_size.y = ROW_HEIGHT
+	reset.visible = _listening_action.is_empty()
+	reset.pressed.connect(_on_reset_pressed)
+
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gap.visible = _listening_action.is_empty()
+	_add_back_footer([hint, gap, reset])
+
+
+func _add_binding_row(list: Container, action: StringName, text: String) -> void:
+	var line := PanelContainer.new()
+	line.add_theme_stylebox_override(&"panel", HubStyle.row(3))
+	list.add_child(line)
+
+	var items := HBoxContainer.new()
+	items.add_theme_constant_override(&"separation", 8)
+	line.add_child(items)
+
+	var name_label := HubStyle.label(text, 15)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	items.add_child(name_label)
+	var clashes: Array[String] = []
+
+	for slot in Keybinds.SLOTS:
+		var event := Keybinds.get_event(action, slot)
+		var is_listening := _listening_action == action and _listening_slot == slot
+		var button_text := "…" if is_listening else Keybinds.get_event_text(event)
+		var binding := HubStyle.button(button_text if not button_text.is_empty() else "—", 14)
+		binding.custom_minimum_size = Vector2(BINDING_WIDTH, 28.0)
+		binding.clip_text = true
+
+		if is_listening:
+			binding.add_theme_stylebox_override(&"normal", HubStyle.box(Color(HubStyle.LINE, 0.2), HubStyle.ACCENT, 1, 6))
+
+		for other in Keybinds.get_conflicts(action, event):
+			clashes.append("%s is also %s" % [Keybinds.get_event_text(event), Keybinds.get_action_name(other)])
+
+		binding.pressed.connect(_start_listening.bind(action, slot))
+		items.add_child(binding)
+
+	if not clashes.is_empty():
+		name_label.text += "  (!)"
+		name_label.add_theme_color_override(&"font_color", HubStyle.BAD)
+		name_label.tooltip_text = "\n".join(clashes)
+		name_label.mouse_filter = Control.MOUSE_FILTER_PASS
+
+
+# Called when a binding button is released, so the click itself isn't taken as the new binding.
+func _start_listening(action: StringName, slot: int) -> void:
+	_listening_action = action
+	_listening_slot = slot
+	_confirming_reset = false
+	_rebuild()
+
+
+func _stop_listening(rebuild: bool = true) -> void:
+	if _listening_action.is_empty():
+		return
+
+	_listening_action = &""
+
+	if rebuild:
+		_rebuild()
+
+
+func _bind(event: InputEvent) -> void:
+	var action := _listening_action
+	var slot := _listening_slot
+	_listening_action = &""
+
+	# Already in the other slot: nothing to change
+	if event != null and Keybinds.is_same_input(event, Keybinds.get_event(action, 1 - slot)):
+		_rebuild()
+		return
+
+	Settings.set_binding(action, slot, event) # Rebuilds the page (keybinds_changed)
+
+
+func _on_reset_pressed() -> void:
+	if _confirming_reset:
+		_confirming_reset = false
+		Settings.reset_bindings()
+	else:
+		_confirming_reset = true
+		_rebuild()
+
+
+# --- Helpers
+
+
+func _get_run_link() -> RunLink:
+	var scene := get_tree().current_scene
+	return scene.get_node_or_null(^"RunLink") as RunLink if scene != null else null
+
+
+func _get_place_text() -> String:
+	var run_link := _get_run_link()
+
+	if run_link == null:
+		return "Union Ring Four"
+
+	return GameState.get_run_place_text()

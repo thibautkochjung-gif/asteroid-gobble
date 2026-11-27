@@ -52,8 +52,13 @@ func _ready() -> void:
 	for _i in 3:
 		await get_tree().physics_frame
 
-	var chunk := _make_big_chunk(_main.get_node("Asteroid2") as Asteroid) # Normal mass_per_cell (0.1)
-	var hold_center := player.to_global(Vector2(100, 0)) # Centre past the door line, tail out of the doors
+	var chunk := _make_big_chunk()
+	var hold := _hangar.get_hold_rect()
+	var half_length := 12.0 * chunk.cell_size
+	var hold_center := player.to_global(Vector2(hold.position.x + half_length + 6.0, hold.get_center().y)) # Back end in the hold, tail out of the doors
+	player.linear_velocity = Vector2.ZERO
+	player.angular_velocity = 0.0
+	_write("hold %s, door line x=%.0f" % [hold, _hangar.door_line_x])
 	var offset := chunk.get_global_center() - chunk.global_position
 	chunk.global_transform = Transform2D(player.global_rotation, hold_center - offset)
 	chunk.linear_velocity = Vector2.ZERO
@@ -90,15 +95,18 @@ func _ready() -> void:
 	get_tree().quit()
 
 
-# A block of 12 x 6 cells: fits through the doors, longer than the smelter chamber and the hold.
-func _make_big_chunk(asteroid: Asteroid) -> Asteroid:
-	var part: Array[Vector2i] = []
+# A block of 24 x 6 cells, rock and iron mixed: longer than the hold, so its tail sticks out of the
+# doors once its centre is placed just behind the door line.
+func _make_big_chunk() -> Asteroid:
+	var chunk: Asteroid = load("res://Asteroids/asteroid.tscn").instantiate()
+	chunk.ore_type = CellMaterials.Id.IRON
 
-	for cell in asteroid.cells:
-		if cell.x >= -6 and cell.x < 6 and cell.y >= -3 and cell.y < 3:
-			part.append(cell)
+	for x in range(-12, 12):
+		for y in range(-3, 3):
+			chunk.cells[Vector2i(x, y)] = CellMaterials.Id.IRON if (x + y) % 2 == 0 else CellMaterials.Id.TOUGH_ROCK
 
-	return asteroid.detach_cells(part, Vector2.ZERO)
+	_main.add_child(chunk)
+	return chunk
 
 
 func _log(elapsed: float) -> void:

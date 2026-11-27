@@ -12,6 +12,11 @@ extends HubPanel
 # Rooms take the size of their slot: they're bought for a slot (price scaled by its area) and the
 # old one is sold back when replaced. Hardpoints and soft points move to and from the spares.
 # All the rules (prices, what goes where) are in GameState; this panel only shows and asks.
+#
+# Module previews: click a module's row (not its button) to see it at work. The ship view turns into
+# a live demo (ModuleDemo, scripts in ModuleDemos) and the slot list makes way for what the module
+# does, how to use it and a tip (ModuleGuide). "Back to ship" or picking another slot ends it.
+# The fitted module has its own Preview button, next to its name.
 
 const BalanceMath := preload("res://Ship/balance_math.gd")
 const KIND_NAMES := ["Room slot", "Hardpoint", "Soft point mount", "Computer", "Main engine", "RCS set"]
@@ -21,6 +26,7 @@ const OPTIONS_MIN_HEIGHT: float = 200.0
 const SPARES_MIN_HEIGHT: float = 90.0
 const OPTIONS_SHARE: float = 2.0 # The options list gets twice the spares' height
 const CORNER_MARGIN: float = 8.0 # px between the ship view's edge and what sits in its corners
+const NOT_PREVIEWING: int = -2 # _previewed when no demo plays (ShipLoadout.EMPTY is -1)
 
 var _preview: ShipPreview
 var _slot_list: VBoxContainer
@@ -41,6 +47,15 @@ var _ballast_mass: float = BallastPod.DEFAULT_MASS # The weight the slider shows
 var _ballast_status: Label
 var _ballast_button: Button
 var _ballast_popup: AcceptDialog
+var _demo: ModuleDemo
+var _previewed: int = NOT_PREVIEWING # The module type the demo shows
+var _option_rows: Dictionary[int, Control] = {} # Module type -> its row in the options list
+var _preview_current: Button # Next to the fitted module's name
+var _guide_box: VBoxContainer
+var _guide_title: Label
+var _guide_does: Label
+var _guide_use: Label
+var _guide_tip: Label
 
 
 func _init() -> void:
@@ -81,9 +96,15 @@ func _build_ship_column() -> VBoxContainer:
 	frame.add_child(_preview)
 	_add_balance_overlay()
 
+	_demo = ModuleDemo.new() # Same place as the ship view: shown instead of it
+	_demo.custom_minimum_size = PREVIEW_SIZE
+	_demo.visible = false
+	frame.add_child(_demo)
+
 	_slot_list = VBoxContainer.new()
 	_slot_list.add_theme_constant_override(&"separation", 0)
 	left.add_child(_slot_list)
+	left.add_child(_build_guide_box())
 
 	_stats = HubStyle.figure("", 13, HubStyle.MUTED)
 	_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -114,8 +135,16 @@ func _build_list_column() -> VBoxContainer:
 	right.add_child(slot_name)
 	_slot_caption = HubStyle.caption("")
 	slot_name.add_child(_slot_caption)
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override(&"separation", 12)
+	slot_name.add_child(title_row)
 	_slot_title = HubStyle.strong("", 22)
-	slot_name.add_child(_slot_title)
+	title_row.add_child(_slot_title)
+	_preview_current = HubStyle.button("Preview", 13)
+	_preview_current.tooltip_text = "See it at work"
+	_preview_current.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_preview_current.pressed.connect(func() -> void: _show_module(GameState.get_slots(_kind)[_index]))
+	title_row.add_child(_preview_current)
 	_options = _add_list(right, OPTIONS_MIN_HEIGHT, OPTIONS_SHARE)
 
 	var spares_title := HBoxContainer.new()
@@ -221,10 +250,15 @@ func refresh() -> void:
 func _on_loadout_changed() -> void:
 	_preview.show_loadout(GameState.loadout)
 	_preview.select(_kind, _index)
+
+	if _previewed != NOT_PREVIEWING:
+		_play_demo() # The demo ship follows the fit
+
 	refresh()
 
 
 func _on_slot_pressed(kind: int, index: int) -> void:
+	_close_preview()
 	_kind = kind
 	_index = index
 
@@ -291,6 +325,8 @@ func _refresh_stats() -> void:
 
 
 func _refresh_options() -> void:
+	_option_rows.clear()
+
 	for child in _options.get_children():
 		child.queue_free()
 
@@ -311,6 +347,7 @@ func _refresh_options() -> void:
 
 	_slot_caption.text = title.to_upper()
 	_slot_title.text = "Empty" if current == ShipLoadout.EMPTY else GameState.get_type_name(_kind, current)
+	_preview_current.visible = current != ShipLoadout.EMPTY
 
 	if GameState.is_slot_fixed(_kind, _index):
 		_options.add_child(_note("Built into the hull: it stays."))
@@ -426,6 +463,11 @@ func _add_ballast_controls(current: int) -> void:
 	_ballast_button = HubStyle.button("", 15)
 	buttons.add_child(_ballast_button)
 
+	var preview := HubStyle.button("Preview", 15)
+	preview.tooltip_text = "See it at work"
+	preview.pressed.connect(_show_module.bind(SoftPoint.Type.BALLAST))
+	buttons.add_child(preview)
+
 	if is_fitted:
 		_ballast_button.pressed.connect(func() -> void: GameState.set_ballast_mass(_index, _ballast_mass))
 	else:
@@ -465,6 +507,7 @@ func _add_type_option(type: int) -> void:
 
 	if not GameState.can_fit_in_slot(_kind, _index, type):
 		HubStyle.add_action_row(_options, type_name, "needs a slot on the hull's edge", "", "")
+		_make_previewable(_options.get_child(_options.get_child_count() - 1), type)
 		return
 
 	var detail := ""
@@ -484,7 +527,9 @@ func _add_type_option(type: int) -> void:
 	else:
 		button = _add_option(type_name, HubStyle.format_credits(cost), "Fit", type, false, detail)
 
-	if button != null:
+	_make_previewable(_options.get_child(_options.get_child_count() - 1), type)
+
+	if button != null and not tooltip.is_empty():
 		button.get_parent().get_parent().tooltip_text = tooltip
 
 
@@ -539,3 +584,132 @@ func _refresh_spares() -> void:
 			var price := HubStyle.format_credits(GameState.get_module_sell_price(kind, type))
 			var button := HubStyle.add_action_row(_spares, text, "", price, "Sell one")
 			button.pressed.connect(func() -> void: GameState.sell_spare(kind, type))
+
+
+# --- Module previews
+
+
+# Takes the slot list's place while a demo plays: the module's name, then what it does, how to use
+# it and a tip.
+func _build_guide_box() -> VBoxContainer:
+	_guide_box = VBoxContainer.new()
+	_guide_box.add_theme_constant_override(&"separation", 2)
+	_guide_box.visible = false
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override(&"separation", 12)
+	_guide_box.add_child(header)
+	_guide_title = HubStyle.strong("", 20)
+	_guide_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_guide_title)
+	var back := HubStyle.button("Back to ship", 14)
+	back.pressed.connect(_close_preview)
+	header.add_child(back)
+	_guide_box.add_child(HubStyle.rule())
+
+	_guide_does = _add_guide_part("WHAT IT DOES")
+	_guide_use = _add_guide_part("HOW TO USE IT")
+	_guide_tip = _add_guide_part("TIP")
+	return _guide_box
+
+
+func _add_guide_part(title: String) -> Label:
+	var caption := HubStyle.caption(title)
+	caption.custom_minimum_size = Vector2(0.0, 18.0)
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_guide_box.add_child(caption)
+	var text := HubStyle.label("", 14)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_guide_box.add_child(text)
+	return text
+
+
+# A row of the options list that starts the demo of its module when clicked (its button still
+# does what it says).
+func _make_previewable(row: Control, type: int) -> void:
+	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	row.tooltip_text = "Click to see it at work"
+	_option_rows[type] = row
+	_light_row(row, type == _previewed)
+	row.gui_input.connect(func(event: InputEvent) -> void:
+		var click := event as InputEventMouseButton
+
+		if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
+			_show_module(type)
+	)
+
+
+func _show_module(type: int) -> void:
+	if type == ShipLoadout.EMPTY:
+		return
+
+	_previewed = type
+	var slot := ModuleDemos.pick_slot(_kind, _index, type)
+	var entry := ModuleGuide.get_entry(_kind, type, slot, GameState.get_slots(GameState.Kind.HARDPOINT).size())
+	_guide_title.text = GameState.get_type_name(_kind, type)
+	_guide_does.text = entry.get("does", "")
+	_guide_use.text = entry.get("use", "")
+	_guide_tip.text = entry.get("tip", "")
+	_keep_options_scroll()
+	_set_previewing(true)
+	_play_demo()
+	_light_rows()
+
+
+func _play_demo() -> void:
+	_demo.play(GameState.loadout, _kind, ModuleDemos.pick_slot(_kind, _index, _previewed), _previewed)
+
+
+func _close_preview() -> void:
+	if _previewed == NOT_PREVIEWING:
+		return
+
+	_previewed = NOT_PREVIEWING
+	_demo.stop()
+	_keep_options_scroll()
+	_set_previewing(false)
+	_light_rows()
+
+
+# The left column changes when the demo comes and goes: the right column is laid out again and its
+# list scrolls back to the top. Puts it back where the player had it, once the layout has settled.
+func _keep_options_scroll() -> void:
+	var scroll := _options.get_parent() as ScrollContainer
+
+	if scroll == null:
+		return
+
+	var value := scroll.scroll_vertical
+	await get_tree().process_frame
+	await get_tree().process_frame
+	scroll.scroll_vertical = value
+
+
+# Restyles the rows in place: rebuilding the list would lose its scroll position.
+func _light_rows() -> void:
+	for type in _option_rows:
+		if is_instance_valid(_option_rows[type]):
+			_light_row(_option_rows[type], type == _previewed)
+
+
+func _light_row(row: Control, is_lit: bool) -> void:
+	var style := HubStyle.row(5)
+
+	if is_lit:
+		style.bg_color = Color(HubStyle.LINE, 0.12)
+
+	row.add_theme_stylebox_override(&"panel", style)
+
+
+func _set_previewing(on: bool) -> void:
+	if on and _slot_list.visible:
+		# Takes the slot list's size, so the panel doesn't jump
+		var separation := (_slot_list.get_parent() as VBoxContainer).get_theme_constant(&"separation")
+		_guide_box.custom_minimum_size = Vector2(_slot_list.size.x, _slot_list.size.y + separation + _stats.size.y)
+
+	_preview.visible = not on
+	_demo.visible = on
+	_slot_list.visible = not on
+	_stats.visible = not on
+	_guide_box.visible = on

@@ -379,14 +379,20 @@ shape = SubResource("RectangleShape2D_door")
 [node name="Rooms" type="Node2D" parent="." unique_id=1100158381 node_paths=PackedStringArray("ship")]
 script = ExtResource("11_rooms")
 ship = NodePath("..")
-starting_layout = Array[int]([4])
-built_in_fuel_capacity = 80.0
+starting_layout = Array[int]([4, 2])
+built_in_fuel_capacity = 120.0
 built_in_fuel_center = Vector2(-14, 0)
 
 [node name="Slot1" type="Marker2D" parent="Rooms" unique_id=1100166300]
-position = Vector2(40, 0)
+position = Vector2(53, 0)
 script = ExtResource("18_slot")
-size = Vector2(48, 48)
+size = Vector2(22, 48)
+opening = 2
+
+[node name="Slot2" type="Marker2D" parent="Rooms" unique_id=1100166391]
+position = Vector2(27, 0)
+script = ExtResource("18_slot")
+size = Vector2(22, 48)
 opening = 2
 
 [node name="Hangar" type="Node2D" parent="." unique_id=1100190057 node_paths=PackedStringArray("ship", "rooms", "intake", "left_door_collision", "right_door_collision")]
@@ -417,17 +423,16 @@ ship = NodePath("..")
 hangar = NodePath("../Hangar")
 rooms = NodePath("../Rooms")
 soft_points = NodePath("../SoftPoints")
+starting_layout = Array[int]([1])
 
-[node name="LeftHardpoint" type="Node2D" parent="Hardpoints" unique_id=1100221733]
-position = Vector2(92, -30)
-
-[node name="RightHardpoint" type="Node2D" parent="Hardpoints" unique_id=1100237571]
+[node name="DrillHardpoint" type="Node2D" parent="Hardpoints" unique_id=1100237571]
 position = Vector2(92, 30)
 
 [node name="SoftPoints" type="Node2D" parent="." unique_id=1300000001 node_paths=PackedStringArray("ship", "rooms")]
 script = ExtResource("21_softpoints")
 ship = NodePath("..")
 rooms = NodePath("../Rooms")
+starting_layout = Array[int]([-1, -1])
 
 [node name="LeftFore" type="Marker2D" parent="SoftPoints" unique_id=1300000002]
 position = Vector2(60, -30)
@@ -435,23 +440,11 @@ rotation = -1.5707964
 script = ExtResource("22_mount")
 display_name = "Left fore"
 
-[node name="LeftAft" type="Marker2D" parent="SoftPoints" unique_id=1300000003]
-position = Vector2(0, -32)
-rotation = -1.5707964
-script = ExtResource("22_mount")
-display_name = "Left aft"
-
 [node name="RightFore" type="Marker2D" parent="SoftPoints" unique_id=1300000004]
 position = Vector2(60, 30)
 rotation = 1.5707964
 script = ExtResource("22_mount")
 display_name = "Right fore"
-
-[node name="RightAft" type="Marker2D" parent="SoftPoints" unique_id=1300000005]
-position = Vector2(0, 32)
-rotation = 1.5707964
-script = ExtResource("22_mount")
-display_name = "Right aft"
 
 [node name="ShipMass" type="Node" parent="." unique_id=1100245490 node_paths=PackedStringArray("ship", "rooms", "soft_points", "hardpoints")]
 script = ExtResource("14_mass")

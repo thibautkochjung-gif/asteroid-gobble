@@ -666,6 +666,8 @@ shape = SubResource("Shape_door")
 script = ExtResource("11_rooms")
 ship = NodePath("..")
 starting_layout = Array[int]([4, 5, 1, 1, 2])
+built_in_fuel_capacity = 615.0
+built_in_fuel_center = Vector2(-8, 0)
 
 [node name="OreBinSlot" type="Marker2D" parent="Rooms" unique_id=1924851179]
 position = Vector2(140, 0)

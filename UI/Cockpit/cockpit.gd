@@ -4,7 +4,7 @@ extends Control
 # What every ship's cockpit shares: it reads the ship's systems and keeps the radio log. Each brand
 # has its own cockpit scene, with a script extending this one, which lays out the widgets and shows
 # the readings (GarrowCockpit: cockpit.tscn, MeridianCockpit: Meridian/meridian_cockpit.tscn,
-# KestrelCockpit: Kestrel/kestrel_cockpit.tscn).
+# KestrelCockpit: Kestrel/kestrel_cockpit.tscn, CdsCockpit: CDS/cds_cockpit.tscn).
 # for_brand() picks the scene; GameState swaps it in before a run starts, like the hull.
 # The widgets know nothing about the ship: the cockpit feeds them.
 
@@ -21,6 +21,7 @@ const GARBLE_CHARACTERS := "#%&@$*=+/|<>?"
 const GARROW_SCENE_PATH := "res://UI/Cockpit/cockpit.tscn"
 const MERIDIAN_SCENE_PATH := "res://UI/Cockpit/Meridian/meridian_cockpit.tscn"
 const KESTREL_SCENE_PATH := "res://UI/Cockpit/Kestrel/kestrel_cockpit.tscn"
+const CDS_SCENE_PATH := "res://UI/Cockpit/CDS/cds_cockpit.tscn"
 
 @export_group("Ship systems")
 @export var ship: RigidBody2D
@@ -70,6 +71,8 @@ static func scene_for_brand(brand: StringName) -> PackedScene:
 			return load(MERIDIAN_SCENE_PATH)
 		&"kestrel":
 			return load(KESTREL_SCENE_PATH)
+		&"cds":
+			return load(CDS_SCENE_PATH)
 
 	return load(GARROW_SCENE_PATH)
 
@@ -150,9 +153,11 @@ func _ready() -> void:
 	_fit_to_viewport()
 	_add_key_hints()
 	refresh_key_texts()
+	Settings.keybinds_changed.connect(refresh_key_texts) # Rebound in the pause menu
 
 	soft_points.message.connect(_on_soft_point_message)
 	rooms.room_message.connect(_add_log)
+	grinder.message.connect(_add_log)
 	hardpoints.cooldown_blocked.connect(_on_cooldown_blocked)
 	hardpoints.weapon_message.connect(_on_weapon_message)
 	hardpoints.active_pair_changed.connect(_on_active_pair_changed)
@@ -543,6 +548,9 @@ func _get_alert_lines() -> PackedStringArray:
 
 	if hangar.count_stranded_gems() > 0: # A gem chunk in the hold and nowhere to put it
 		lines.append("SPECIMEN ROOM FULL" if rooms.has_specimen_room() else "NO SPECIMEN ROOM")
+
+	if grinder.is_crushing_gems(): # No specimen room: gems go to the ore bin as grit
+		lines.append("CRUSHING GEMS: VALUE LOST")
 
 	return lines
 

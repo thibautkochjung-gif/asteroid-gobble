@@ -547,6 +547,8 @@ shape = SubResource("RectangleShape2D_door")
 script = ExtResource("11_rooms")
 ship = NodePath("..")
 starting_layout = Array[int]([4, 4, 4, 2])
+built_in_fuel_capacity = 240.0
+built_in_fuel_center = Vector2(-12, 0)
 
 [node name="Slot1" type="Marker2D" parent="Rooms" unique_id=1100166300]
 position = Vector2(36, 0)

@@ -1,0 +1,18 @@
+hardpoint 0: Tractor beam
+hardpoint 1: Grabber
+hardpoint 2: none
+hardpoint 3: none
+room 0: Ore bin, (72.0, 52.0)
+room 1: Ore bin, (72.0, 52.0)
+room 2: Ore bin, (52.0, 52.0)
+room 3: Fuel tank, (28.0, 56.0)
+mass 130, inertia 0, ammo 240, hold [P: (-38.0, -110.0), S: (308.0, 220.0)]
+swallow: rock of 716 cells, 2 chunks in the hold
+t+1 s: grinder grinding 33%, receivers true, chunks 179 too big, 358 too big, 179 too big
+t+6 s: grinder grinding 33%, receivers true, chunks 179 too big, 89 too big, 179 too big, 179 too big, 90 too big
+t+11 s: grinder grinding 33%, receivers true, chunks 89 too big, 89 too big, 89 too big, 179 too big, 90 too big, 90 too big, 90 too big
+t+16 s: grinder grinding 33%, receivers true, chunks 89 too big, 89 too big, 89 too big, 89 too big, 45 too big, 90 too big, 90 too big, 90 too big, 45 too big
+t+21 s: grinder grinding 33%, receivers true, chunks 89 too big, 89 too big, 89 too big, 89 too big, 45 too big, 45 too big, 45 too big, 90 too big, 45 too big, 45 too big, 45 too big
+t+26 s: grinder grinding 33%, receivers true, chunks 44 too big, 89 too big, 89 too big, 89 too big, 45 too big, 45 too big, 45 too big, 45 too big, 45 too big, 45 too big, 45 too big, 45 too big, 45 too big
+after 30 s: 716 cells left in the hold, ore bins 0/192, 0/192, 0/132
+hold would sell for { 3: 278.599999999999 }, stones []

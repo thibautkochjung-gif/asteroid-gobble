@@ -14,8 +14,17 @@ extends RefCounted
 # - Seam: the rock a vein grows into. Splitters crack along soft rock, so they open soft-rock veins.
 # - Spall: the small rocks around a giant carry a few visible flecks of the giant's ore.
 #
+# Gem quirks, on top of size, host ore and seam:
+# - Twins (tanzanite): a rock with one stone often holds a second, smaller one a few cells away.
+# - Dust tell (tanzanite): the drill's dust is tinged with the gem's colour anywhere on a rock that
+#   holds one (Drill._get_dust_color).
+# - Dark host (ruby): a rock holding one has much more tough rock than usual (AsteroidBlueprint).
+# - Star (ruby): a stone of STAR_CELLS or more sells for STAR_FACTOR more (CellMaterials.get_gem_size_factor).
+# - Glow (ruby): a cut within GLOW_RANGE cells of a buried stone lights it up, a faint red pulse
+#   through the rock (Asteroid._light_glowing_gems, asteroid.gdshader).
+#
 # A note unlocks once `at` units of that ore have been sold (gem cells for gems), at the exchange
-# or through a guild delivery (GameState.record_sale).
+# or through a guild delivery (GameState.record_sale). Rocks are known from the start (ROCK_NOTES).
 
 enum Size { ANY, SMALL, BIG }
 enum Depth { ANY, SURFACE, CORE }
@@ -36,6 +45,15 @@ const SPALL_MAX_RADIUS: float = 12.0 # Cells. Only rocks up to this size carry f
 const HOST_GEM_FACTOR: float = 2.0 # Gem chance × this in a rock carrying the gem's host ore
 const GIANT_RUBY_FACTOR: float = 3.0 # Ruby share × this in a giant...
 const SMALL_RUBY_FACTOR: float = 0.2 # ... and × this in smaller rocks
+const TWIN_CHANCE: float = 0.6 # Share of the stones of a twinning gem that come with a twin
+const TWIN_SIZE_SHARE: float = 0.5 # The twin's size × the first stone's
+const TWIN_MIN_DISTANCE: float = 5.0 # Cells between the two stones' first cells
+const TWIN_MAX_DISTANCE: float = 12.0
+const DUST_TINT: float = 0.45 # How far the drill's dust and smoke move toward the gem's colour
+const GLOW_RANGE: float = 15.0 # Cells. A cut this close to a buried glowing gem lights it up
+const STAR_CELLS: int = 12 # A star gem this big or bigger is a star stone...
+const STAR_FACTOR: float = 1.5 # ... and sells for this much more
+const DARK_HOST_TOUGH_RATIO: float = 0.75 # Share of tough rock in a rock holding a dark-host gem (most rocks: 0.5)
 
 const SOFT := CellMaterials.Id.SOFT_ROCK
 const TOUGH := CellMaterials.Id.TOUGH_ROCK
@@ -88,20 +106,42 @@ const DATA := {
 	},
 	CellMaterials.Id.TANZANITE: {
 		"size": Size.ANY, "depth": Depth.ANY, "partner": CellMaterials.Id.COBALT, "place": Place.NONE, "seam": SOFT, "spall": false,
+		"twins": true, "dust_tell": true,
 		"notes": [
 			{ "kind": "SIZE", "at": 30, "title": "Away from giants", "text": "Tanzanite is found in rocks of most sizes. Deep in the belt, a stone in a giant is more likely a ruby." },
+			{ "kind": "TWINS", "at": 60, "title": "Twin stones", "text": "A rock with one tanzanite often has a second, smaller stone a few cells away. Found one? Keep cutting around it." },
 			{ "kind": "AFFINITY", "at": 80, "title": "Near cobalt", "text": "Rocks that carry cobalt hold tanzanite more often.", "link": CellMaterials.Id.COBALT },
+			{ "kind": "DUST", "at": 120, "title": "Blue dust", "text": "Drill a rock that holds a tanzanite and the dust comes out tinged blue, wherever you bite. One bite tells you if it's worth digging." },
 			{ "kind": "SEAMS", "at": 180, "title": "Soft rock", "text": "Tanzanite grows into soft rock, which is quicker to cut away." },
 		],
 	},
 	CellMaterials.Id.RUBY: {
 		"size": Size.BIG, "depth": Depth.ANY, "partner": CellMaterials.Id.PLATINUM, "place": Place.NONE, "seam": TOUGH, "spall": false,
+		"glow": true, "star": true, "dark_host": true,
 		"notes": [
 			{ "kind": "SIZE", "at": 15, "title": "Giants", "text": "Rubies are far more likely in rocks over about 500 px across. Smaller rocks rarely have one." },
+			{ "kind": "DARK ROCK", "at": 25, "title": "Dark rocks", "text": "A rock with a ruby inside has far more basalt than usual. A dark giant is worth a cut." },
 			{ "kind": "SEAMS", "at": 40, "title": "Tough rock", "text": "A ruby grows into tough rock. Cut wide around it." },
+			{ "kind": "STAR", "at": 60, "title": "Star rubies", "text": "A ruby of 12 cells or more is a star ruby, and sells for half as much again. Keep it in one piece." },
 			{ "kind": "AFFINITY", "at": 90, "title": "Near platinum", "text": "Rocks that carry platinum hold rubies more often.", "link": CellMaterials.Id.PLATINUM },
+			{ "kind": "GLOW", "at": 120, "title": "Red glow", "text": "Cut within about 15 cells of a buried ruby and it glows faintly red through the rock. Follow the glow." },
 		],
 	},
+}
+
+
+# Known from the start: the rock every asteroid is made of. Same shape as an ore's notes.
+const ROCK_NOTES := {
+	SOFT: [
+		{ "kind": "TOUGHNESS", "at": 0, "title": "Soft rock", "text": "Hardness 1: the yardstick for everything else. The drill bites through it fastest, a laser shot goes deepest and the plasma gun burns it away in a blink." },
+		{ "kind": "BREAKS", "at": 0, "title": "Where a rock gives way", "text": "Drill chunks grow along regolith, and splitter cracks run through it. Patches of basalt tend to stay stuck to the rock." },
+		{ "kind": "VALUE", "at": 0, "title": "Traces", "text": "Kept rock smelts down to traces of its asteroid's ore, about a tenth of an ore cell. The rest is slag." },
+	],
+	TOUGH: [
+		{ "kind": "TOUGHNESS", "at": 0, "title": "Tough rock", "text": "Hardness 3. The drill takes three times as long per bite as in regolith, and a laser shot stops a third as deep." },
+		{ "kind": "BREAKS", "at": 0, "title": "Holds together", "text": "Cracks and drill chunks go around basalt. Cut a big patch of it and expect it to come off whole." },
+		{ "kind": "HIDDEN ORE", "at": 0, "title": "What it hides", "text": "Anything buried deeper than the layers you can see looks like basalt until a cut or a scanner reveals it." },
+	],
 }
 
 
@@ -110,7 +150,64 @@ static func get_traits(id: int) -> Dictionary:
 
 
 static func get_notes(id: int) -> Array:
+	if ROCK_NOTES.has(id):
+		return ROCK_NOTES[id]
+
 	return get_traits(id).get("notes", [])
+
+
+# The materials the field notes list, by group, in order.
+static func get_note_groups() -> Array[Dictionary]:
+	var ores: Array[int] = []
+
+	for id in CellMaterials.TRADED:
+		if not CellMaterials.is_gem(id):
+			ores.append(id)
+
+	var rocks: Array[int] = [SOFT, TOUGH]
+	var gems: Array[int] = CellMaterials.GEMS.duplicate()
+	return [{ "name": "Rocks", "ids": rocks }, { "name": "Ores", "ids": ores }, { "name": "Gems", "ids": gems }]
+
+
+# One line on how hard a material is to cut, from its hardness. Known from the start, like the rocks.
+static func describe_hardness(id: int) -> String:
+	var hardness := CellMaterials.get_material(id).hardness
+
+	if is_equal_approx(hardness, 1.0):
+		return "Hardness 1, as soft as it gets"
+
+	var figure := str(roundi(hardness)) if is_equal_approx(hardness, roundf(hardness)) else String.num(hardness, 1)
+	return "Hardness %s: drill and plasma take %s× as long as in regolith" % [figure, figure]
+
+
+# Rocks: their notes are open from the start, nothing to sell.
+static func is_always_known(id: int) -> bool:
+	return ROCK_NOTES.has(id)
+
+
+static func has_twins(id: int) -> bool:
+	return get_traits(id).get("twins", false)
+
+
+static func has_dust_tell(id: int) -> bool:
+	return get_traits(id).get("dust_tell", false)
+
+
+static func glows(id: int) -> bool:
+	return get_traits(id).get("glow", false)
+
+
+static func darkens_host(id: int) -> bool:
+	return get_traits(id).get("dark_host", false)
+
+
+static func is_star(id: int, cells: int) -> bool:
+	return get_traits(id).get("star", false) and cells >= STAR_CELLS
+
+
+# A stone's price × this: STAR_FACTOR for a star stone, 1 otherwise.
+static func get_star_factor(id: int, cells: int) -> float:
+	return STAR_FACTOR if is_star(id, cells) else 1.0
 
 
 static func get_partner(id: int) -> int:
@@ -132,6 +229,9 @@ static func has_spall(id: int) -> bool:
 
 # How many notes `sold` units (gem cells for gems) unlock.
 static func count_unlocked(id: int, sold: float) -> int:
+	if is_always_known(id):
+		return get_notes(id).size()
+
 	var count := 0
 
 	for note in get_notes(id):

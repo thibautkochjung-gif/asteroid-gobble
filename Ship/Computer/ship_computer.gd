@@ -6,9 +6,10 @@ extends Node
 # off-balance like the player does. What it can do comes from `module` (a ComputerModule).
 #
 # - Kill momentum (X): speed and spin to zero, then the order ends.
-# - Match velocity (F, mouse over a rock or the mothership): the ship's speed to the target's speed.
-#   Spin is neither matched nor added. The order keeps the match until the player takes over or the
-#   target is gone.
+# - Match velocity (F, mouse over a rock or the mothership): the ship's speed to the target's speed,
+#   and the nose turned toward the target (a rock's centre, the player's slot on the mothership).
+#   The target's own spin is not copied. The order keeps the match until the player takes over or
+#   the target is gone.
 # - Settling, always on: a speed or a spin that is almost zero is brought to zero.
 # - Trajectory (computers with can_predict_trajectory): handled by the TrajectoryComputer child
 #   this node adds in _ready().
@@ -88,7 +89,8 @@ func steer(thrusters: Array[Thruster], is_player_steering: bool) -> void:
 
 	var reference := _get_match_velocity() if order == Order.MATCH else Vector2.ZERO
 	var velocity_error := reference - ship.linear_velocity
-	var spin_error := -ship.angular_velocity
+	var wanted_spin := _get_facing_spin() if order == Order.MATCH else 0.0
+	var spin_error := wanted_spin - ship.angular_velocity
 	var speed_gap := velocity_error.length()
 	var spin_gap := absf(spin_error)
 	var is_speed_done := speed_gap <= module.done_speed
@@ -103,7 +105,7 @@ func steer(thrusters: Array[Thruster], is_player_steering: bool) -> void:
 		message.emit("Computer: speed matched")
 
 	var fixes_speed := not is_speed_done and (order != Order.NONE or _can_settle(speed_gap, module.settle_speed))
-	var fixes_spin := not is_spin_done and (order == Order.KILL or _can_settle(spin_gap, module.settle_spin))
+	var fixes_spin := not is_spin_done and (order != Order.NONE or _can_settle(spin_gap, module.settle_spin))
 
 	if not fixes_speed and not fixes_spin:
 		return
@@ -221,6 +223,28 @@ func _get_match_velocity() -> Vector2:
 		return target.linear_velocity
 
 	return mothership_target.cruise_velocity
+
+
+# Where the nose points during a match: the rock's centre of mass, or the player's slot on the
+# mothership (where the ship docks).
+func _get_match_point() -> Vector2:
+	if _is_valid_rock(target):
+		var state := PhysicsServer2D.body_get_direct_state(target.get_rid())
+		return target.global_position + state.center_of_mass
+
+	return mothership_target.get_marker_position()
+
+
+# The spin that turns the nose toward the match point: fast when far off, slowing down as it lines
+# up. The burns then go after this spin like they go after the target's speed.
+func _get_facing_spin() -> float:
+	var to_target := _get_match_point() - ship.global_position
+
+	if to_target.length_squared() < 1.0:
+		return 0.0
+
+	var angle_gap := angle_difference(ship.global_rotation, to_target.angle())
+	return clampf(angle_gap / module.face_time, -module.face_max_spin, module.face_max_spin)
 
 
 func _can_settle(gap: float, limit: float) -> bool:

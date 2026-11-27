@@ -4,18 +4,21 @@ extends Node2D
 # A net in flight, fired by a NetLauncher. It flies straight on (it keeps the ship's velocity from
 # the launch), opening from closed_width to the launcher's full width over open_time.
 # Every frame, any free rock touching the band it swept since the last frame gets caught, whatever
-# its size. The first catch starts a short close_delay, so the rocks right beside it get caught
-# too; then the net closes around everything it holds (NetBundle) and tells the launcher.
-# At max range, it closes on what it holds, or comes back empty.
+# its size. Caught rocks ride along in the net, held where they were caught, and the net keeps
+# sweeping. At max range (or when the player fires again), it closes around everything it holds
+# (NetBundle) and tells the launcher, or comes back empty.
+# On closing, each rock gets back the drift it had before it was caught: the cable has run out, so
+# the net stops. Keeping the net's speed would snap the cable taut and tear the net at once.
 # The cable doesn't pull in flight: a net weighs next to nothing.
 
 signal closed(bundle: NetBundle) # null: came back empty
 
 const CATCH_MARGIN: float = 4.0 # px. A rock this close to the net's line counts as touched
+const HOLD_GAIN: float = 10.0 # 1/s. How hard a carried rock is pulled back to its place in the net
+const MAX_HOLD_CORRECTION: float = 200.0 # px/s. Caps that pull, so a rock knocked far off doesn't fling
 
 @export var closed_width: float = 20.0
 @export var open_time: float = 0.6
-@export var close_delay: float = 0.25
 @export var rope_color: Color = Color(0.83, 0.64, 0.16)
 @export var weight_color: Color = Color(0.31, 0.3, 0.31)
 
@@ -27,7 +30,8 @@ var caught: Array[Asteroid] = []
 
 var _travelled: float = 0.0
 var _age: float = 0.0
-var _close_timer: float = -1.0 # Counts down once something is caught
+var _held_offsets: Dictionary = {} # Asteroid -> Vector2, its centre relative to the net when caught
+var _drifts: Dictionary = {} # Asteroid -> Vector2, its velocity before it was caught
 var _last_left: Vector2
 var _last_right: Vector2
 var _is_done: bool = false
@@ -51,13 +55,7 @@ func _physics_process(delta: float) -> void:
 	var previous_right := _last_right
 	_update_ends()
 	_catch_in(PackedVector2Array([previous_left, previous_right, _last_right, _last_left]))
-
-	if _close_timer >= 0.0:
-		_close_timer -= delta
-
-		if _close_timer < 0.0:
-			_close()
-			return
+	_carry_caught()
 
 	if _travelled >= max_range:
 		_close()
@@ -95,9 +93,25 @@ func _catch_in(band: PackedVector2Array) -> void:
 
 		if is_touched or Geometry2D.is_point_in_polygon(surface, band):
 			caught.append(rock)
+			_held_offsets[rock] = rock.get_global_center() - global_position
+			_drifts[rock] = rock.linear_velocity
 
-			if _close_timer < 0.0:
-				_close_timer = close_delay
+
+# Keeps every caught rock at its place in the net. Bumps can knock a rock off its place: it gets
+# pulled back, rather than snapped.
+func _carry_caught() -> void:
+	for rock in caught:
+		if not is_instance_valid(rock) or not _is_carriable(rock):
+			continue
+
+		var goal: Vector2 = global_position + _held_offsets[rock]
+		var correction := ((goal - rock.get_global_center()) * HOLD_GAIN).limit_length(MAX_HOLD_CORRECTION)
+		rock.linear_velocity = velocity + correction
+
+
+# Check is_instance_valid() before calling: a freed rock can't be passed as an Asteroid.
+func _is_carriable(rock: Asteroid) -> bool:
+	return not rock.cells.is_empty() and not rock.freeze and rock.is_in_group(Asteroid.GROUP)
 
 
 func _close() -> void:
@@ -105,7 +119,8 @@ func _close() -> void:
 	var alive: Array[Asteroid] = []
 
 	for rock in caught:
-		if is_instance_valid(rock) and not rock.cells.is_empty() and not rock.freeze and rock.is_in_group(Asteroid.GROUP):
+		if is_instance_valid(rock) and _is_carriable(rock):
+			rock.linear_velocity = _drifts[rock]
 			alive.append(rock)
 
 	var bundle: NetBundle = null

@@ -34,7 +34,7 @@ const FIT_CACHE_SIZE: int = 64
 @export var glass_color: Color = Color(0.55, 0.7, 0.8, 0.25)
 
 # { "data": rock dict, "cells": all its cells, "gem": main gem id (-1: a sample), "gem_cells": its gem
-#   cells, "seen": { ore id: seen cells }, "ore": { ore id: units it sells for as raw cells },
+#   cells, "stones": Array[Vector2i] one per stone (x gem id, y cells: twins are two stones), "seen": { ore id: seen cells }, "ore": { ore id: units it sells for as raw cells },
 #   "placed": { floor cell: material id as seen }, "arrived": false while it's carried in }
 var specimens: Array[Dictionary] = []
 
@@ -86,9 +86,25 @@ func get_stones() -> Array[Vector2i]:
 
 	for specimen in specimens:
 		if specimen.gem >= 0:
-			stones.append(Vector2i(specimen.gem, specimen.gem_cells))
+			stones.append_array(specimen.stones)
 
 	return stones
+
+
+# "Ruby 14 (star)", "Tanzanite 6 + 3": the stones of a specimen, for messages and the hold tab.
+static func describe_stones(stones: Array[Vector2i]) -> String:
+	if stones.is_empty():
+		return ""
+
+	var gem_name := CellMaterials.get_material(stones[0].x).display_name
+	var sizes: Array[String] = []
+	var has_star := false
+
+	for stone in stones:
+		sizes.append(str(stone.y))
+		has_star = has_star or OreTraits.is_star(stone.x, stone.y)
+
+	return "%s %s%s" % [gem_name, " + ".join(sizes), " (star)" if has_star else ""]
 
 
 # The most seen cells of this ore in one stored sample. For the Core sample contracts.
@@ -224,7 +240,8 @@ func receive_chunk(chunk: Asteroid) -> bool:
 		placed[floor_cell] = CellMaterials.get_display_id(chunk.cells[source], chunk.revealed_ore.has(source))
 
 	var gem := chunk.get_main_gem() if chunk.has_gem_cells() else -1
-	var specimen := { "data": data, "cells": chunk.cells.size(), "gem": gem, "gem_cells": chunk.get_gem_cell_count(), "seen": seen, "ore": ore, "placed": placed, "arrived": false }
+	var stones := chunk.get_gem_stones()
+	var specimen := { "data": data, "cells": chunk.cells.size(), "gem": gem, "gem_cells": chunk.get_gem_cell_count(), "stones": stones, "seen": seen, "ore": ore, "placed": placed, "arrived": false }
 	specimens.append(specimen)
 	_carry_in(chunk, placement, specimen)
 	chunk.remove_from_group(Asteroid.GROUP) # No more laser hits or second capture this frame
@@ -232,7 +249,7 @@ func receive_chunk(chunk: Asteroid) -> bool:
 	_on_specimens_changed()
 
 	if gem >= 0:
-		message.emit("Specimen in: %d-cell %s" % [chunk.get_gem_cell_count(), CellMaterials.get_material(gem).display_name.to_lower()])
+		message.emit("Specimen in: " + describe_stones(stones).to_lower())
 	elif sample != null:
 		message.emit("Sample kept: %s contract" % CellMaterials.get_material(sample.ore_id).display_name.to_lower())
 

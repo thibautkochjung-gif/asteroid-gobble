@@ -15,7 +15,6 @@ enum Cargo { INGOTS, ORE }
 
 @export var cargo: Cargo = Cargo.INGOTS
 @export var empty_mass: float = 1.0
-@export var ore_mass_per_unit: float = 0.1 # Keep equal to ShipMass.ore_mass_per_cell
 
 # Ingots: CellMaterials.Id -> units.
 # Raw cells: Vector2i(material, ore it counts as) -> cells, the same entries as OreBinRoom.contents.
@@ -34,6 +33,11 @@ func _init() -> void:
 	marker_color = Color(0.92, 0.86, 0.7)
 
 
+# What one unit of this cargo weighs: same as aboard (ShipMass).
+static func get_mass_per_unit(kind: Cargo) -> float:
+	return ShipMass.INGOT_UNIT_MASS if kind == Cargo.INGOTS else ShipMass.ORE_CELL_MASS
+
+
 # Sum of the amounts in a contents dictionary.
 static func count(some_contents: Dictionary) -> float:
 	var total := 0.0
@@ -46,7 +50,7 @@ static func count(some_contents: Dictionary) -> float:
 
 func fill(new_contents: Dictionary) -> void:
 	contents = new_contents
-	mass = empty_mass + get_amount() * ore_mass_per_unit
+	mass = empty_mass + get_amount() * get_mass_per_unit(cargo)
 
 	if cargo == Cargo.ORE:
 		body_color = Color(0.5, 0.46, 0.42)

@@ -117,7 +117,7 @@ func _get_value_by_material() -> Dictionary[int, int]:
 			continue
 
 		for entry in bin.contents:
-			var amount := 1.0 if CellMaterials.is_ore(entry.x) else bin.rock_trace_yield
+			var amount := bin.get_cell_units(entry.x)
 
 			if not units.has(entry.x):
 				units[entry.x] = {}
@@ -273,12 +273,14 @@ func _add_specimens(column: VBoxContainer) -> void:
 
 			if specimen.gem >= 0:
 				var rock_cells: int = specimen.cells - specimen.gem_cells
-				words = "%s %d" % [CellMaterials.get_material(specimen.gem).display_name, specimen.gem_cells]
+				var stones: Array[Vector2i] = specimen.stones
+				words = SpecimenRoom.describe_stones(stones)
 
 				if rock_cells > 0:
 					words += " +%d rock" % rock_cells
 
-				worth = GameState.get_gem_quote(specimen.gem, specimen.gem_cells)
+				for stone in stones:
+					worth += GameState.get_gem_quote(stone.x, stone.y)
 			else:
 				words = "Sample, %d cells:" % specimen.cells
 

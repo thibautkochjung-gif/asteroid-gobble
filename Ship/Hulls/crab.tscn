@@ -309,17 +309,20 @@ shader_parameter/flicker_speed = 35.0
 shader_parameter/scroll_speed = 4.0
 shader_parameter/distortion = 0.5
 
-[sub_resource type="ConvexPolygonShape2D" id="Shape_left_slab"]
-points = PackedVector2Array(-40, -90, -32, -98, 32, -98, 40, -90, 40, -20, -40, -20)
+[sub_resource type="ConvexPolygonShape2D" id="Shape_left_pod"]
+points = PackedVector2Array(-34, -92, -28, -98, 34, -98, 40, -92, 40, -44, 34, -38, -28, -38, -34, -44)
 
-[sub_resource type="ConvexPolygonShape2D" id="Shape_right_slab"]
-points = PackedVector2Array(-40, 20, 40, 20, 40, 90, 32, 98, -32, 98, -40, 90)
+[sub_resource type="ConvexPolygonShape2D" id="Shape_right_pod"]
+points = PackedVector2Array(-34, 44, -28, 38, 34, 38, 40, 44, 40, 92, 34, 98, -28, 98, -34, 92)
 
-[sub_resource type="ConvexPolygonShape2D" id="Shape_slab_back"]
-points = PackedVector2Array(-40, -20, 10, -20, 10, 20, -40, 20)
+[sub_resource type="ConvexPolygonShape2D" id="Shape_spine"]
+points = PackedVector2Array(-76, -18, -70, -24, 40, -24, 40, 24, -70, 24, -76, 18)
 
-[sub_resource type="ConvexPolygonShape2D" id="Shape_tail"]
-points = PackedVector2Array(-74, -16, -40, -16, -40, 16, -74, 16)
+[sub_resource type="RectangleShape2D" id="Shape_girder_aft"]
+size = Vector2(12, 14)
+
+[sub_resource type="RectangleShape2D" id="Shape_girder_fore"]
+size = Vector2(10, 14)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_left_wingtip"]
 points = PackedVector2Array(-16, -108, 8, -108, 8, -98, -16, -98)
@@ -328,10 +331,10 @@ points = PackedVector2Array(-16, -108, 8, -108, 8, -98, -16, -98)
 points = PackedVector2Array(-16, 98, 8, 98, 8, 108, -16, 108)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_left_bell"]
-points = PackedVector2Array(-58, -46, -40, -46, -40, -26, -58, -26)
+points = PackedVector2Array(-52, -76, -34, -72, -34, -60, -52, -56)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_right_bell"]
-points = PackedVector2Array(-58, 26, -40, 26, -40, 46, -58, 46)
+points = PackedVector2Array(-52, 56, -34, 60, -34, 72, -52, 76)
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_door"]
 size = Vector2(20, 4)
@@ -360,7 +363,7 @@ computer = NodePath("../Computer")
 [node name="Thrusters" type="Node2D" parent="." unique_id=783670236]
 
 [node name="Main Left" type="Node2D" parent="Thrusters" unique_id=1874930579 node_paths=PackedStringArray("ship", "fx")]
-position = Vector2(-58, -36)
+position = Vector2(-52, -66)
 rotation = 3.1415927
 script = ExtResource("4_1bvp3")
 thrust_force = 3800.0
@@ -374,7 +377,7 @@ toughness = 3.6
 material = SubResource("ShaderMaterial_acfdu")
 
 [node name="Main Right" type="Node2D" parent="Thrusters" unique_id=1953515219 node_paths=PackedStringArray("ship", "fx")]
-position = Vector2(-58, 36)
+position = Vector2(-52, 66)
 rotation = 3.1415927
 script = ExtResource("4_1bvp3")
 thrust_force = 3800.0
@@ -434,7 +437,7 @@ fx = NodePath("FX")
 material = SubResource("ShaderMaterial_72rps")
 
 [node name="Left Back" type="Node2D" parent="Thrusters" unique_id=690643166 node_paths=PackedStringArray("ship", "fx")]
-position = Vector2(-68, -16)
+position = Vector2(-70, -24)
 rotation = 4.712389
 script = ExtResource("4_1bvp3")
 thrust_force = 900.0
@@ -446,7 +449,7 @@ fx = NodePath("FX")
 material = SubResource("ShaderMaterial_23lu1")
 
 [node name="Right Back" type="Node2D" parent="Thrusters" unique_id=2055933336 node_paths=PackedStringArray("ship", "fx")]
-position = Vector2(-68, 16)
+position = Vector2(-70, 24)
 rotation = 1.5707964
 script = ExtResource("4_1bvp3")
 thrust_force = 900.0
@@ -508,24 +511,36 @@ script = ExtResource("1_hull")
 intake = NodePath("../Hangar/Intake")
 hardpoints = NodePath("../Hardpoints")
 main_engines = [NodePath("../Thrusters/Main Left"), NodePath("../Thrusters/Main Right")]
-seam_xs = PackedFloat32Array(-2)
 rooms = NodePath("../Rooms")
 hangar = NodePath("../Hangar")
 thrusters = NodePath("../Thrusters")
 grime_seed = 11
 berth_crosswise = true
 
-[node name="LeftSlabCollision" type="CollisionShape2D" parent="." unique_id=777049772]
-shape = SubResource("Shape_left_slab")
+[node name="LeftPodCollision" type="CollisionShape2D" parent="." unique_id=777049772]
+shape = SubResource("Shape_left_pod")
 
-[node name="RightSlabCollision" type="CollisionShape2D" parent="." unique_id=63760773]
-shape = SubResource("Shape_right_slab")
+[node name="RightPodCollision" type="CollisionShape2D" parent="." unique_id=63760773]
+shape = SubResource("Shape_right_pod")
 
-[node name="SlabBackCollision" type="CollisionShape2D" parent="." unique_id=1891199249]
-shape = SubResource("Shape_slab_back")
+[node name="SpineCollision" type="CollisionShape2D" parent="." unique_id=1891199249]
+shape = SubResource("Shape_spine")
 
-[node name="TailCollision" type="CollisionShape2D" parent="." unique_id=865328342]
-shape = SubResource("Shape_tail")
+[node name="LeftAftGirderCollision" type="CollisionShape2D" parent="." unique_id=865328342]
+position = Vector2(-20, -31)
+shape = SubResource("Shape_girder_aft")
+
+[node name="RightAftGirderCollision" type="CollisionShape2D" parent="." unique_id=865328343]
+position = Vector2(-20, 31)
+shape = SubResource("Shape_girder_aft")
+
+[node name="LeftForeGirderCollision" type="CollisionShape2D" parent="." unique_id=865328344]
+position = Vector2(27, -31)
+shape = SubResource("Shape_girder_fore")
+
+[node name="RightForeGirderCollision" type="CollisionShape2D" parent="." unique_id=865328345]
+position = Vector2(27, 31)
+shape = SubResource("Shape_girder_fore")
 
 [node name="LeftWingtipCollision" type="CollisionShape2D" parent="." unique_id=1515885174]
 shape = SubResource("Shape_left_wingtip")
@@ -553,28 +568,30 @@ shape = SubResource("RectangleShape2D_door")
 script = ExtResource("11_rooms")
 ship = NodePath("..")
 starting_layout = Array[int]([4, 4, 4, 2])
+built_in_fuel_capacity = 395.0
+built_in_fuel_center = Vector2(-8, 0)
 
 [node name="Slot1" type="Marker2D" parent="Rooms" unique_id=1100166300]
-position = Vector2(0, -68)
+position = Vector2(0, -66)
 script = ExtResource("18_slot")
-size = Vector2(48, 44)
+size = Vector2(52, 48)
 opening = 1
 
 [node name="Slot2" type="Marker2D" parent="Rooms" unique_id=1100174219]
-position = Vector2(0, 68)
+position = Vector2(0, 66)
 script = ExtResource("18_slot")
-size = Vector2(48, 44)
+size = Vector2(52, 48)
 opening = 2
 
 [node name="Slot3" type="Marker2D" parent="Rooms" unique_id=1100182138]
 position = Vector2(-14, 0)
 script = ExtResource("18_slot")
-size = Vector2(28, 24)
+size = Vector2(34, 24)
 
 [node name="Slot4" type="Marker2D" parent="Rooms" unique_id=552306340]
 position = Vector2(-57, 0)
 script = ExtResource("18_slot")
-size = Vector2(26, 26)
+size = Vector2(30, 28)
 opening = 3
 
 [node name="Hangar" type="Node2D" parent="." unique_id=1100190057 node_paths=PackedStringArray("ship", "rooms", "intake", "left_door_collision", "right_door_collision")]
@@ -610,10 +627,10 @@ starting_layout = Array[int]([5, 1, 0, -1])
 fixed_slots = Array[int]([0])
 
 [node name="LeftHardpoint" type="Node2D" parent="Hardpoints" unique_id=1100221733]
-position = Vector2(48, -36)
+position = Vector2(48, -44)
 
 [node name="RightHardpoint" type="Node2D" parent="Hardpoints" unique_id=1100237571]
-position = Vector2(48, 36)
+position = Vector2(48, 44)
 
 [node name="LeftOuterHardpoint" type="Node2D" parent="Hardpoints" unique_id=1400000001]
 position = Vector2(48, -78)
@@ -633,7 +650,7 @@ script = ExtResource("22_mount")
 display_name = "Left fore"
 
 [node name="LeftAft" type="Marker2D" parent="SoftPoints" unique_id=1300000003]
-position = Vector2(-28, -98)
+position = Vector2(-26, -98)
 rotation = -1.5707964
 script = ExtResource("22_mount")
 display_name = "Left aft"
@@ -645,7 +662,7 @@ script = ExtResource("22_mount")
 display_name = "Right fore"
 
 [node name="RightAft" type="Marker2D" parent="SoftPoints" unique_id=1300000005]
-position = Vector2(-28, 98)
+position = Vector2(-26, 98)
 rotation = 1.5707964
 script = ExtResource("22_mount")
 display_name = "Right aft"

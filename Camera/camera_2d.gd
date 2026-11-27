@@ -82,7 +82,8 @@ func _process(delta: float) -> void:
 	var jitter_x = clampf(noise.get_noise_1d(noise_seed_x) * noise_gain, -1.0, 1.0) * max_jitter_offset * shake_amount
 	var jitter_y = clampf(noise.get_noise_1d(noise_seed_y) * noise_gain, -1.0, 1.0) * max_jitter_offset * shake_amount
 
-	offset = look_offset + Vector2(jitter_x, jitter_y) + kick_offset + recoil_offset
+	var shake_offset := (Vector2(jitter_x, jitter_y) + kick_offset + recoil_offset) * Settings.screen_shake
+	offset = look_offset + shake_offset
 
 
 func _update_speed_zoom(delta: float) -> void:
@@ -106,7 +107,7 @@ func _update_look_offset(delta: float) -> void:
 		lean /= lean_on_ellipse.length()
 
 	# offset is in world units: a screen px is 1 / zoom world px
-	var target_offset := lean / zoom
+	var target_offset := lean / zoom if Settings.camera_lean else Vector2.ZERO
 	look_offset = look_offset.lerp(target_offset, 1.0 - exp(-look_speed * delta))
 
 

@@ -4,6 +4,9 @@ extends Node2D
 # Grinds down chunks in the hold (behind the hangar doors) that are too big for every room that
 # takes chunks (Hangar.is_too_big), and throws out what the player doesn't want (triage).
 # Each physics step it does one of these, in this order of priority:
+# 0. Trim: a chunk it would work on (discard, mill or cut) that sticks out of the doors only loses
+#    the part behind the door line, cut off in cut_time. The rest stays outside: the player cuts it
+#    up with another tool or pushes it in another way. Then the piece inside is handled like any other.
 # 1. Discard: a chunk made only of discarded materials (discarded_materials, set in the ship menu)
 #    is blown out the back as dust, whole, in discard_time. No need to grind rock nobody wants.
 # 2. Mill: with an ore bin aboard, a too-big chunk of mill_threshold cells or less is eaten one cell
@@ -23,10 +26,16 @@ extends Node2D
 # When the ore bins are full (and there's no smelter to feed), the grinder stops cutting and milling.
 # It still throws out unwanted chunks.
 # With no room taking chunks, nothing is too big, and the grinder stays idle.
-# Never a chunk with a gem in it: no cut, no mill, no discard. It waits for a specimen room, or for
-# the player to clear the hold (Hangar.clear_hold). The grinder carries on with the other chunks.
-# A chunk only needs to be partly in the hold, like a log in a woodchipper.
+# A chunk with a gem in it is never discarded. With a specimen room aboard it's never cut or milled
+# either: it waits for room there, or for the player to clear the hold (Hangar.clear_hold).
+# Without one (ShipRooms.grinds_gems), it's ground like any other chunk and the gem cells go to the
+# ore bin as grit, worth a fraction of the stone (OreBinRoom.gem_grit_yield). The terminal says what
+# that costs, and the cockpit shows an alert while it happens (is_crushing_gems).
+# A chunk only needs to be partly in the hold to get trimmed (step 0), but only what's behind the
+# doors goes into the grinder. A chunk with no cell centre behind the door line is left alone.
 # Rocks over max_grind_cells are ignored: a whole asteroid nudging the open doors isn't ground.
+# Chunks secured to the deck (Hangar.stows_chunks, the Collier) are aboard: no size limit for them,
+# no rollers (they don't move), and a piece cut off one is secured where it is.
 # Feed rollers pull every chunk in the hold toward the back (feed_acceleration), so cut pieces and
 # chunks waiting for a free room don't drift back out of the doors. The rollers are part of the
 # ship, so the ship gets the opposite force: the pull alone doesn't move the ship.
@@ -36,9 +45,12 @@ extends Node2D
 # more and more as the cut gets near.
 # This node sits at the ship's origin, so its local space is the ship's space.
 
-enum Mode { IDLE, DISCARDING, MILLING, CUTTING, BIN_FULL }
+signal message(text: String) # For the cockpit terminal
+
+enum Mode { IDLE, TRIMMING, DISCARDING, MILLING, CUTTING, BIN_FULL }
 
 const TEXEL: float = 2.0
+const GEM_WARNING_REPEAT: float = 20.0 # Real s between two "crushing gems" lines in the terminal
 
 @export var ship: RigidBody2D
 @export var hangar: Hangar
@@ -72,6 +84,7 @@ var _shaken: Asteroid # The chunk whose draw_offset we moved, to put it back
 var _drum_angle: float = 0.0
 var _was_drawn_working: bool = false
 var _rng := RandomNumberGenerator.new()
+var _last_gem_warning: float = -INF # Real s, for GEM_WARNING_REPEAT
 
 
 func _ready() -> void:
@@ -83,19 +96,27 @@ func _physics_process(delta: float) -> void:
 	_feed()
 
 	var previous := _target
+	var previous_mode := mode
 	mode = _pick_work()
-	is_working = mode == Mode.DISCARDING or mode == Mode.MILLING or mode == Mode.CUTTING
+	is_working = mode == Mode.TRIMMING or mode == Mode.DISCARDING or mode == Mode.MILLING or mode == Mode.CUTTING
 
-	if _target != previous:
+	if _target != previous or mode != previous_mode:
 		progress = 0.0
 
 		if _target != null:
 			_reveal(_target)
+			_warn_gem_loss(_target)
 
 	if not is_working:
 		return
 
 	match mode:
+		Mode.TRIMMING:
+			progress += delta / cut_time
+
+			if progress >= 1.0:
+				progress = 0.0
+				_trim(_target)
 		Mode.DISCARDING:
 			progress += delta / discard_time
 
@@ -141,7 +162,12 @@ func _draw() -> void:
 
 
 func get_status_text() -> String:
+	if is_crushing_gems():
+		return "crushing gems %d%% (value lost)" % roundi(progress * 100.0)
+
 	match mode:
+		Mode.TRIMMING:
+			return "cutting at the doors %d%%" % roundi(progress * 100.0)
 		Mode.DISCARDING:
 			return "discarding"
 		Mode.MILLING:
@@ -154,8 +180,14 @@ func get_status_text() -> String:
 	return "idle"
 
 
+# True while the grinder works on a chunk with gem cells in it: value is being lost.
+func is_crushing_gems() -> bool:
+	return is_working and is_instance_valid(_target) and _target.has_gem_cells()
+
+
+# Gems are never discarded: the triage has no gem chips, but its presets can list them.
 func is_discarded(material_id: int) -> bool:
-	return discarded_materials.has(material_id)
+	return discarded_materials.has(material_id) and not CellMaterials.is_gem(material_id)
 
 
 # True if every cell of the chunk is a discarded material. Goes by what the cells really are.
@@ -177,7 +209,7 @@ func _feed() -> void:
 	var inward := hangar.global_transform.basis_xform(Vector2.LEFT).normalized()
 
 	for chunk in hangar.get_chunks_inside():
-		if chunk.cells.size() > max_grind_cells or hangar.is_ignored(chunk):
+		if hangar.is_stowed(chunk) or not _is_in_reach(chunk) or hangar.is_ignored(chunk):
 			continue
 
 		var force := inward * feed_acceleration * chunk.mass
@@ -187,6 +219,7 @@ func _feed() -> void:
 
 # Picks what to do this step, and the chunk to do it on (_target).
 func _pick_work() -> Mode:
+	var previous: Asteroid = _target if is_instance_valid(_target) else null # Freed if we just ate, dumped or stored it
 	_target = null
 
 	if not hangar.rooms.has_chunk_receivers():
@@ -196,11 +229,11 @@ func _pick_work() -> Mode:
 	chunks.assign(hangar.get_chunks_inside().filter(func(chunk: Asteroid) -> bool: return not hangar.is_ignored(chunk))) # Not the ones on their way out
 
 	for chunk in chunks:
-		if chunk.cells.size() <= max_grind_cells and should_discard(chunk):
+		if _is_in_reach(chunk) and should_discard(chunk) and hangar.has_cell_in_hold(chunk):
 			_target = chunk
-			return Mode.DISCARDING
+			return Mode.TRIMMING if _sticks_out(chunk) else Mode.DISCARDING
 
-	var largest := _find_largest_too_big(chunks)
+	var largest := _find_largest_too_big(chunks, previous)
 
 	if largest == null:
 		return Mode.IDLE
@@ -210,6 +243,9 @@ func _pick_work() -> Mode:
 	if _is_ore_bin_full():
 		return Mode.BIN_FULL
 
+	if _sticks_out(largest):
+		return Mode.TRIMMING
+
 	if hangar.rooms.has_ore_bin() and largest.cells.size() <= mill_threshold:
 		return Mode.MILLING
 
@@ -218,20 +254,42 @@ func _pick_work() -> Mode:
 
 # The largest too-big chunk in the hold worth grinding, or null.
 # Rocks over max_grind_cells don't count.
-func _find_largest_too_big(chunks: Array[Asteroid]) -> Asteroid:
+# On a tie, the chunk already being worked on wins: two equal halves would otherwise swap places as
+# the overlap order changes, and each swap resets the cut's progress, so it never finishes.
+func _find_largest_too_big(chunks: Array[Asteroid], previous: Asteroid) -> Asteroid:
 	var largest: Asteroid = null
 
+	var grinds_gems := hangar.rooms.grinds_gems()
+
 	for chunk in chunks:
-		if chunk.cells.size() > max_grind_cells or chunk.has_gem_cells():
+		if not _is_in_reach(chunk) or chunk.has_gem_cells() and not grinds_gems:
 			continue
 
 		if not hangar.is_too_big(chunk) or not _has_cell_to_keep(chunk):
 			continue
 
+		if not hangar.has_cell_in_hold(chunk):
+			continue # Touching the intake, but nothing behind the door line to cut off
+
 		if largest == null or chunk.cells.size() > largest.cells.size():
+			largest = chunk
+		elif chunk.cells.size() == largest.cells.size() and chunk == previous:
 			largest = chunk
 
 	return largest
+
+
+# Small enough to work on, or secured to the deck (then it's aboard, whatever its size).
+func _is_in_reach(chunk: Asteroid) -> bool:
+	return chunk.cells.size() <= max_grind_cells or hangar.is_stowed(chunk)
+
+
+# True if part of the chunk is still outside the doors.
+func _sticks_out(chunk: Asteroid) -> bool:
+	if hangar.is_stowed(chunk):
+		return false
+
+	return hangar.get_cells_in_hold(chunk).size() < chunk.cells.size()
 
 
 # True if at least one cell is kept by the triage and could be stored aboard as a loose cell.
@@ -249,6 +307,39 @@ func _has_cell_to_keep(chunk: Asteroid) -> bool:
 func _is_ore_bin_full() -> bool:
 	var rooms := hangar.rooms
 	return rooms.has_ore_bin() and rooms.get_free_ore_bin_cells() <= 0 and rooms.get_smelter_capacity() == 0
+
+
+# When the grinder takes in a gem chunk: what the stones were worth whole, and what's left as grit.
+# Cutting a stone up hands the grinder several gem pieces in a row: one line per GEM_WARNING_REPEAT.
+func _warn_gem_loss(chunk: Asteroid) -> void:
+	if not chunk.has_gem_cells():
+		return
+
+	var now := Time.get_ticks_msec() / 1000.0
+
+	if now - _last_gem_warning < GEM_WARNING_REPEAT:
+		return
+
+	_last_gem_warning = now
+	var whole := 0.0
+	var grit := 0.0
+	var grit_yield := _get_gem_grit_yield()
+
+	for stone in chunk.get_gem_stones():
+		whole += CellMaterials.get_gem_value(stone.x, stone.y)
+		grit += CellMaterials.get_material(stone.x).value * stone.y * grit_yield
+
+	var lost := roundi((1.0 - grit / whole) * 100.0) if whole > 0.0 else 0
+	var gem_name := CellMaterials.get_material(chunk.get_main_gem()).display_name.to_lower()
+	message.emit("Grinder: crushing %s, %d%% of its value lost. A specimen room keeps gems whole" % [gem_name, lost])
+
+
+func _get_gem_grit_yield() -> float:
+	for room in hangar.rooms.rooms:
+		if room is OreBinRoom:
+			return (room as OreBinRoom).gem_grit_yield
+
+	return 0.0
 
 
 func _reveal(chunk: Asteroid) -> void:
@@ -292,12 +383,39 @@ func _find_cell_nearest_drum(chunk: Asteroid) -> Vector2i:
 	return nearest
 
 
+# Cuts off the part of the chunk behind the door line. That piece gets a little push toward the
+# back of the hold; what's outside keeps its motion and stays where it is.
+func _trim(chunk: Asteroid) -> void:
+	var inside := hangar.get_cells_in_hold(chunk)
+
+	if inside.is_empty() or inside.size() >= chunk.cells.size():
+		return # Moved since _pick_work(): nothing to trim, the next step picks the right job
+
+	var dust_color := chunk.get_cell_color(inside[0])
+	var inward := global_transform.basis_xform(Vector2.LEFT).normalized()
+	var piece := chunk.detach_cells(inside, chunk.linear_velocity + inward * separation_speed)
+
+	if piece == null:
+		return
+
+	piece.angular_velocity = chunk.angular_velocity # No random extra spin
+	piece._request_changes() # The part inside can be in several pieces: its deferred pass splits it
+
+	# A puff of dust along the door line.
+	var door_point := to_global(Vector2(hangar.door_line_x, to_local(piece.get_global_center()).y))
+	var across := global_transform.basis_xform(Vector2.UP).normalized()
+	Fx.spawn_vaporize(PackedVector2Array([door_point]), across, dust_color, chunk.linear_velocity)
+
+
 func _cut(chunk: Asteroid) -> void:
 	var dust_color := chunk.get_cell_color(chunk.cells.keys()[0])
 	var half := chunk.split_in_halves(separation_speed)
 
 	if half == null:
 		return
+
+	if hangar.is_stowed(chunk):
+		hangar.stow(half, false) # Still aboard: its mass never left the ship
 
 	# A puff of dust between the two halves.
 	var between := (chunk.get_global_center() + half.get_global_center()) * 0.5

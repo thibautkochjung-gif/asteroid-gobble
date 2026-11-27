@@ -20,7 +20,7 @@ const TYPE_PATHS := {
 @export_group("Abilities")
 @export var can_kill_momentum: bool = true # X: speed and spin to zero
 @export var can_read_rocks: bool = true # Mouse over a rock: its speed relative to the ship
-@export var can_match_velocity: bool = true # F on a hovered rock: the ship takes the rock's speed (not its spin)
+@export var can_match_velocity: bool = true # F on a hovered rock: the ship takes the rock's speed (not its spin) and points at it
 @export var can_settle: bool = true # Speed or spin almost zero: brought to zero automatically
 @export var can_auto_trim: bool = false # Movement keys fire balanced burns: forward never spins or strafes, turning never changes the speed
 @export var can_predict_trajectory: bool = false # Draws the coasting path, warns of a damaging hit and slows time just before it (TrajectoryComputer)
@@ -31,6 +31,8 @@ const TYPE_PATHS := {
 @export var settle_spin: float = 0.1 # rad/s (about 6°/s). Same, for spin
 @export var done_speed: float = 0.3 # px/s. Below this, the speed counts as reached
 @export var done_spin: float = 0.004 # rad/s (about 0.2°/s)
+@export var face_time: float = 0.6 # s. Match: the nose turns toward the target as if to line up in about this time. Keep above response_time, or it overshoots
+@export var face_max_spin: float = 1.5 # rad/s (about 86°/s). Match: the fastest turn toward the target
 @export var hover_radius: float = 14.0 # Screen px around the mouse in which a rock counts as hovered
 @export_range(0.0, 1.0) var trim_fallback_ratio: float = 0.3 # Auto-trim: if a clean burn gives less than this share of the push the thrusters could give, it settles for the closest burn instead
 

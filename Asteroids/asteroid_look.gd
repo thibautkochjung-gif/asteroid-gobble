@@ -12,6 +12,7 @@ extends RefCounted
 #   has ~72 000 cells, too many to loop over after every laser shot.
 # - shine: one pixel per cell. R = how the cell catches the light (CellMaterial.shine): 0 none,
 #   SHINE_METAL, SHINE_GEM. Painted with the look, from what the player sees (hidden ore doesn't shine).
+#   SHINE_GLOW: a buried gem that glows through the rock (OreTraits.glows), once a cut came close.
 # The shader works out holes, the outline, the darker inner edge and the darker core from them,
 # on the GPU, so a laser shot never repaints thousands of texels.
 #
@@ -27,6 +28,7 @@ const CRACK_DARKEN: float = 0.45
 const CRACK_WIDTH: float = 0.04 # Noise band drawn as a crack. Wider = more, thicker cracks
 const FACET_THRESHOLD: float = 0.15 # Noise above this is a lighter facet. Lower = more facets
 const SHINE_VALUES: Array[float] = [0.0, 0.5, 1.0] # CellMaterial.shine -> R of the shine texture. Keep in step with the shader
+const SHINE_GLOW: float = 0.25 # A lit buried gem. Keep in step with the shader
 
 var material: ShaderMaterial
 var grid_origin: Vector2i # Cell under the grid's top-left pixel: one empty cell of margin, for the outline
@@ -112,9 +114,9 @@ func get_draw_rect(cell_size: float) -> Rect2:
 
 
 # Paints every cell, then the craters. Craters are in texels: x, y = centre, z = radius.
-func paint_all(materials: Dictionary[Vector2i, int], revealed: Dictionary[Vector2i, bool], craters: Array[Vector3], floor_shade: float, rim_shade: float) -> void:
+func paint_all(materials: Dictionary[Vector2i, int], revealed: Dictionary[Vector2i, bool], craters: Array[Vector3], floor_shade: float, rim_shade: float, glowing: Dictionary[Vector2i, bool] = {}) -> void:
 	for cell in materials:
-		_paint_cell(cell, CellMaterials.get_display_id(materials[cell], revealed.has(cell)), false)
+		_paint_cell(cell, CellMaterials.get_display_id(materials[cell], revealed.has(cell)), false, glowing.has(cell))
 
 	for crater in craters:
 		_stamp_crater(crater, floor_shade, rim_shade)
@@ -130,13 +132,13 @@ func copy_from(parent: AsteroidLook) -> void:
 	_push_look()
 
 
-# Paints these cells again (their look changed: ore revealed). Keeps the crater shade.
-func repaint(changed: Array[Vector2i], materials: Dictionary[Vector2i, int], revealed: Dictionary[Vector2i, bool]) -> void:
+# Paints these cells again (their look changed: ore revealed, a buried gem lit). Keeps the crater shade.
+func repaint(changed: Array[Vector2i], materials: Dictionary[Vector2i, int], revealed: Dictionary[Vector2i, bool], glowing: Dictionary[Vector2i, bool] = {}) -> void:
 	if changed.is_empty():
 		return
 
 	for cell in changed:
-		_paint_cell(cell, CellMaterials.get_display_id(materials[cell], revealed.has(cell)), true)
+		_paint_cell(cell, CellMaterials.get_display_id(materials[cell], revealed.has(cell)), true, glowing.has(cell))
 
 	_push_look()
 
@@ -190,7 +192,7 @@ func _push_cells() -> void:
 	_cells_texture.update(_cells_image)
 
 
-func _paint_cell(cell: Vector2i, display_id: int, keep_shade: bool) -> void:
+func _paint_cell(cell: Vector2i, display_id: int, keep_shade: bool, is_glowing: bool = false) -> void:
 	var first_pixel := (cell - grid_origin) * TEXELS_PER_CELL
 
 	for y in TEXELS_PER_CELL:
@@ -205,6 +207,10 @@ func _paint_cell(cell: Vector2i, display_id: int, keep_shade: bool) -> void:
 			_look_image.set_pixelv(pixel, color)
 
 	var shine := SHINE_VALUES[CellMaterials.get_material(display_id).shine]
+
+	if is_glowing and display_id == CellMaterials.HIDDEN_ORE_LOOK:
+		shine = SHINE_GLOW
+
 	_shine_image.set_pixelv(cell - grid_origin, Color(shine, 0.0, 0.0))
 
 

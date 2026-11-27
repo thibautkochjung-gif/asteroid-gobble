@@ -14,7 +14,8 @@ extends HardpointWeapon
 # Chunks don't push it either: a chunk ignores the rock it came from for separation_time, so its
 # jagged edge can't snag on the hole as it drifts out. A bite never takes the whole rock.
 # Smoke and debris dust are rock-coloured, never ore-coloured: ore-coloured specks would look like
-# ore cells flying off.
+# ore cells flying off. The one exception is a tell: anywhere on a rock that holds a tanzanite
+# (OreTraits.has_dust_tell), they're tinged with the gem's colour.
 
 @export_group("Targeting")
 @export var target_min_cells: int = 16 # "Over 15 cells". Smaller chunks are debris, not targets
@@ -34,7 +35,7 @@ extends HardpointWeapon
 @export var eject_speed: float = 40.0 # px/s, relative to the drilled asteroid
 @export var eject_min_angle_degrees: float = 30.0 # Off the surface's outward direction, to a random side
 @export var eject_max_angle_degrees: float = 60.0 # Keep under 90: debris then always moves away from the rock
-@export var separation_time: float = 1.5 # s the chunk and its rock don't collide, so the chunk clears the hole
+@export var separation_time: float = 1.5 # s the chunk and its rock don't collide at least, so the chunk clears the hole. Longer if it's still inside the rock
 
 
 @export_group("Visuals")
@@ -93,7 +94,7 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(target):
 		arm.move(delta, _target_angle, arm.max_reach)
 	else:
-		arm.move(delta, arm.get_rest_angle(), arm.rest_tip_distance)
+		arm.move_home(delta)
 
 	_refresh_nearby(delta)
 	var forward := arm.get_direction()
@@ -202,26 +203,27 @@ func _bite(hit: Dictionary) -> void:
 
 	if chunk != null:
 		_nearby.append(chunk) # Right at the bit: the ray must see it before the next refresh
-		_ignore_for_a_while(chunk, asteroid)
-
-
-# One exception is enough: Godot skips the pair if either body lists the other.
-func _ignore_for_a_while(chunk: Asteroid, asteroid: Asteroid) -> void:
-	chunk.add_collision_exception_with(asteroid)
-	await get_tree().create_timer(separation_time, false, true).timeout
-
-	if is_instance_valid(chunk) and is_instance_valid(asteroid):
-		chunk.remove_collision_exception_with(asteroid)
+		# One exception is enough: Godot skips the pair if either body lists the other.
+		# It stays until the chunk is clear of the rock, not just for separation_time (see Asteroid).
+		chunk.add_collision_exception_with(asteroid)
+		chunk.restore_collision_when_clear(asteroid, separation_time)
 
 
 # The cell's rock colour. Ore (seen or not) gives the tough rock's colour, like buried ore looks.
+# Tinged with the colour of a dust-tell gem the rock holds, wherever the bite.
 func _get_dust_color(asteroid: Asteroid, cell: Vector2i) -> Color:
 	var display_id := asteroid.get_display_id(cell)
 
 	if CellMaterials.is_ore(display_id):
 		display_id = CellMaterials.HIDDEN_ORE_LOOK
 
-	return CellMaterials.get_material(display_id).color
+	var color := CellMaterials.get_material(display_id).color
+	var tell_gem := asteroid.get_dust_tell_gem()
+
+	if tell_gem >= 0:
+		color = color.lerp(CellMaterials.get_material(tell_gem).color, OreTraits.DUST_TINT)
+
+	return color
 
 
 # Out of the rock, tilted to a random side so the debris also clears the bit's line

@@ -135,17 +135,17 @@ func _draw_precise(rock: Asteroid, bounds: Rect2) -> void:
 	var dim_lines: Array[String] = []
 
 	var found := rock.get_revealed_ore_count()
-	var gems := rock.get_revealed_gem_cells()
+	var stones := rock.get_gem_stones(true)
 
 	if found > 0:
 		lines.append(ore_name)
 		lines.append("%d ORE CELLS FOUND" % found)
 		lines.append("VALUE FOUND  %s CR" % _format_credits(scanner.get_found_value(rock)))
 
-	# Each gem as one stone: what it would sell for whole, once cut free.
-	for gem in gems:
-		lines.append("%s  %d CELLS" % [CellMaterials.get_material(gem).display_name.to_upper(), gems[gem]])
-		lines.append("STONE VALUE  %s CR" % _format_credits(CellMaterials.get_gem_value(gem, gems[gem])))
+	# Each stone as seen so far: what it would sell for whole, once cut free. Twins are two stones.
+	for stone in stones:
+		lines.append("%s  %d CELLS" % [CellMaterials.get_gem_name(stone.x, stone.y).to_upper(), stone.y])
+		lines.append("STONE VALUE  %s CR" % _format_credits(CellMaterials.get_gem_value(stone.x, stone.y)))
 
 	if lines.is_empty() and scanner.is_fully_scanned(rock):
 		lines.append("NO ORE DETECTED")

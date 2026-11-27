@@ -458,7 +458,7 @@ func _release(velocity: Vector2) -> void:
 
 
 func _rest(delta: float) -> void:
-	arm.move(delta, arm.get_rest_angle(), arm.rest_tip_distance)
+	arm.move_home(delta)
 
 
 func _tick_ignored(delta: float) -> void:

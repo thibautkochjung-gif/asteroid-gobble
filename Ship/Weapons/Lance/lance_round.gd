@@ -10,15 +10,23 @@ extends Node2D
 # ARMED: it rides on that cell (BodyAnchor) and blinks for fuse_time, then goes off:
 # - a small crater around it, vaporized;
 # - min_pieces to max_pieces cracks running out from it in evenly spread directions, each following
-#   the weak rock (RockFracture). They cut the rock in that many big pieces;
-# - the pieces fly apart from the blast, small ones faster.
+#   the weak rock (RockFracture). They cut the shell of the rock in that many big pieces;
+# - a shatter zone around it (a lumpy disc, shatter_radius): it comes off the shell and breaks into
+#   fragments of about shatter_piece_cells each, sized for a big ship's hold. That's how the lance
+#   gets at the core of big rocks;
+# - the shell pieces are pushed away from the blast (blast_speed, less for big ones). The fragments
+#   only drift (shatter_speed), so they stay as a slow cloud by the rock, to be picked up.
 # If its cell is cut away before the fuse ends, it falls out: a dud.
 
 enum State { FLYING, ARMED }
 
 const TEXEL: float = 2.0
-const REFERENCE_PIECE_CELLS: float = 300.0 # A piece this big gets blast_speed. Smaller ones more, bigger ones less
+const REFERENCE_PIECE_CELLS: float = 300.0 # A shell piece this big (or smaller) gets blast_speed. Bigger ones less
 const DUST_EVERY: int = 3 # One dust puff per this many crack cells
+const SHELL: int = -1 # Region of the cells outside the shatter zone
+const SHATTER_EDGE_WOBBLE: float = 0.15 # The zone's edge goes in and out by this much of its radius
+const SEED_TRIES: int = 6 # Candidates tried per fragment seed: the farthest from the others wins, so sizes stay even
+const SEED_WEIGHT_SPREAD: float = 0.1 # Fragments grow from their seed at slightly different rates: curved borders
 
 var weapon: BreachingLance
 var velocity: Vector2 = Vector2.ZERO
@@ -128,6 +136,14 @@ func _detonate(rock: Asteroid, center: Vector2i) -> void:
 
 		cut.append_array(crack)
 
+	var zone := _get_shatter_zone(rock, center, weapon.shatter_radius / rock.cell_size)
+	var shatter_cuts := _get_shatter_cuts(rock, zone)
+
+	for j in range(0, shatter_cuts.size(), DUST_EVERY):
+		dust.append(rock.get_cell_global_position(shatter_cuts[j]))
+
+	cut.append_array(shatter_cuts)
+
 	var dust_color := rock.get_cell_color(center)
 	var old_center := rock.get_global_center()
 	var old_velocity := rock.linear_velocity
@@ -151,9 +167,122 @@ func _detonate(rock: Asteroid, center: Vector2i) -> void:
 		var offset := piece_center - old_center
 		var carried := old_velocity + Vector2(-old_spin * offset.y, old_spin * offset.x)
 		var away := (piece_center - blast_at).normalized()
-		var speed := weapon.blast_speed * clampf(sqrt(REFERENCE_PIECE_CELLS / maxf(piece.cells.size(), 1.0)), 0.3, 2.0)
+		var speed := 0.0
+
+		if _is_fragment(piece, zone):
+			speed = weapon.shatter_speed * _rng.randf_range(0.5, 1.0)
+		else:
+			speed = weapon.blast_speed * clampf(sqrt(REFERENCE_PIECE_CELLS / maxf(piece.cells.size(), 1.0)), 0.3, 1.0)
+
 		piece.linear_velocity = carried + away * speed
 		piece.angular_velocity = old_spin + _rng.randf_range(-0.3, 0.3)
+
+
+# Cells of the rock inside a lumpy disc around center (radius in cells). The edge goes in and out
+# with the angle, so the hole left in the shell isn't a clean circle.
+# Every cell starts in the SHELL region: _get_shatter_cuts() gives them their fragment.
+func _get_shatter_zone(rock: Asteroid, center: Vector2i, radius: float) -> Dictionary[Vector2i, int]:
+	var zone: Dictionary[Vector2i, int] = {}
+	var phase_a := _rng.randf() * TAU
+	var phase_b := _rng.randf() * TAU
+
+	for cell in rock.get_cells_near(center, radius * (1.0 + SHATTER_EDGE_WOBBLE)):
+		var offset := Vector2(cell - center)
+		var angle := offset.angle()
+		var wobble := 0.6 * sin(3.0 * angle + phase_a) + 0.4 * sin(5.0 * angle + phase_b)
+
+		if offset.length() <= radius * (1.0 + SHATTER_EDGE_WOBBLE * wobble):
+			zone[cell] = SHELL
+
+	return zone
+
+
+# Splits the zone in fragments of about shatter_piece_cells each and returns the cells to remove.
+# Each zone cell goes to its nearest seed (weighted a little per seed, so borders curve). Where two
+# neighbouring cells sit in different regions (two fragments, or a fragment and the shell), the one
+# with the higher region is cut. So borders are one cell thick, and no fragment stays stuck to
+# another or to the shell (cells only hold by their sides).
+# Fills in each zone cell's fragment index.
+func _get_shatter_cuts(rock: Asteroid, zone: Dictionary[Vector2i, int]) -> Array[Vector2i]:
+	var cuts: Array[Vector2i] = []
+
+	if zone.is_empty():
+		return cuts
+
+	var fragment_count := maxi(roundi(float(zone.size()) / maxf(weapon.shatter_piece_cells, 1.0)), 1)
+	var seeds := _pick_seeds(zone.keys(), fragment_count)
+	var weights: Array[float] = []
+
+	for i in seeds.size():
+		weights.append(_rng.randf_range(1.0 - SEED_WEIGHT_SPREAD, 1.0 + SEED_WEIGHT_SPREAD))
+
+	for cell in zone:
+		zone[cell] = _get_nearest_seed(cell, seeds, weights)
+
+	for cell in zone:
+		var region := zone[cell]
+
+		for offset in Asteroid.NEIGHBOURS:
+			var neighbour := cell + offset
+
+			if not rock.cells.has(neighbour):
+				continue
+
+			var other: int = zone.get(neighbour, SHELL)
+
+			if other < region:
+				cuts.append(cell)
+				break
+
+	return cuts
+
+
+# count cells among candidates, spread out: each new seed is the best of a few random tries, the one
+# farthest from the seeds already picked.
+func _pick_seeds(candidates: Array, count: int) -> Array[Vector2i]:
+	var seeds: Array[Vector2i] = [candidates[_rng.randi_range(0, candidates.size() - 1)]]
+
+	while seeds.size() < count:
+		var best: Vector2i = seeds[0]
+		var best_gap := -1.0
+
+		for i in SEED_TRIES:
+			var candidate: Vector2i = candidates[_rng.randi_range(0, candidates.size() - 1)]
+			var gap := INF
+
+			for seed_cell in seeds:
+				gap = minf(gap, Vector2(candidate - seed_cell).length_squared())
+
+			if gap > best_gap:
+				best_gap = gap
+				best = candidate
+
+		seeds.append(best)
+
+	return seeds
+
+
+func _get_nearest_seed(cell: Vector2i, seeds: Array[Vector2i], weights: Array[float]) -> int:
+	var nearest := 0
+	var best_distance := INF
+
+	for i in seeds.size():
+		var distance := Vector2(cell - seeds[i]).length() * weights[i]
+
+		if distance < best_distance:
+			best_distance = distance
+			nearest = i
+
+	return nearest
+
+
+# Pieces are either all zone cells or all shell cells (the cuts keep them apart), and they keep
+# their parent's cell coordinates: one cell tells.
+func _is_fragment(piece: Asteroid, zone: Dictionary[Vector2i, int]) -> bool:
+	for cell in piece.cells:
+		return zone.has(cell)
+
+	return false
 
 
 # A steel shaft with a red light, blinking faster as the fuse runs out.

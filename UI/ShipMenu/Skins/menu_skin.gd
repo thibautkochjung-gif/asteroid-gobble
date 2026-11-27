@@ -3,7 +3,7 @@ extends RefCounted
 
 # The look of the ship menu and the beacon prompt. Each ship brand has its own (for_brand): the menu
 # belongs to the cockpit, so a Meridian hull gets the Meridian menu.
-# A subclass (GarrowSkin, MeridianSkin, VectorSkin) sets the palette in _init(), builds the Theme in _build_theme()
+# A subclass (GarrowSkin, MeridianSkin, VectorSkin, CdsSkin) sets the palette in _init(), builds the Theme in _build_theme()
 # and draws the custom pieces (_draw_... functions). Everything the tabs call lives here, so a tab never
 # knows which brand it is drawn in: it asks get_current() (ShipMenuTab.style) and uses what it gets.
 #
@@ -78,6 +78,8 @@ static func _make_skin(brand: StringName) -> MenuSkin:
 			return MeridianSkin.new()
 		&"kestrel":
 			return VectorSkin.new()
+		&"cds":
+			return CdsSkin.new()
 
 	return GarrowSkin.new()
 

@@ -217,7 +217,7 @@ func _on_impact(state: PhysicsDirectBodyState2D, contact: int) -> void:
 		print("Impact: %.0f px/s, energy %.0f = %.1f%% of the hull. Hull at %.0f%%" % [impact.speed, energy, 100.0 * energy / max_hull, 100.0 * get_hull_ratio()])
 
 
-# One contact, from the velocities before the hit: { speed, energy, other_mass, point }.
+# One contact, from the velocities before the hit: { speed, energy, other_mass, point, body }.
 # other_mass is INF for anything immovable (static, frozen, the mothership).
 # Empty if the bodies closed too slowly for a hit.
 func _measure_impact(state: PhysicsDirectBodyState2D, contact: int) -> Dictionary:
@@ -258,6 +258,7 @@ func _measure_impact(state: PhysicsDirectBodyState2D, contact: int) -> Dictionar
 		"energy": 0.5 * speed * speed / inverse_mass,
 		"other_mass": other_mass,
 		"point": point,
+		"body": collider,
 	}
 
 

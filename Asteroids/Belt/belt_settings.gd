@@ -12,7 +12,10 @@ extends Resource
 
 const PX_PER_KM: float = 1000.0
 
-@export var depth_km: float = 100.0 # The far edge of the belt (and of the map)
+@export var depth_km: float = 300.0 # The far edge of the belt (and of the map). Was 100 (nov. 2026)
+## The old far edge. Every depth curve below runs from depth 0 to here exactly as it did when the
+## belt ended here, then goes on to its "bottom" value at depth_km.
+@export var reference_depth_km: float = 100.0
 @export var width_km: float = 76.0 # Across the belt, centred on 0
 
 @export_group("Richness")
@@ -23,43 +26,58 @@ const PX_PER_KM: float = 1000.0
 @export var rich_factor: float = 2.2 # … and × this where it is 1
 
 @export_group("Depth")
-## Each value is the multiplier at depth_km. It grows linearly from ×1 at depth 0.
-@export var density_at_bottom: float = 1.6 # Formations and lone rocks per sector
-@export var size_at_bottom: float = 1.4 # Largest rock radius (cores of giants excepted)
-@export var valuable_at_bottom: float = 2.0 # Share of rocks that hold ore
-@export var ore_ratio_at_bottom: float = 1.5 # Ore share inside ore-bearing rocks
+## Multipliers: ×1 at depth 0, the "reference" value at reference_depth_km, the "bottom" value at
+## depth_km. Linear in between.
+@export var density_at_reference: float = 1.6 # Formations and lone rocks per sector
+@export var density_at_bottom: float = 2.2
+@export var size_at_reference: float = 1.4 # Largest rock radius (cores of giants excepted)
+@export var size_at_bottom: float = 1.7
+@export var valuable_at_reference: float = 2.0 # Share of rocks that hold ore
+@export var valuable_at_bottom: float = 3.5
+@export var ore_ratio_at_reference: float = 1.5 # Ore share inside ore-bearing rocks
+@export var ore_ratio_at_bottom: float = 2.5
+
+@export_group("Ore scarcity")
+## Applied everywhere in the belt, on top of the depth factors (and of the formations' own odds).
+@export var valuable_scale: float = 1.0 / 3.0 # Chance a rock holds ore
+@export var ore_ratio_scale: float = 0.25 # Ore share of an ore-bearing rock: same number of deposits, each this much smaller
 
 @export_group("Ores")
-## Ore weights at depth 0 and at depth_km, keyed by CellMaterials.Id. Linear in between.
-## Valuable ores only: water ice (2) doesn't depend on depth, and any weight given to it is ignored.
+## Ore weights at depth 0, reference_depth_km and depth_km, keyed by CellMaterials.Id. Linear in
+## between. Valuable ores only: water ice (2) doesn't depend on depth, and any weight given to it is ignored.
 @export var ore_weights_top: Dictionary[int, float] = { 3: 30.0, 4: 15.0, 5: 2.0, 6: 0.0 }
-@export var ore_weights_bottom: Dictionary[int, float] = { 3: 25.0, 4: 25.0, 5: 10.0, 6: 5.0 }
-## No ore of this kind above this depth (km). Its weight ramps up from there to ore_weights_bottom.
+@export var ore_weights_reference: Dictionary[int, float] = { 3: 25.0, 4: 25.0, 5: 10.0, 6: 5.0 }
+@export var ore_weights_bottom: Dictionary[int, float] = { 3: 12.0, 4: 22.0, 5: 18.0, 6: 12.0 }
+## No ore of this kind above this depth (km). Its weight ramps up from there to ore_weights_reference.
 @export var ore_min_depth: Dictionary[int, float] = { 6: 33.0 }
 
 @export_group("Gems")
-## Chance a rock holds a gem, at depth 0 and at depth_km. Linear in between. Gems are buried
-## below the visible band, so rocks too small for that never hold one.
-@export var gem_chance_top: float = 0.01
-@export var gem_chance_bottom: float = 0.15
-## Gem sizes × this at depth_km (×1 at depth 0).
-@export var gem_size_at_bottom: float = 3.5
-## Share of the gems that are rubies: none above ruby_min_depth (km), then up to the bottom value.
+## Chance a rock holds a gem, at depth 0, reference_depth_km and depth_km. Linear in between.
+## Gems are buried below the visible band, so rocks too small for that never hold one.
+@export var gem_chance_top: float = 0.0033 # Was 0.01 (gems made 3x rarer, nov. 2026)
+@export var gem_chance_reference: float = 0.05 # Was 0.15
+@export var gem_chance_bottom: float = 0.1
+## Gem sizes × this at reference_depth_km and depth_km (×1 at depth 0).
+@export var gem_size_at_reference: float = 3.5
+@export var gem_size_at_bottom: float = 5.0
+## Share of the gems that are rubies: none above ruby_min_depth (km), then up to the reference
+## value at reference_depth_km and the bottom value at depth_km.
 @export var ruby_min_depth: float = 30.0
-@export var ruby_share_bottom: float = 0.45
+@export var ruby_share_reference: float = 0.45
+@export var ruby_share_bottom: float = 0.6
 
 @export_group("Mothership route")
-@export var turnaround_depth: Vector2 = Vector2(80.0, 95.0) # km, deepest point of the route
+@export var turnaround_depth: Vector2 = Vector2(240.0, 285.0) # km, deepest point of the route. Was 80-95
 @export var crossing_ratio: Vector2 = Vector2(0.38, 0.55) # Where the legs cross, as a share of the turnaround depth
-@export var loop_half_width: Vector2 = Vector2(9.0, 15.0) # km, half the loop's width
+@export var loop_half_width: Vector2 = Vector2(12.0, 20.0) # km, half the loop's width. Was 9-15
 @export var lane_spread: Vector2 = Vector2(3.0, 9.0) # km between the legs near the station
-@export var wiggle: float = 3.0 # km of random bend on each control point
-@export var route_steps: int = 16 # Points per stretch of curve
+@export var wiggle: float = 6.0 # km of random bend on each control point. Was 3
+@export var route_steps: int = 32 # Points per stretch of curve. Was 16
 
 @export_group("Survey")
 ## What the map shows at each survey level (crew will raise it). x: error in km (the bands are
 ## shifted by up to this much), y: blur in km, z: number of contour bands.
-@export var survey_levels: Array[Vector3] = [Vector3(8.0, 9.0, 5.0), Vector3(3.0, 4.0, 8.0), Vector3(0.0, 1.5, 10.0)]
+@export var survey_levels: Array[Vector3] = [Vector3(8.0, 9.0, 7.0), Vector3(3.0, 4.0, 10.0), Vector3(0.0, 2.5, 12.0)] # Bands were 5, 8, 10 and the last blur 1.5 km, for a 100 km belt
 
 
 # One per thread: noise objects aren't shared between threads.
@@ -86,35 +104,44 @@ func get_depth_ratio(depth: float) -> float:
 	return clampf(depth / depth_km, 0.0, 1.0)
 
 
+# A depth curve in two straight stretches: `top` at `start` (km), `reference` at reference_depth_km,
+# `bottom` at depth_km. Flat before `start` and past the far edge.
+func get_depth_curve(depth: float, top: float, reference: float, bottom: float, start: float = 0.0) -> float:
+	if depth <= reference_depth_km:
+		return lerpf(top, reference, clampf(inverse_lerp(start, reference_depth_km, depth), 0.0, 1.0))
+
+	return lerpf(reference, bottom, clampf(inverse_lerp(reference_depth_km, depth_km, depth), 0.0, 1.0))
+
+
 func get_density_factor(depth: float) -> float:
-	return lerpf(1.0, density_at_bottom, get_depth_ratio(depth))
+	return get_depth_curve(depth, 1.0, density_at_reference, density_at_bottom)
 
 
 func get_size_factor(depth: float) -> float:
-	return lerpf(1.0, size_at_bottom, get_depth_ratio(depth))
+	return get_depth_curve(depth, 1.0, size_at_reference, size_at_bottom)
 
 
 func get_valuable_factor(depth: float) -> float:
-	return lerpf(1.0, valuable_at_bottom, get_depth_ratio(depth))
+	return get_depth_curve(depth, 1.0, valuable_at_reference, valuable_at_bottom) * valuable_scale
 
 
 func get_ore_ratio_factor(depth: float) -> float:
-	return lerpf(1.0, ore_ratio_at_bottom, get_depth_ratio(depth))
+	return get_depth_curve(depth, 1.0, ore_ratio_at_reference, ore_ratio_at_bottom) * ore_ratio_scale
 
 
 func get_gem_chance(depth: float) -> float:
-	return lerpf(gem_chance_top, gem_chance_bottom, get_depth_ratio(depth))
+	return get_depth_curve(depth, gem_chance_top, gem_chance_reference, gem_chance_bottom)
 
 
 func get_gem_size_factor(depth: float) -> float:
-	return lerpf(1.0, gem_size_at_bottom, get_depth_ratio(depth))
+	return get_depth_curve(depth, 1.0, gem_size_at_reference, gem_size_at_bottom)
 
 
 func get_ruby_share(depth: float) -> float:
 	if depth < ruby_min_depth:
 		return 0.0
 
-	return lerpf(0.0, ruby_share_bottom, inverse_lerp(ruby_min_depth, depth_km, minf(depth, depth_km)))
+	return get_depth_curve(depth, 0.0, ruby_share_reference, ruby_share_bottom, ruby_min_depth)
 
 
 # Weight of each ore at this depth, in CellMaterials.ORES order. Always 0 for water ice.
@@ -127,13 +154,14 @@ func get_ore_weights(depth: float) -> PackedFloat32Array:
 			continue
 
 		var top: float = ore_weights_top.get(ore, 0.0)
+		var reference: float = ore_weights_reference.get(ore, 0.0)
 		var bottom: float = ore_weights_bottom.get(ore, 0.0)
 		var start: float = ore_min_depth.get(ore, 0.0)
 
 		if depth < start:
 			weights.append(0.0)
 		else:
-			weights.append(lerpf(top, bottom, clampf(inverse_lerp(start, depth_km, depth), 0.0, 1.0)))
+			weights.append(get_depth_curve(depth, top, reference, bottom, start))
 
 	return weights
 

@@ -13,6 +13,7 @@ extends Resource
 @export_file("*.tscn") var scene_path: String = ""
 @export var price: int = 8000
 @export var integrated_computer: bool = false # The computer comes with the hull: the mechanic can't swap it
+@export var iff_pickup: bool = false # Old fleet IFF codes: the pickup heads for the ship (MothershipDispatch.intercept), at half the fee
 
 
 func get_scene() -> PackedScene:

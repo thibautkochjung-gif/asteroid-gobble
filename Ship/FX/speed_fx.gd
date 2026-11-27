@@ -1,18 +1,22 @@
 class_name SpeedFx
 extends Node2D
 
-# Makes the ship's speed visible, and high speed read as dangerous.
+# Makes the ship's speed visible. Two separate jobs:
+# - The look (dust, near dust, blur, vignette, dust tint, rumble) follows the real speed, on its own
+#   scale: nothing below fx_start_speed, full strength at fx_full_speed. It says "fast", not "dangerous".
+# - The overspeed alert (rim flash + cockpit readout) follows collision danger (ShipDamage).
 # - Dust: faint motes fixed in the world. At rest they are dots. Moving, each one gets a short
 #   streak: the distance it really moves on screen during shutter_time, like a camera's motion blur.
 # - Near dust: layers of motes between the camera and the world (screen space, parallax). A layer at
 #   depth k slides past the screen k times faster than the world, so speed reads as motes rushing
 #   by, not as long lines drifting slowly. Same motion-blur rule. They fade in with the speed.
-# - Blur and vignette follow the square of the speed: barely there when cruising, strong close to
-#   lethal speed.
+# - Blur and vignette follow the square of the speed ratio (see fx_start_speed): barely there just
+#   past the start, strong at fx_full_speed.
 # - Blur: speed_blur.gdshader smears the edges of the view along the velocity and darkens the rim.
-# - Danger: once a head-on hit would be heavy (ShipDamage.get_speed_danger), the dust warms up,
-#   the camera rumbles and short alerts go off: the screen rim flashes orange, and so does the
-#   cockpit's speed readout (it reads `alert`). Alerts come closer together as the danger grows.
+# - Rush: at the top of the speed scale the dust warms up and the camera rumbles.
+# - Alert: once a head-on hit would be heavy (ShipDamage.get_speed_danger), short alerts go off: the
+#   screen rim flashes orange, and so does the cockpit's speed readout (it reads `alert`). Alerts
+#   come closer together as the danger grows. The only effect tied to collisions.
 #
 # Speeds are the ship's own, in the world frame. Asteroids drift slowly, so that stays close to
 # the speed of a hit against them.
@@ -24,7 +28,9 @@ const BLUR_SHADER: Shader = preload("res://Ship/FX/speed_blur.gdshader")
 const OVERLAY_LAYER: int = 1 # Above the world, under the HUD (layer 2), so the HUD never blurs
 
 @export var ship: RigidBody2D
-@export var ship_damage: ShipDamage # Speed scale (lethal_speed) and danger thresholds
+@export var ship_damage: ShipDamage # Danger thresholds, for the alert only
+@export var fx_start_speed: float = 250.0 # px/s. Below this, the dust stays at rest and nothing else shows (was 0)
+@export var fx_full_speed: float = 900.0 # px/s. Every effect at full strength (was lethal_speed, 566)
 
 @export_group("Dust")
 @export var dust_cell_size: float = 160.0 # World px. A given cell always holds the same motes
@@ -33,21 +39,21 @@ const OVERLAY_LAYER: int = 1 # Above the world, under the HUD (layer 2), so the 
 @export var shutter_time: float = 0.05 # s. Streak = how far a mote moves on screen in this time
 @export var dot_size: float = 2.0 # World px. Matches the asteroids' 2x2 cells
 @export var rest_alpha: float = 0.08
-@export var speed_alpha: float = 0.4 # At lethal speed
+@export var speed_alpha: float = 0.4 # At fx_full_speed
 @export var dust_color: Color = Color(0.78, 0.74, 0.68)
-@export var danger_tint: float = 0.5 # How far the dust turns to danger_color at full danger
+@export var rush_tint: float = 0.5 # How far the dust turns to danger_color at fx_full_speed
 
 @export_group("Near dust")
 @export var near_depths: Array[float] = [2.5, 5.0] # Screen speed, in times the world's. One layer each
 @export var near_cell_sizes: Array[float] = [200.0, 320.0] # Screen px. One mote per cell. Same order as near_depths
 @export var near_dot_sizes: Array[float] = [2.0, 3.0] # Screen px. Closer = bigger
-@export var near_alpha: float = 0.45 # At lethal speed. Grows linearly with the speed from 0
+@export var near_alpha: float = 0.45 # At fx_full_speed. Grows linearly from 0 at fx_start_speed
 @export var max_near_trail: float = 160.0 # Screen px. Caps a very close mote's streak
 
 @export_group("Blur")
-@export var max_blur: float = 24.0 # Screen px, at lethal speed
+@export var max_blur: float = 24.0 # Screen px, at fx_full_speed
 @export var clear_radius: float = 0.2 # Share of screen height around the middle that never blurs
-@export var vignette_strength: float = 0.3 # Rim darkening at lethal speed
+@export var vignette_strength: float = 0.3 # Rim darkening at fx_full_speed
 
 @export_group("Danger")
 @export var danger_color: Color = CockpitPalette.ALARM
@@ -55,7 +61,7 @@ const OVERLAY_LAYER: int = 1 # Above the world, under the HUD (layer 2), so the 
 @export var slow_alert_period: float = 3.0 # s between alerts when a hit just gets heavy
 @export var fast_alert_period: float = 2.4 # s between alerts at lethal speed (was 1.2)
 @export var alert_duration: float = 0.45 # s. One alert fades in and out over this
-@export var rumble: float = 0.2 # Camera trauma at full danger (1 = max)
+@export var rumble: float = 0.2 # Camera trauma at fx_full_speed (1 = max)
 
 var alert: float = 0.0 # 0..1. Peaks in the middle of each alert, 0 between them
 
@@ -63,8 +69,9 @@ var _overlay_material: ShaderMaterial
 var _overlay: ColorRect
 var _near_canvas: Node2D # Draws the near dust in screen space, under the blur
 var _alert_clock: float = 0.0
-var _intensity: float = 0.0 # Square of speed / lethal_speed
-var _danger: float = 0.0
+var _speed_ratio: float = 0.0 # 0 at fx_start_speed, 1 at fx_full_speed
+var _intensity: float = 0.0 # Square of _speed_ratio
+var _danger: float = 0.0 # For the alert only
 
 
 func _ready() -> void:
@@ -77,8 +84,8 @@ func _process(delta: float) -> void:
 		return
 
 	var speed := ship.linear_velocity.length()
-	var speed_ratio := clampf(speed / ship_damage.lethal_speed, 0.0, 1.0)
-	_intensity = speed_ratio * speed_ratio
+	_speed_ratio = get_speed_ratio(speed)
+	_intensity = _speed_ratio * _speed_ratio * Settings.speed_effects
 	_danger = ship_damage.get_speed_danger(speed)
 
 	_update_alert(delta)
@@ -86,6 +93,11 @@ func _process(delta: float) -> void:
 	_update_camera()
 	queue_redraw()
 	_near_canvas.queue_redraw()
+
+
+# Where this speed sits on the effects' scale: 0 up to fx_start_speed, 1 from fx_full_speed.
+func get_speed_ratio(speed: float) -> float:
+	return clampf(inverse_lerp(fx_start_speed, fx_full_speed, speed), 0.0, 1.0)
 
 
 # First alert as soon as the danger starts, then one every period
@@ -98,6 +110,9 @@ func _update_alert(delta: float) -> void:
 	var period := lerpf(slow_alert_period, fast_alert_period, _danger)
 	_alert_clock = fmod(_alert_clock + delta, period)
 	alert = sin(PI * _alert_clock / alert_duration) if _alert_clock < alert_duration else 0.0
+
+	if Settings.reduce_flashing:
+		alert = 0.5 + 0.5 * _danger # A steady glow that grows with the danger
 
 
 # --- Screen overlay
@@ -126,7 +141,7 @@ func _build_overlay() -> void:
 
 func _update_overlay() -> void:
 	# Hidden when nothing would show: the screen copy isn't free
-	_overlay.visible = _intensity > 0.01
+	_overlay.visible = _intensity > 0.01 or alert > 0.0 # The alert shows even with the speed effects off
 	if not _overlay.visible:
 		return
 
@@ -147,7 +162,7 @@ func _update_camera() -> void:
 	var camera := get_viewport().get_camera_2d()
 
 	if camera != null and camera.has_method("set_ambient_trauma"):
-		camera.set_ambient_trauma(_danger * rumble)
+		camera.set_ambient_trauma(_intensity * rumble)
 
 
 # --- Dust
@@ -174,7 +189,7 @@ func _draw() -> void:
 
 	var width := maxf(dot_size, 1.0 / zoom) # Never thinner than one screen pixel
 	var alpha := lerpf(rest_alpha, speed_alpha, _intensity)
-	var color := dust_color.lerp(danger_color, _danger * danger_tint)
+	var color := dust_color.lerp(danger_color, _intensity * rush_tint)
 	var is_streak := smear.length() > width
 
 	for cell_y in range(first_cell.y, last_cell.y + 1):
@@ -201,18 +216,14 @@ func _draw() -> void:
 # Screen-space layers. Each one scrolls with the ship's position times its depth, so it slides past
 # the screen at depth x the ship's speed. Motes trail behind their motion (towards the velocity).
 func _draw_near_dust() -> void:
-	if ship == null or ship_damage == null:
+	if ship == null or _speed_ratio <= 0.0:
 		return
 
 	var speed := ship.linear_velocity.length()
-	if speed < 1.0:
-		return
-
 	var screen := get_viewport().get_visible_rect()
 	var direction := ship.linear_velocity / speed
-	var speed_ratio := clampf(speed / ship_damage.lethal_speed, 0.0, 1.0)
-	var color := dust_color.lerp(danger_color, _danger * danger_tint)
-	var alpha := near_alpha * speed_ratio
+	var color := dust_color.lerp(danger_color, _intensity * rush_tint)
+	var alpha := near_alpha * _speed_ratio * Settings.speed_effects
 
 	for layer_index in near_depths.size():
 		var depth := near_depths[layer_index]

@@ -5,7 +5,6 @@
 [ext_resource type="Script" uid="uid://dl7e7plupt0fr" path="res://Asteroids/Field/asteroid_field.gd" id="9_field"]
 [ext_resource type="Resource" uid="uid://d2sydkta7cvl5" path="res://Asteroids/Field/starter_cluster.tres" id="9_starter"]
 [ext_resource type="Script" uid="uid://dtbh5iax1v3ko" path="res://UI/hud.gd" id="10_hud"]
-[ext_resource type="PackedScene" path="res://UI/pause_menu.tscn" id="16_pause"]
 [ext_resource type="PackedScene" path="res://UI/ship_menu.tscn" id="17_shipmenu"]
 [ext_resource type="Script" uid="uid://bm1m3tlb51anv" path="res://UI/Cockpit/Widgets/hud_velocity.gd" id="24_lswn8"]
 [ext_resource type="Script" uid="uid://p2hgcb3dkhe6" path="res://UI/map_markers.gd" id="24_markers"]
@@ -14,6 +13,7 @@
 [ext_resource type="Script" uid="uid://dcrqlg8pkxgmf" path="res://Mothership/mothership_dispatch.gd" id="30_kq58d"]
 [ext_resource type="PackedScene" path="res://Background/sky_background.tscn" id="30_seu75"]
 [ext_resource type="Script" uid="uid://d3xoweuej1hhy" path="res://Ship/FX/speed_fx.gd" id="31_speedfx"]
+[ext_resource type="Script" uid="uid://dne8sqlh0wswd" path="res://UI/fuel_alert.gd" id="32_fuelalert"]
 [ext_resource type="PackedScene" uid="uid://y8ridcoiendc" path="res://Ship/Hulls/bucket.tscn" id="bucket_hull"]
 
 [node name="Node2D" type="Node2D" unique_id=916809345]
@@ -117,10 +117,17 @@ grow_vertical = 2
 script = ExtResource("28_seu75")
 computer = NodePath("../../Player/Computer")
 
-[node name="PauseMenu" parent="." unique_id=1100261328 node_paths=PackedStringArray("rooms", "hardpoints", "soft_points") instance=ExtResource("16_pause")]
-rooms = NodePath("../Player/Rooms")
-hardpoints = NodePath("../Player/Hardpoints")
-soft_points = NodePath("../Player/SoftPoints")
+[node name="FuelAlert" type="Control" parent="HUD" unique_id=1734900121 node_paths=PackedStringArray("rooms", "soft_points")]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("32_fuelalert")
+rooms = NodePath("../../Player/Rooms")
+soft_points = NodePath("../../Player/SoftPoints")
 
 [node name="ShipMenu" parent="." unique_id=1952897968 node_paths=PackedStringArray("ship", "grinder", "rooms", "hardpoints", "ship_damage", "dispatch", "cockpit") instance=ExtResource("17_shipmenu")]
 ship = NodePath("../Player")

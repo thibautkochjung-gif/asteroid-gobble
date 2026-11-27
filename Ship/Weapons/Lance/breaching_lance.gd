@@ -4,7 +4,8 @@ extends HardpointWeapon
 # Press to aim: a preview line shows where the lance would land. Release to fire. Like the
 # projectile launcher, but the shot is a lance: it drives into the rock, as deep as the rock lets
 # it (soft rock lets it further), then goes off by itself after a short fuse and breaks the rock
-# into a few big pieces along its weak seams (LanceRound). No say in how many: that's the lance.
+# into a few big pieces along its weak seams, around a shattered core: fragments sized for a big
+# ship's hold, left drifting by the rock (LanceRound). No say in how many: that's the lance.
 # Lances are big: the launcher carries its own stock of stock_capacity, refilled at the station
 # (restock), not from the ship's ammo.
 # The lance leaves with the ship's velocity at the muzzle (inertia), and kicks the ship back.
@@ -23,10 +24,13 @@ const TEXEL: float = 2.0
 @export var penetration_budget: float = 40.0 # Soft-rock cells. Each cell costs its hardness
 @export var max_depth: float = 200.0 # px, whatever the rock
 @export var fuse_time: float = 1.5 # s between sticking and going off
-@export var min_pieces: int = 3
-@export var max_pieces: int = 4
+@export var min_pieces: int = 2 # Shell pieces
+@export var max_pieces: int = 3
 @export var crater_cells: int = 10
-@export var blast_speed: float = 30.0 # px/s given to a piece of reference size, away from the blast
+@export var blast_speed: float = 30.0 # px/s given to a shell piece of reference size (or smaller), away from the blast
+@export var shatter_radius: float = 64.0 # px. Zone around the blast that breaks into fragments
+@export var shatter_piece_cells: float = 130.0 # Cells per Voronoi region. The shell cracks cut some, so fragments end up 20-140. The Harvester takes up to 200
+@export var shatter_speed: float = 8.0 # px/s at most, away from the blast. Fragments drift, they don't fly
 @export var blast_shake: float = 0.7
 
 @export_group("Look")

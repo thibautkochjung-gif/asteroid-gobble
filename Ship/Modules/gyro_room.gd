@@ -13,7 +13,7 @@ extends Room
 const SPOKE_COUNT: int = 3
 const EFFORT_SMOOTHING: float = 6.0 # 1/s. The wheel speeds up and slows down instead of jumping
 
-# Torque per texel of floor. Sized so the smallest slot in use (the Crab's 13x13 rear slot) still cancels
+# Torque per texel of floor. Sized so the smallest slot in use (the Crab's 15x14 rear slot) still cancels
 # the Crab's main burn with a drained drop tank on one side (about 28 500). A broken main engine needs a bigger room.
 @export var torque_per_texel: float = 200.0
 

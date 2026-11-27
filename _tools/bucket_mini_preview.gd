@@ -189,7 +189,10 @@ func _shrink(ship: Node, v: Dictionary) -> void:
 	var mounts := ship.get_node("SoftPoints")
 
 	for i in mount_names.size():
-		(mounts.get_node(mount_names[i]) as Node2D).position = v["mounts"][i]
+		var mount := mounts.get_node_or_null(mount_names[i]) as Node2D
+
+		if mount != null: # The Bucket has no soft point mounts any more
+			mount.position = v["mounts"][i]
 
 
 func _add_plates(ship: Node, hull: ShipHull, list: Array, behind: bool) -> void:

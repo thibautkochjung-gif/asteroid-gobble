@@ -20,7 +20,10 @@ const RULER_HEIGHT: float = 20.0 # px, depth labels along the top
 const RIGHT_MARGIN_KM: float = 8.0 # Room for the last depth label
 const SURVEY_FINE_BLUR: float = 4.0 # km. Surveys sharper than this are sampled at 2 pixels per km, the others at 1
 const SURVEY_DISPLAY_PER_KM: float = 4.0 # Pixels per km of the texture the shader draws
-const VALUE_CURVE: float = 0.85 # Values are shown as (value / max) ^ this. Under 1: the shallow belt's best pockets still show
+const VALUE_CURVE: float = 0.5 # Values are shown as (value / max) ^ this. Under 1: the shallow belt's levels still show, the deep belt being worth far more. Was 0.85 for a 100 km belt
+const MAX_STRETCH: float = 2.5 # The belt is far deeper than wide: across, the map may be drawn up to this many times larger than along the depth
+const GRID_STEP_KM: int = 10
+const LABEL_MIN_GAP: float = 56.0 # px between depth labels: they go every 10, 25, 50 or 100 km, whichever fits
 const BACKGROUND := Color(0.016, 0.03, 0.022)
 const GRID := Color(0.07, 0.11, 0.08)
 const ROUTE_COLOR := HubStyle.TEXT
@@ -44,7 +47,7 @@ var picked := Vector2.ZERO # km
 var has_pick: bool = false
 
 var _belt: BeltSettings
-var _scale: float = 1.0 # px per km
+var _scale := Vector2.ONE # px per km, along the depth (x) and across the belt (y)
 var _origin := Vector2.ZERO # px of the belt point (0, 0)
 var _hover := Vector2.ZERO # km
 var _has_hover: bool = false
@@ -133,8 +136,9 @@ func _layout() -> void:
 
 	var span := Vector2(STATION_KM + _belt.depth_km + RIGHT_MARGIN_KM, _belt.width_km)
 	var room := size - Vector2(0.0, RULER_HEIGHT)
-	_scale = minf(room.x / span.x, room.y / span.y)
-	_origin = Vector2((size.x - span.x * _scale) * 0.5 + STATION_KM * _scale, RULER_HEIGHT + room.y * 0.5)
+	var along := minf(room.x / span.x, room.y / span.y * MAX_STRETCH)
+	_scale = Vector2(along, minf(room.y / span.y, along * MAX_STRETCH))
+	_origin = Vector2((size.x - span.x * _scale.x) * 0.5 + STATION_KM * _scale.x, RULER_HEIGHT + room.y * 0.5)
 
 	_survey.position = km_to_px(Vector2(0.0, -_belt.width_km * 0.5))
 	_survey.size = Vector2(_belt.depth_km, _belt.width_km) * _scale
@@ -220,14 +224,27 @@ func _draw() -> void:
 	var top := km_to_px(Vector2(0.0, -_belt.width_km * 0.5)).y
 	var bottom := km_to_px(Vector2(0.0, _belt.width_km * 0.5)).y
 
-	for depth in range(0, int(_belt.depth_km) + 1, 10):
+	var label_step := _get_label_step()
+
+	for depth in range(0, int(_belt.depth_km) + 1, GRID_STEP_KM):
 		var x := km_to_px(Vector2(depth, 0.0)).x
 		draw_line(Vector2(x, top), Vector2(x, bottom), GRID, 1.0)
-		draw_string(font, Vector2(x + 3.0, 14.0), "%d km" % depth, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, HubStyle.DIM)
+
+		if depth % label_step == 0:
+			draw_string(font, Vector2(x + 3.0, 14.0), "%d km" % depth, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, HubStyle.DIM)
 
 	for across in range(-30, 31, 10):
 		var y := km_to_px(Vector2(0.0, across)).y
 		draw_line(Vector2(km_to_px(Vector2.ZERO).x, y), Vector2(km_to_px(Vector2(_belt.depth_km, 0.0)).x, y), GRID, 1.0)
+
+
+# The smallest depth step whose labels don't run into each other.
+func _get_label_step() -> int:
+	for step in [10, 25, 50, 100]:
+		if step * _scale.x >= LABEL_MIN_GAP:
+			return step
+
+	return 100
 
 
 func _draw_overlay() -> void:
@@ -383,7 +400,7 @@ func _draw_assay() -> void:
 			total += weight
 
 		var x0 := km_to_px(Vector2(depth, 0.0)).x
-		var width := ASSAY_STEP_KM * _scale - 1.0
+		var width := ASSAY_STEP_KM * _scale.x - 1.0
 		var x := x0
 
 		for i in weights.size():

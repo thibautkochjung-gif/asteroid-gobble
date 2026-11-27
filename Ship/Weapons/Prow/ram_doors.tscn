@@ -1,0 +1,14 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Ship/Weapons/Prow/ram_doors.gd" id="1_script"]
+
+[node name="RamDoors" type="Node2D"]
+z_index = 1
+script = ExtResource("1_script")
+
+[node name="PortDoor" type="Node2D" parent="."]
+
+[node name="StarboardDoor" type="Node2D" parent="."]
+
+[node name="Muzzle" type="Marker2D" parent="."]
+position = Vector2(80, 0)

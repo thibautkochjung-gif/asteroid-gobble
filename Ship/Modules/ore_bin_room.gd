@@ -9,11 +9,15 @@ extends Room
 # Each cell remembers its material and, for rock, the ore of the asteroid it came from: a rock cell
 # is worth rock_trace_yield of that ore, like in the smelter.
 #
+# Gem cells only get here when the grinder crushes a gem (no specimen room aboard): crushed, a
+# gem cell sells as grit, gem_grit_yield of a one-cell stone. The whole stone was worth far more.
+#
 # Capacity is a grid: one cell per cell_size square of floor, inside the walls. The cells stack up
 # from the back wall (-x), column by column, so the drawing shows exactly what's inside.
 
 @export var cell_size: float = 4.0 # Keep equal to Asteroid.cell_size
 @export_range(0.0, 1.0) var rock_trace_yield: float = 0.1 # Keep equal to the basic smelter's rock_trace_yield (smelter_room.tscn)
+@export_range(0.0, 1.0) var gem_grit_yield: float = 0.3 # A crushed gem cell, in units of its gem (one unit = a one-cell stone)
 
 @export_group("Visuals")
 @export var grate_color: Color = Color(0.2, 0.2, 0.23)
@@ -49,10 +53,10 @@ func get_free_cells() -> int:
 
 # Returns false if the bin is full.
 func store_cell(material_id: int, ore_type: int) -> bool:
-	if get_free_cells() <= 0 or CellMaterials.is_gem(material_id):
+	if get_free_cells() <= 0:
 		return false
 
-	var counts_as := material_id if CellMaterials.is_ore(material_id) else ore_type
+	var counts_as := material_id if CellMaterials.is_ore(material_id) or CellMaterials.is_gem(material_id) else ore_type
 	contents.append(Vector2i(material_id, counts_as))
 	contents_changed.emit()
 	return true
@@ -106,10 +110,20 @@ func get_ore_value() -> Dictionary[int, float]:
 	var value: Dictionary[int, float] = {}
 
 	for entry in contents:
-		var units := 1.0 if CellMaterials.is_ore(entry.x) else rock_trace_yield
-		value[entry.y] = value.get(entry.y, 0.0) + units
+		value[entry.y] = value.get(entry.y, 0.0) + get_cell_units(entry.x)
 
 	return value
+
+
+# What one cell of this material sells as, in units of the ore it counts as.
+func get_cell_units(material_id: int) -> float:
+	if CellMaterials.is_ore(material_id):
+		return 1.0
+
+	if CellMaterials.is_gem(material_id):
+		return gem_grit_yield
+
+	return rock_trace_yield
 
 
 # Throws out every cell of this material (ship menu). Returns how many.

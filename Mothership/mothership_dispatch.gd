@@ -2,7 +2,7 @@ class_name MothershipDispatch
 extends Node
 
 # The mothership service. Drops the player off at the start of a run, sends a mothership back for
-# the pickup when the player calls (C), and says when the player is back at the hub.
+# the pickup when the player calls (C, then a confirmation), and says when the player is back at the hub.
 #
 # Drop-off: the player starts in a random slot, lined up with it and facing aft (a crosswise hull:
 # across it, nose out, see Mothership.get_player_berth_rotation), moving at the train's speed. The clamps release and push the ship out sideways (drop_off_push); from there the
@@ -14,6 +14,8 @@ extends Node
 # heading at most max_heading_angle away from "straight away from the player": it never comes
 # closer on its own, so waiting doesn't work. It's placed off screen when possible, so it doesn't
 # pop in. Missed it? Call again, pay again.
+# IFF hulls (intercept): the train comes from any side, aimed so its player slot passes beside
+# where the ship was at the call, intercept_time seconds later. It doesn't follow the ship.
 #
 # Each call emits fee_charged: RunLink passes the fee on to GameState. fees_paid keeps the total.
 
@@ -27,6 +29,7 @@ const MOTHERSHIP_SCENE: PackedScene = preload("res://Mothership/mothership.tscn"
 @export var ship_damage: ShipDamage # Optional: no pickup for a wreck
 @export var call_action: StringName = &"call_mothership"
 @export var call_fee: int = 500 # Credits per call
+@export var confirm_call: bool = true # The call key opens a confirmation first. The ship menu's button calls right away
 @export var speed: float = 80.0 # px/s
 @export var drop_off_heading: float = -90.0 # Degrees. Where the mothership travels at the drop-off. -90 = up the screen
 @export var drop_off_push: float = 40.0 # px/s. The clamps push the ship sideways out of its slot at this speed
@@ -40,6 +43,13 @@ const MOTHERSHIP_SCENE: PackedScene = preload("res://Mothership/mothership.tscn"
 @export var wait_time: float = 600.0 # s before it leaves
 @export var spawn_tries: int = 30 # Random spots tried to find one off screen
 
+@export_group("IFF intercept")
+@export var intercept: bool = false # Set by RunLink for IFF hulls: the pickup heads for the ship
+@export var intercept_time_min: float = 45.0 # s until the slot passes the ship's position
+@export var intercept_time_max: float = 75.0
+@export var intercept_offset_min: float = 900.0 # px beside the ship's position, so the train doesn't hit it
+@export var intercept_offset_max: float = 1500.0
+
 var fees_paid: int = 0
 var is_home: bool = false
 var has_drop_off_target: bool = false # Set by RunLink for a beacon drop
@@ -48,6 +58,7 @@ var has_drop_off_point: bool = false
 var drop_off_point := Vector2.ZERO # Global position where the clamps let the ship go. The map shows it
 
 var _pickup: Mothership
+var _prompt: MothershipCallPrompt
 
 
 func _ready() -> void:
@@ -58,7 +69,25 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	if Input.is_action_just_pressed(call_action):
+		_on_call_key()
+
+
+# The call key asks first (MothershipCallPrompt). When there's nothing to call, call_pickup()
+# tells the terminal why instead.
+func _on_call_key() -> void:
+	if not confirm_call or not can_call():
 		call_pickup()
+		return
+
+	if is_instance_valid(_prompt):
+		return
+
+	_prompt = MothershipCallPrompt.new()
+	_prompt.fee = call_fee
+	_prompt.wait_time = wait_time
+	_prompt.call_action = call_action
+	_prompt.confirmed.connect(call_pickup)
+	add_child(_prompt)
 
 
 func _drop_off() -> void:
@@ -111,9 +140,14 @@ func call_pickup() -> void:
 		message.emit("Dispatch: mothership already on its way")
 		return
 
-	var spot := _pick_spot()
-	_pickup = _make(spot.heading, true)
-	_pickup.position = spot.position
+	if intercept:
+		_pickup = _make(Vector2.from_angle(randf() * TAU), true)
+		_pickup.position = _get_intercept_position(_pickup)
+	else:
+		var spot := _pick_spot()
+		_pickup = _make(spot.heading, true)
+		_pickup.position = spot.position
+
 	_add(_pickup)
 	fees_paid += call_fee
 	fee_charged.emit(call_fee)
@@ -135,6 +169,21 @@ func _pick_spot() -> Dictionary:
 			break
 
 	return spot
+
+
+# Where to place a built train so its player slot passes beside the ship's position at the call.
+# The slot is only known once the train is built, so this comes after _make().
+func _get_intercept_position(mothership: Mothership) -> Vector2:
+	var time := randf_range(intercept_time_min, intercept_time_max)
+	var heading := mothership.cruise_velocity.normalized()
+	var side := 1.0 if randf() < 0.5 else -1.0
+	var offset := heading.orthogonal() * side * randf_range(intercept_offset_min, intercept_offset_max)
+	var meeting_point := ship.global_position + offset
+
+	# Not in the tree yet, at the origin: its transform only rotates the slot's offset
+	var slot_xform: Transform2D = mothership.player_slot.xform
+	var slot_offset := mothership.transform.basis_xform(slot_xform.origin)
+	return meeting_point - mothership.cruise_velocity * time - slot_offset
 
 
 # A train, laid out but not in the tree yet: the caller places it, then calls _add().

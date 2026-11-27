@@ -18,7 +18,6 @@ extends SoftPoint
 @export var cargo: CargoCanister.Cargo = CargoCanister.Cargo.INGOTS
 @export var capacity: float = 40.0 # Units of ingots, or cells of raw ore
 @export var canister_mass: float = 1.0
-@export var ore_mass_per_unit: float = 0.1 # Keep equal to ShipMass.ore_mass_per_cell
 @export var launch_speed: float = 20.0
 
 @export_group("Look")
@@ -101,7 +100,6 @@ func _on_tap() -> void:
 	var canister := CargoCanister.new()
 	canister.cargo = cargo
 	canister.empty_mass = canister_mass
-	canister.ore_mass_per_unit = ore_mass_per_unit
 	canister.fill(contents)
 
 	stowed.clear()
@@ -163,7 +161,7 @@ func _get_load_mass() -> float:
 	if not has_canister:
 		return 0.0
 
-	return canister_mass + CargoCanister.count(stowed) * ore_mass_per_unit
+	return canister_mass + CargoCanister.count(stowed) * CargoCanister.get_mass_per_unit(cargo)
 
 
 func _draw_module() -> void:

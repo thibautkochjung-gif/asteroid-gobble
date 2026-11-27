@@ -28,6 +28,7 @@ enum Type {
 	BREACHING_LANCE,
 	DEFLECTOR_PROW,
 	DISCOMBOBULATOR,
+	RAM_DOORS,
 } # New types go at the end: scenes store them as numbers
 
 const TYPE_NAMES := {
@@ -46,6 +47,7 @@ const TYPE_NAMES := {
 	Type.BREACHING_LANCE: "Breaching lance",
 	Type.DEFLECTOR_PROW: "Deflector prow",
 	Type.DISCOMBOBULATOR: "Discombobulator",
+	Type.RAM_DOORS: "Ram doors",
 }
 
 # Shared by every weapon that has a second function (tractor push/pull, net tow).

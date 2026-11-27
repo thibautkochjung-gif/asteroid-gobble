@@ -137,9 +137,9 @@ func _build() -> void:
 	_fare_curve.curve = DropQuote.get_fare
 	_fare_curve.x_max = economy.belt.depth_km
 	_fare_curve.y_min = economy.drop_fare_top
-	_fare_curve.y_max = economy.drop_fare_bottom
+	_fare_curve.y_max = DropQuote.get_fare(economy.belt.depth_km)
 	_fare_curve.right_text = "%d km" % roundi(economy.belt.depth_km)
-	_fare_curve.top_text = HubStyle.format_credits(roundi(economy.drop_fare_bottom))
+	_fare_curve.top_text = HubStyle.format_credits(roundi(_fare_curve.y_max))
 	_fare_curve.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	curves.add_child(_fare_curve)
 	_transfer_curve = CostCurve.new()

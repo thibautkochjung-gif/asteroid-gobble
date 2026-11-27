@@ -1,0 +1,14 @@
+hardpoint 0: Laser
+hardpoint 1: Grabber
+hardpoint 2: Projectile launcher (fixed)
+hardpoint 3: Projectile launcher (fixed)
+hardpoint 4: Ram doors (fixed)
+room 0: Ore bin
+room 1: Fuel tank
+room 2: Ammo store (fixed)
+room 3: Fab shop (fixed)
+ammo: 464 in storage
+open: blocked slots []
+shut: blocked slots [0, 1, 2, 3], button 'Doors shut'
+ram at 220 px/s: rock 1600 -> 1554 cells, 5 rocks in the field, door hits 1, door health 93%, hull 100% -> 100%
+open again: blocked slots []

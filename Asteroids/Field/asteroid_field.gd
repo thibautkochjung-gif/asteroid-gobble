@@ -310,7 +310,8 @@ func _unload_sectors_away_from(view: Rect2) -> void:
 			continue
 
 		for rock in state.rocks:
-			if is_instance_valid(rock) and not rock.has_player_changes():
+			# A rock taken out of the field (on a ship's deck, bolted on) travels with its new owner
+			if is_instance_valid(rock) and rock.get_parent() == self and not rock.has_player_changes():
 				_live.erase(rock.field_id) # Before freeing: leaving now is not "gone"
 				_parked.erase(rock)
 				rock.queue_free()

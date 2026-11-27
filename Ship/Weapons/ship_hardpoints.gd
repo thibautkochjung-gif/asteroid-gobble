@@ -43,6 +43,7 @@ const WEAPON_SCENE_PATHS := {
 	HardpointWeapon.Type.BREACHING_LANCE: "res://Ship/Weapons/Lance/breaching_lance.tscn",
 	HardpointWeapon.Type.DEFLECTOR_PROW: "res://Ship/Weapons/Prow/deflector_prow.tscn",
 	HardpointWeapon.Type.DISCOMBOBULATOR: "res://Ship/Weapons/Discombobulator/discombobulator.tscn",
+	HardpointWeapon.Type.RAM_DOORS: "res://Ship/Weapons/Prow/ram_doors.tscn",
 }
 
 @export var ship: RigidBody2D
@@ -61,6 +62,7 @@ var module_settings: Dictionary = {} # Settings key -> the weapon's settings. Se
 
 var _held_slots: Array[int] = [-1, -1] # Slot pressed by LMB, by RMB. -1 = none
 var _is_mouse_taken: bool = false # Drone mode (DroneControl) has the mouse buttons: nothing fires
+var _blocked_slots: Dictionary[int, bool] = {} # Slots that can't fire: something sits in front of them (the Bulwark's shut ram doors)
 
 
 func _ready() -> void:
@@ -151,6 +153,33 @@ func switch_pair() -> void:
 	active_pair_changed.emit(active_pair)
 
 
+# Blocked slots don't fire: pressing their button only says why. Anything held on them is let go,
+# and arm tools fold back along the hull, out of the way (RobotArm.set_tucked).
+func set_slots_blocked(slot_indices: Array[int], is_blocked: bool) -> void:
+	for slot_index in slot_indices:
+		if is_blocked:
+			_blocked_slots[slot_index] = true
+		else:
+			_blocked_slots.erase(slot_index)
+
+		var weapon := weapons[slot_index] if slot_index < weapons.size() else null
+		var arm := weapon.get(&"arm") as RobotArm if weapon != null else null
+
+		if arm != null:
+			arm.set_tucked(is_blocked)
+
+	if not is_blocked:
+		return
+
+	for side in 2:
+		if _blocked_slots.has(_held_slots[side]):
+			_release(side)
+
+
+func is_slot_blocked(slot_index: int) -> bool:
+	return _blocked_slots.has(slot_index)
+
+
 # While true, LMB and RMB don't fire: something else (drone mode) uses them.
 func set_mouse_taken(is_taken: bool) -> void:
 	_is_mouse_taken = is_taken
@@ -190,6 +219,14 @@ func _press(side: int) -> void:
 	var slot_index := active_pair * 2 + side
 
 	if slot_index >= slots.size():
+		return
+
+	if _blocked_slots.has(slot_index):
+		var weapon := weapons[slot_index]
+
+		if weapon != null:
+			weapon_message.emit(HardpointWeapon.TYPE_NAMES[weapon.weapon_type], "blocked, open the ram doors")
+
 		return
 
 	_release(side)

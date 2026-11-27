@@ -1,71 +1,90 @@
-chunk of 72 cells placed. Too big: true
-   chunk centre in ship space: (100.0, 0.0)
+hold [P: (72.0, -15.0), S: (36.0, 30.0)], door line x=108
+chunk of 144 cells placed. Too big: true
+   chunk centre in ship space: (126.0, 0.0)
    ship moved 0.0 px from its start, velocity (0.0, 0.0)
-t=0s  hold=[72]  grinder=idle  smelter=0 cells  cargo=0.0
-   chunk centre in ship space: (97.8867, -0.000051)
-   ship moved 0.5 px from its start, velocity (0.000001, 0.0)
-t=2s  hold=[72]  grinder=grinding 39%  smelter=0 cells  cargo=0.0
-   chunk centre in ship space: (97.8867, -0.000051)
-   ship moved 0.5 px from its start, velocity (0.000002, 0.000001)
-t=4s  hold=[72]  grinder=grinding 79%  smelter=0 cells  cargo=0.0
-   4.50s P=(0.0, 0.0) ship m=24.0 v=(0.000002, 0.000001) | 72 cells m=7.2 v=(0.0, 0.0)
-   4.63s P=(0.0, 0.0) ship m=24.0 v=(0.000002, 0.000001) | 72 cells m=7.2 v=(0.0, 0.0)
-   4.70s P=(0.0, 0.0) ship m=24.0 v=(0.000002, 0.000001) | 72 cells m=7.2 v=(0.0, 0.0)
-   4.83s P=(0.0, 0.0) ship m=24.0 v=(0.000002, 0.000001) | 72 cells m=7.2 v=(0.0, 0.0)
-   4.90s P=(0.0, 0.0) ship m=24.0 v=(0.000002, 0.000001) | 72 cells m=7.2 v=(0.0, 0.0)
-   5.03s P=(0.0, 0.0) ship m=24.0 v=(0.000002, 0.000001) | 72 cells m=7.2 v=(0.0, 0.0)
-   5.10s P=(0.0, 0.0) ship m=24.0 v=(-0.391871, 0.000005) | 36 cells m=3.6 v=(0.0, 0.0), 36 cells m=3.6 v=(3.0, 0.0)
-   5.23s P=(0.0, 0.0) ship m=27.6 v=(0.130626, 0.000001) | 36 cells m=3.6 v=(-1.0, 0.0)
-   5.30s P=(0.0, 0.0) ship m=27.6 v=(0.391874, 0.000001) | 36 cells m=3.6 v=(-3.0, 0.0)
-   5.43s P=(0.0, 0.0) ship m=27.6 v=(0.914371, 0.000001) | 36 cells m=3.6 v=(-7.0, 0.0)
-   5.50s P=(0.0, 0.0) ship m=27.6 v=(1.175619, 0.000001) | 36 cells m=3.6 v=(-9.0, 0.0)
-   5.63s P=(0.0, 0.0) ship m=27.6 v=(1.698116, 0.000001) | 36 cells m=3.6 v=(-13.0, 0.0)
-   5.77s P=(0.0, 0.0) ship m=27.6 v=(2.220612, 0.000002) | 36 cells m=3.6 v=(-17.0, 0.0)
-   5.83s P=(0.0, 0.0) ship m=27.6 v=(2.48186, 0.000002) | 36 cells m=3.6 v=(-19.0, 0.0)
-   5.97s P=(0.0, 0.0) ship m=27.6 v=(3.004356, 0.000002) | 36 cells m=3.6 v=(-23.0, 0.0)
-   ship moved 1.9 px from its start, velocity (3.265604, 0.000002)
-t=6s  hold=[36]  grinder=idle  smelter=36 cells  cargo=0.0
-   6.03s P=(0.0, 0.0) ship m=27.6 v=(3.265604, 0.000002) | 36 cells m=3.6 v=(-25.0, 0.0)
-   6.17s P=(0.0, 0.0) ship m=27.6 v=(3.788101, 0.000002) | 36 cells m=3.6 v=(-29.0, 0.0)
-   6.23s P=(0.0, 0.0) ship m=27.6 v=(4.049349, 0.000002) | 36 cells m=3.6 v=(-31.0, 0.0)
-   6.37s P=(0.0, 0.0) ship m=27.6 v=(4.571845, 0.000002) | 36 cells m=3.6 v=(-35.0, 0.0)
-   6.43s P=(0.0, 0.0) ship m=27.6 v=(-0.000003, 0.000021) | 36 cells m=3.6 v=(0.0, 0.0)
-   6.57s P=(0.0, 0.0) ship m=27.6 v=(0.000002, -0.0) | 36 cells m=3.6 v=(0.0, 0.0)
-   6.63s P=(0.0, 0.0) ship m=27.6 v=(0.000002, -0.0) | 36 cells m=3.6 v=(0.0, 0.0)
-   6.77s P=(0.0, 0.0) ship m=27.6 v=(0.000002, -0.0) | 36 cells m=3.6 v=(0.0, 0.0)
-   6.83s P=(0.0, 0.0) ship m=27.6 v=(0.000002, -0.0) | 36 cells m=3.6 v=(0.0, 0.0)
-   6.97s P=(0.0, 0.0) ship m=27.6 v=(0.000002, -0.0) | 36 cells m=3.6 v=(0.0, 0.0)
-   ship moved 3.3 px from its start, velocity (0.000002, -0.00003)
-t=8s  hold=[36]  grinder=idle  smelter=35 cells  cargo=0.1
-   ship moved 3.3 px from its start, velocity (0.000002, -0.000031)
-t=10s  hold=[36]  grinder=idle  smelter=34 cells  cargo=0.2
-   ship moved 3.3 px from its start, velocity (0.000002, -0.000049)
-t=12s  hold=[36]  grinder=idle  smelter=32 cells  cargo=0.4
-   ship moved 3.3 px from its start, velocity (0.000002, 0.000261)
-t=14s  hold=[36]  grinder=idle  smelter=30 cells  cargo=0.6
-   ship moved 3.3 px from its start, velocity (0.000004, 0.000401)
-t=16s  hold=[36]  grinder=idle  smelter=29 cells  cargo=0.7
-   ship moved 3.3 px from its start, velocity (0.000003, 0.000332)
-t=18s  hold=[36]  grinder=idle  smelter=27 cells  cargo=0.9
-   ship moved 3.3 px from its start, velocity (0.000003, 0.000332)
-t=20s  hold=[36]  grinder=idle  smelter=26 cells  cargo=1.0
-   ship moved 3.3 px from its start, velocity (0.000004, 0.000371)
-t=22s  hold=[36]  grinder=idle  smelter=24 cells  cargo=1.2
-   ship moved 3.3 px from its start, velocity (0.000003, 0.000307)
-t=24s  hold=[36]  grinder=idle  smelter=22 cells  cargo=1.4
-   ship moved 3.3 px from its start, velocity (0.000003, 0.000128)
-t=26s  hold=[36]  grinder=idle  smelter=21 cells  cargo=1.5
-   ship moved 3.3 px from its start, velocity (0.000003, 0.000128)
-t=28s  hold=[36]  grinder=idle  smelter=19 cells  cargo=1.7
-   ship moved 3.3 px from its start, velocity (0.000003, 0.000129)
-t=30s  hold=[36]  grinder=idle  smelter=18 cells  cargo=1.8
-   ship moved 3.3 px from its start, velocity (0.000003, 0.000061)
-t=32s  hold=[36]  grinder=idle  smelter=16 cells  cargo=2.0
-   ship moved 3.3 px from its start, velocity (0.000003, 0.000061)
-t=34s  hold=[36]  grinder=idle  smelter=15 cells  cargo=2.1
-   ship moved 3.3 px from its start, velocity (0.000004, 0.000135)
-t=36s  hold=[36]  grinder=idle  smelter=13 cells  cargo=2.3
-   ship moved 3.3 px from its start, velocity (0.000004, 0.000134)
-t=38s  hold=[36]  grinder=idle  smelter=11 cells  cargo=2.5
-   ship moved 3.3 px from its start, velocity (0.000004, -0.000013)
-t=40s  hold=[]  grinder=idle  smelter=46 cells  cargo=2.6
+t=0s  hold=[144]  grinder=idle  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (119.7397, -0.59846)
+   ship moved 118.9 px from its start, velocity (2.137372, -80.31868)
+t=2s  hold=[144]  grinder=cutting at the doors 39%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (119.7399, -0.596421)
+   ship moved 279.6 px from its start, velocity (2.000478, -80.31978)
+t=4s  hold=[144]  grinder=cutting at the doors 79%  smelter=0 cells  ingots=0.0
+   4.55s P=(65.0, -2860.0) ship m=21.2 v=(1.999974, -80.31943) | 144 cells m=14.4 v=(2.0, -80.0)
+   4.62s P=(65.0, -2860.0) ship m=21.2 v=(1.99991, -80.31938) | 144 cells m=14.4 v=(2.0, -80.0)
+   4.75s P=(65.0, -2860.0) ship m=21.2 v=(1.999782, -80.3193) | 144 cells m=14.4 v=(2.0, -80.0)
+   4.82s P=(65.0, -2860.0) ship m=21.2 v=(1.999718, -80.31925) | 144 cells m=14.4 v=(2.0, -80.0)
+   4.95s P=(65.0, -2860.0) ship m=21.2 v=(1.999589, -80.31916) | 144 cells m=14.4 v=(2.0, -80.0)
+   5.02s P=(65.0, -2860.0) ship m=21.2 v=(1.999523, -80.31912) | 144 cells m=14.4 v=(2.0, -80.0)
+   5.15s P=(66.0, -2892.0) ship m=21.2 v=(2.009893, -81.22931) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   5.22s P=(66.0, -2892.0) ship m=21.2 v=(2.011701, -81.22918) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   5.35s P=(66.0, -2892.0) ship m=21.2 v=(2.012165, -81.22907) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   5.42s P=(66.0, -2892.0) ship m=21.2 v=(2.011872, -81.22906) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   5.55s P=(66.0, -2892.0) ship m=21.2 v=(2.011834, -81.22899) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   5.62s P=(66.0, -2892.0) ship m=21.2 v=(2.011972, -81.22895) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   5.75s P=(66.0, -2892.0) ship m=21.2 v=(2.012176, -81.22888) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   5.82s P=(66.0, -2892.0) ship m=21.2 v=(2.012239, -81.22884) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   5.95s P=(66.0, -2892.0) ship m=21.2 v=(2.012368, -81.22876) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   chunk centre in ship space: (137.5359, -0.648463)
+   ship moved 441.2 px from its start, velocity (2.012441, -81.22872)
+t=6s  hold=[90, 54]  grinder=grinding 19%  smelter=0 cells  ingots=0.0
+   6.02s P=(66.0, -2892.0) ship m=21.2 v=(2.012441, -81.22872) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   6.15s P=(66.0, -2892.0) ship m=21.2 v=(2.012589, -81.22865) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   6.22s P=(66.0, -2892.0) ship m=21.2 v=(2.012662, -81.22861) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   6.35s P=(66.0, -2892.0) ship m=21.2 v=(2.012803, -81.22853) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   6.42s P=(66.0, -2892.0) ship m=21.2 v=(2.012874, -81.2285) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   6.55s P=(66.0, -2892.0) ship m=21.2 v=(2.013018, -81.22842) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   6.62s P=(66.0, -2892.0) ship m=21.2 v=(2.01309, -81.22838) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   6.75s P=(66.0, -2892.0) ship m=21.2 v=(2.013233, -81.2283) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   6.82s P=(66.0, -2892.0) ship m=21.2 v=(2.013303, -81.22825) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   6.95s P=(66.0, -2892.0) ship m=21.2 v=(2.013446, -81.22818) | 90 cells m=9.0 v=(2.0, -81.0), 54 cells m=5.4 v=(2.0, -81.0)
+   chunk centre in ship space: (137.5362, -0.645502)
+   ship moved 603.7 px from its start, velocity (2.014574, -81.22753)
+t=8s  hold=[90, 54]  grinder=grinding 59%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (137.5359, -0.642443)
+   ship moved 766.2 px from its start, velocity (2.016642, -81.22626)
+t=10s  hold=[90, 54]  grinder=grinding 99%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (137.4499, -0.564644)
+   ship moved 928.7 px from its start, velocity (1.996925, -81.22631)
+t=12s  hold=[90, 27, 27]  grinder=grinding 37%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (137.4498, -0.563698)
+   ship moved 1091.2 px from its start, velocity (1.998119, -81.22525)
+t=14s  hold=[90, 27, 27]  grinder=grinding 77%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (137.458, -0.696388)
+   ship moved 1253.7 px from its start, velocity (1.94477, -81.22604)
+t=16s  hold=[90, 13, 27, 14]  grinder=grinding 16%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (137.4558, -0.693321)
+   ship moved 1416.2 px from its start, velocity (1.931821, -81.22615)
+t=18s  hold=[90, 13, 27, 14]  grinder=grinding 56%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (137.4534, -0.690239)
+   ship moved 1578.7 px from its start, velocity (1.928644, -81.22594)
+t=20s  hold=[90, 13, 27, 14]  grinder=grinding 96%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (137.4524, -0.61235)
+   ship moved 1741.1 px from its start, velocity (1.913214, -81.22434)
+t=22s  hold=[90, 13, 13, 14, 14]  grinder=grinding 35%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (137.45, -0.620438)
+   ship moved 1903.6 px from its start, velocity (1.912953, -81.22467)
+t=24s  hold=[90, 13, 13, 14, 14]  grinder=grinding 75%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (137.4142, 0.313126)
+   ship moved 2066.1 px from its start, velocity (2.032094, -81.21306)
+t=26s  hold=[90, 13, 13, 7, 14, 7]  grinder=grinding 13%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (137.4209, 0.014267)
+   ship moved 2228.6 px from its start, velocity (1.868492, -81.23087)
+t=28s  hold=[90, 13, 13, 7, 14, 7]  grinder=grinding 53%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (137.4255, -0.036606)
+   ship moved 2391.1 px from its start, velocity (1.877615, -81.22713)
+t=30s  hold=[90, 13, 13, 7, 14, 7]  grinder=grinding 93%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (137.3889, 0.531448)
+   ship moved 2553.6 px from its start, velocity (1.859495, -81.23596)
+t=32s  hold=[90, 13, 13, 7, 7, 7, 7]  grinder=grinding 32%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (137.3906, 0.497025)
+   ship moved 2716.1 px from its start, velocity (1.878997, -81.22475)
+t=34s  hold=[90, 13, 13, 7, 7, 7, 7]  grinder=grinding 72%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (137.2954, -0.434128)
+   ship moved 2878.5 px from its start, velocity (1.682323, -81.23273)
+t=36s  hold=[90, 6, 13, 7, 7, 7, 7, 7]  grinder=grinding 11%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (137.3376, -0.208603)
+   ship moved 3041.1 px from its start, velocity (1.827349, -81.22378)
+t=38s  hold=[90, 6, 13, 7, 7, 7, 7, 7]  grinder=grinding 51%  smelter=0 cells  ingots=0.0
+   chunk centre in ship space: (137.3289, -0.62323)
+   ship moved 3203.5 px from its start, velocity (1.650329, -80.90367)
+t=40s  hold=[90, 6, 13, 7, 7, 7, 7, 7]  grinder=grinding 91%  smelter=0 cells  ingots=0.0

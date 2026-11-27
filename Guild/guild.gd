@@ -177,7 +177,8 @@ func make_contract(type: Contract.Type, rank: int) -> Contract:
 			var units := value / price * (economy.rush_amount_ratio if is_rush else 1.0)
 			contract.target = clampf(snappedf(units, 5.0), 10.0, economy.max_delivery_units)
 			var premium := economy.rush_premium if is_rush else economy.delivery_premium
-			contract.reward = _round_reward(contract.target * price * premium)
+			var water_bonus := economy.water_delivery_multiplier if contract.ore_id == CellMaterials.Id.WATER_ICE else 1.0
+			contract.reward = _round_reward(contract.target * price * premium * water_bonus)
 		Contract.Type.SPEED_TRIAL:
 			contract.target = economy.speed_trial_base + economy.speed_trial_per_tier * tier + 25.0 * _rng.randi_range(0, 2)
 			contract.reward = _round_reward(economy.speed_trial_reward_per_ms * contract.target * tier)

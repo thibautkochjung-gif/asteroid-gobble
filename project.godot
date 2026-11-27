@@ -18,9 +18,11 @@ config/icon="res://icon.svg"
 [autoload]
 
 Fx="*uid://dm157liiccmwl"
-_mcp_game_helper="*res://addons/godot_ai/runtime/game_helper.gd"
 GameState="*res://Autoloads/game_state.gd"
 AspectPreview="res://Autoloads/aspect_preview.gd"
+_mcp_game_helper="*res://addons/godot_ai/runtime/game_helper.gd"
+Settings="*res://Autoloads/settings.gd"
+PauseMenu="*res://UI/pause_menu.tscn"
 
 [display]
 
@@ -29,7 +31,7 @@ window/stretch/aspect="expand"
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg")
+enabled=PackedStringArray("res://addons/dev_tools_export/plugin.cfg", "res://addons/godot_ai/plugin.cfg")
 
 [input]
 
