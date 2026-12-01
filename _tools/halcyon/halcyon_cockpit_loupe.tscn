@@ -1,0 +1,74 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://_tools/halcyon/halcyon_mock_cockpit.gd" id="1_cockpit"]
+[ext_resource type="Script" path="res://_tools/halcyon/face_loupe.gd" id="2_face"]
+[ext_resource type="Script" path="res://UI/Cockpit/Widgets/hud_radar.gd" id="4_radar"]
+[ext_resource type="Script" path="res://UI/Cockpit/cockpit_disturbance.gd" id="5_disturbance"]
+[ext_resource type="FontFile" path="res://_tools/halcyon/fonts/italiana_regular.ttf" id="f_display"]
+[ext_resource type="FontFile" path="res://_tools/halcyon/fonts/instrument_serif_regular.ttf" id="f_serif"]
+[ext_resource type="FontFile" path="res://_tools/halcyon/fonts/instrument_serif_italic.ttf" id="f_italic"]
+[ext_resource type="FontFile" path="res://_tools/halcyon/fonts/dm_mono_regular.ttf" id="f_mono"]
+[ext_resource type="FontFile" path="res://_tools/halcyon/fonts/jura_light.ttf" id="f_thin"]
+[ext_resource type="Shader" path="res://_tools/halcyon/loupe.gdshader" id="6_shader"]
+
+[sub_resource type="ShaderMaterial" id="loupe_material"]
+shader = ExtResource("6_shader")
+
+[node name="Cockpit" type="Control"]
+offset_right = 1280.0
+offset_bottom = 720.0
+mouse_filter = 2
+script = ExtResource("1_cockpit")
+terminal_max_lines = 5
+log_dim_color = Color(0.611765, 0.541176, 0.388235, 1)
+
+[node name="Disturbance" type="Node" parent="."]
+unique_name_in_owner = true
+script = ExtResource("5_disturbance")
+
+[node name="Loupe" type="ColorRect" parent="."]
+material = SubResource("loupe_material")
+layout_mode = 0
+offset_right = 224.0
+offset_bottom = 224.0
+mouse_filter = 2
+
+[node name="Face" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 0
+offset_right = 1280.0
+offset_bottom = 720.0
+mouse_filter = 2
+script = ExtResource("2_face")
+display = ExtResource("f_display")
+serif = ExtResource("f_serif")
+italic = ExtResource("f_italic")
+mono = ExtResource("f_mono")
+thin = ExtResource("f_thin")
+
+[node name="Radar" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 0
+offset_right = 140.0
+offset_bottom = 140.0
+mouse_filter = 2
+script = ExtResource("4_radar")
+radius = 56.0
+scope_color = Color(0.890196, 0.811765, 0.623529, 1)
+grid_color = Color(0.290196, 0.207843, 0.376471, 1)
+ore_color = Color(0.913725, 0.627451, 0.486275, 1)
+prop_color = Color(0.541176, 0.447059, 0.596078, 1)
+ship_color = Color(0.960784, 0.92549, 0.839216, 1)
+grid_width = 1.0
+
+[node name="Terminal" type="RichTextLabel" parent="."]
+unique_name_in_owner = true
+layout_mode = 0
+offset_right = 380.0
+offset_bottom = 96.0
+mouse_filter = 2
+theme_override_colors/default_color = Color(0.960784, 0.92549, 0.839216, 1)
+theme_override_fonts/normal_font = ExtResource("f_italic")
+theme_override_font_sizes/normal_font_size = 15
+bbcode_enabled = true
+scroll_active = false

@@ -11,7 +11,7 @@ extends HubPanel
 # line fare for its depth, with no transfer.
 # Leaving with tanks or racks not full (fuel, ammo, beacons) asks for a second press.
 
-const WIDTH: float = 1180.0
+const WIDTH: float = HubStyle.WIDE_WIDTH
 const MAP_SIZE := Vector2(700.0, 520.0)
 const DEFAULT_DEPTH: float = 20.0 # km. Where the pin starts: on the outbound leg
 
@@ -103,10 +103,10 @@ func _build() -> void:
 
 	_side_title = HubStyle.caption("")
 	side.add_child(_side_title)
-	_place = HubStyle.strong("", 19)
+	_place = HubStyle.strong("", HubStyle.HEADING_SIZE)
 	_place.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	side.add_child(_place)
-	_hop = HubStyle.label("", 14, HubStyle.MUTED)
+	_hop = HubStyle.label("", HubStyle.SMALL_SIZE, HubStyle.MUTED)
 	_hop.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	side.add_child(_hop)
 
@@ -119,12 +119,12 @@ func _build() -> void:
 	rows.add_theme_constant_override(&"h_separation", 12)
 	rows.add_theme_constant_override(&"v_separation", 2)
 	ledger.add_child(rows)
-	_fare_label = _add_row(rows, 15, HubStyle.TEXT)
+	_fare_label = _add_row(rows, HubStyle.BODY_SIZE, HubStyle.TEXT)
 	_fare_value = rows.get_child(-1) as Label
-	_transfer_label = _add_row(rows, 15, HubStyle.GOOD)
+	_transfer_label = _add_row(rows, HubStyle.BODY_SIZE, HubStyle.GOOD)
 	_transfer_label.add_theme_color_override(&"font_color", HubStyle.MUTED)
 	_transfer_value = rows.get_child(-1) as Label
-	var fee_label := _add_row(rows, 16, HubStyle.ACCENT)
+	var fee_label := _add_row(rows, HubStyle.SUBHEAD_SIZE, HubStyle.ACCENT)
 	fee_label.text = "= Drop fee"
 	fee_label.add_theme_font_override(&"font", HubStyle.strong_font())
 	_fee_value = rows.get_child(-1) as Label
@@ -164,23 +164,22 @@ func _build() -> void:
 		var plan := economy.insurance_plans[i]
 		var button := HubStyle.segment("%s · %s" % [plan.display_name, HubStyle.format_credits(GameState.get_premium(i))], _plan_group)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.add_theme_font_size_override(&"font_size", 14)
+		button.add_theme_font_size_override(&"font_size", HubStyle.COMPACT_BUTTON_SIZE)
 		button.toggled.connect(func(_on: bool) -> void: refresh())
 		plans.add_child(button)
 		_plan_buttons.append(button)
 
 	_plan_buttons[0].button_pressed = true
-	_plan_info = HubStyle.label("", 14, HubStyle.MUTED)
+	_plan_info = HubStyle.label("", HubStyle.SMALL_SIZE, HubStyle.MUTED)
 	_plan_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	side.add_child(_plan_info)
 
 	_refit = CheckBox.new()
 	_refit.button_pressed = true
-	_refit.add_theme_font_size_override(&"font_size", 15)
 	_refit.toggled.connect(func(_on: bool) -> void: refresh())
 	side.add_child(_refit)
 
-	_warning = HubStyle.label("", 14, HubStyle.BAD)
+	_warning = HubStyle.label("", HubStyle.SMALL_SIZE, HubStyle.BAD)
 	_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	side.add_child(_warning)
 
@@ -189,18 +188,18 @@ func _build() -> void:
 	side.add_child(spacer)
 
 	side.add_child(HubStyle.rule())
-	_total = HubStyle.strong("", 19)
+	_total = HubStyle.strong("", HubStyle.HEADING_SIZE)
 	_total.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	side.add_child(_total)
-	_pickup = HubStyle.label("", 13, HubStyle.DIM)
+	_pickup = HubStyle.label("", HubStyle.SMALL_SIZE, HubStyle.DIM)
 	_pickup.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	side.add_child(_pickup)
-	_office_note = HubStyle.label("", 13, HubStyle.DIM)
+	_office_note = HubStyle.label("", HubStyle.SMALL_SIZE, HubStyle.DIM)
 	_office_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	side.add_child(_office_note)
 
-	_go = HubStyle.primary("BOARD THE MOTHERSHIP", 19)
-	_go.custom_minimum_size = Vector2(0, 46)
+	# The main button closes the right-hand column, across its whole width.
+	_go = HubStyle.primary("BOARD THE MOTHERSHIP")
 	_go.pressed.connect(_on_go)
 	side.add_child(_go)
 
@@ -290,7 +289,7 @@ func _add_row(rows: GridContainer, font_size: int, value_color: Color) -> Label:
 	var name_label := HubStyle.label("", font_size)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.add_child(name_label)
-	var value := HubStyle.figure("", font_size - 1, value_color)
+	var value := HubStyle.figure("", font_size, value_color)
 	rows.add_child(value)
 	return name_label
 

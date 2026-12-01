@@ -408,41 +408,53 @@ func clear_hold() -> int:
 
 
 # What the chunks in the hold would sell for, as if ground into an ore bin with nothing thrown out:
-# an ore cell is one unit of its ore, a rock cell rock_trace_yield of its rock's ore. Gems aside
-# (get_hold_stones). CellMaterials.Id of the ore -> units.
+# see get_rocks_ore_value(). Gems aside (get_hold_stones).
+# CellMaterials.Id of the ore -> units.
 func get_hold_ore_value() -> Dictionary[int, float]:
-	var value: Dictionary[int, float] = {}
+	return get_rocks_ore_value(_get_chunks_to_sell(), rock_trace_yield)
 
-	for chunk in _get_chunks_to_sell():
-		for cell in chunk.cells:
-			var material_id: int = chunk.cells[cell]
+
+# The gems in the hold, as stones: see get_rocks_stones().
+func get_hold_stones() -> Array[Vector2i]:
+	return get_rocks_stones(_get_chunks_to_sell())
+
+
+# What rocks sell for whole at the mothership (the Collier's hold, nets in tow): an ore cell is one
+# unit of its ore, buried or not; a rock cell trace_yield of its rock's ore, or one unit of rock if
+# the station's factories keep rock (Factories.keeps_rock). Gems aside (get_rocks_stones).
+# CellMaterials.Id of the ore -> units.
+static func get_rocks_ore_value(rocks: Array[Asteroid], trace_yield: float) -> Dictionary[int, float]:
+	var value: Dictionary[int, float] = {}
+	var keeps_rock := GameState.factories.keeps_rock
+
+	for rock in rocks:
+		if not is_instance_valid(rock):
+			continue
+
+		for cell in rock.cells:
+			var material_id: int = rock.cells[cell]
 
 			if CellMaterials.is_gem(material_id):
 				continue
 
 			if CellMaterials.is_ore(material_id):
 				value[material_id] = value.get(material_id, 0.0) + 1.0
+			elif keeps_rock and CellMaterials.is_rock(material_id):
+				value[material_id] = value.get(material_id, 0.0) + 1.0
 			else:
-				value[chunk.ore_type] = value.get(chunk.ore_type, 0.0) + rock_trace_yield
+				value[rock.ore_type] = value.get(rock.ore_type, 0.0) + trace_yield
 
 	return value
 
 
-# The gems in the hold, one stone per gem type per chunk: (gem id, cells), like a specimen room's.
-func get_hold_stones() -> Array[Vector2i]:
+# The gems in these rocks, one entry per stone (gem id, cells), as the specimen room counts them:
+# twins are two stones (Asteroid.get_gem_stones). Each sells whole, with its size bonus.
+static func get_rocks_stones(rocks: Array[Asteroid]) -> Array[Vector2i]:
 	var stones: Array[Vector2i] = []
 
-	for chunk in _get_chunks_to_sell():
-		var counts: Dictionary[int, int] = {}
-
-		for cell in chunk.cells:
-			var material_id: int = chunk.cells[cell]
-
-			if CellMaterials.is_gem(material_id):
-				counts[material_id] = counts.get(material_id, 0) + 1
-
-		for gem in counts:
-			stones.append(Vector2i(gem, counts[gem]))
+	for rock in rocks:
+		if is_instance_valid(rock):
+			stones.append_array(rock.get_gem_stones())
 
 	return stones
 

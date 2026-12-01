@@ -9,6 +9,7 @@ extends Node2D
 # first the shell (walls, floor), then what's inside (_draw_contents, overridden by each type).
 
 signal contents_changed
+@warning_ignore("unused_signal") # Emitted by the room types, not by this base class
 signal message(text: String) # For the cockpit terminal (ShipRooms relays it)
 
 enum Type { SMELTER, INGOT_HOLD, FUEL_TANK, AMMO, ORE_BIN, FLASH_SMELTER, RECLAIM_SMELTER, GYRO, FAB_SHOP, ICE_STILL, SOUNDING, REPAIR, SPECIMEN, CACHE_CHUTE, MULE_BAY } # New types go at the end: scenes store them as numbers

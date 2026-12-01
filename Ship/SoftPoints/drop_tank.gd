@@ -59,6 +59,11 @@ func get_status_text() -> String:
 	return "%d / %d fuel" % [fuel, capacity]
 
 
+# Nothing to aim: the key only jettisons (hold).
+func has_tap_action() -> bool:
+	return false
+
+
 func _on_tap() -> void:
 	say("Drop tank: hold the key to jettison it")
 

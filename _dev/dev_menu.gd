@@ -53,7 +53,7 @@ static func _build_actions(parent: Container, run_link: RunLink, ship: Node, ref
 
 
 static func _add_action(parent: Container, text: String, action: Callable, refresh: Callable) -> void:
-	var button := HubStyle.button(text, 14)
+	var button := HubStyle.button(text, HubStyle.COMPACT_BUTTON_SIZE)
 	button.pressed.connect(func() -> void:
 		action.call()
 		refresh.call()
@@ -72,7 +72,7 @@ static func _build_rooms(list: Container, rooms: ShipRooms, refresh: Callable) -
 		var size := rooms.get_slot_size(i) / Room.TEXEL
 		var label := "Slot %d (%dx%d)" % [i + 1, size.x, size.y]
 		var current := room.room_type as int if room != null else EMPTY_ID
-		_add_picker(list, label, GameState.Kind.ROOM, current, false, func(type: int) -> void: rooms.install_room(i, type as Room.Type), refresh)
+		_add_picker(list, label, ModuleCatalog.Kind.ROOM, current, false, func(type: int) -> void: rooms.install_room(i, type as Room.Type), refresh)
 
 
 static func _build_hardpoints(list: Container, hardpoints: ShipHardpoints, refresh: Callable) -> void:
@@ -85,7 +85,7 @@ static func _build_hardpoints(list: Container, hardpoints: ShipHardpoints, refre
 		var weapon := hardpoints.get_weapon(i)
 		var label := "Slot %d (pair %d)" % [i + 1, hardpoints.get_pair(i) + 1]
 		var current := weapon.weapon_type as int if weapon != null else EMPTY_ID
-		_add_picker(list, label, GameState.Kind.HARDPOINT, current, false, func(type: int) -> void: hardpoints.install_weapon(i, type as HardpointWeapon.Type), refresh)
+		_add_picker(list, label, ModuleCatalog.Kind.HARDPOINT, current, false, func(type: int) -> void: hardpoints.install_weapon(i, type as HardpointWeapon.Type), refresh)
 
 
 static func _build_soft_points(list: Container, soft_points: ShipSoftPoints, refresh: Callable) -> void:
@@ -103,7 +103,7 @@ static func _build_soft_points(list: Container, soft_points: ShipSoftPoints, ref
 			else:
 				soft_points.install(i, type as SoftPoint.Type)
 
-		_add_picker(list, soft_points.get_mount_name(i), GameState.Kind.SOFT_POINT, current, true, on_pick, refresh)
+		_add_picker(list, soft_points.get_mount_name(i), ModuleCatalog.Kind.SOFT_POINT, current, true, on_pick, refresh)
 
 
 static func _build_computer(list: Container, computer: ShipComputer, refresh: Callable) -> void:
@@ -111,8 +111,8 @@ static func _build_computer(list: Container, computer: ShipComputer, refresh: Ca
 		return
 
 	list.add_child(_heading("Computer"))
-	var current := _find_type(GameState.Kind.COMPUTER, computer.module, func(type: int) -> Resource: return ComputerModule.load_type(type))
-	_add_picker(list, "Model", GameState.Kind.COMPUTER, current, false, func(type: int) -> void: computer.module = ComputerModule.load_type(type), refresh)
+	var current := _find_type(ModuleCatalog.Kind.COMPUTER, computer.module, func(type: int) -> Resource: return ComputerModule.load_type(type))
+	_add_picker(list, "Model", ModuleCatalog.Kind.COMPUTER, current, false, func(type: int) -> void: computer.module = ComputerModule.load_type(type), refresh)
 
 
 # Main engines and RCS each get one model for the whole set, like at the mechanic.
@@ -134,10 +134,10 @@ static func _build_thrusters(list: Container, group: Node, refresh: Callable) ->
 
 	list.add_child(_heading("Thrusters"))
 	var load_model := func(type: int) -> Resource: return ThrusterModel.load_type(type)
-	var main_current := _find_type(GameState.Kind.MAIN_THRUSTER, main_model, load_model)
-	var rcs_current := _find_type(GameState.Kind.RCS_THRUSTER, rcs_model, load_model)
-	_add_picker(list, "Main engines", GameState.Kind.MAIN_THRUSTER, main_current, false, _set_thrusters.bind(group, true), refresh)
-	_add_picker(list, "RCS", GameState.Kind.RCS_THRUSTER, rcs_current, false, _set_thrusters.bind(group, false), refresh)
+	var main_current := _find_type(ModuleCatalog.Kind.MAIN_THRUSTER, main_model, load_model)
+	var rcs_current := _find_type(ModuleCatalog.Kind.RCS_THRUSTER, rcs_model, load_model)
+	_add_picker(list, "Main engines", ModuleCatalog.Kind.MAIN_THRUSTER, main_current, false, _set_thrusters.bind(group, true), refresh)
+	_add_picker(list, "RCS", ModuleCatalog.Kind.RCS_THRUSTER, rcs_current, false, _set_thrusters.bind(group, false), refresh)
 
 
 # Bound arguments come after the picked type.
@@ -151,7 +151,7 @@ static func _set_thrusters(type: int, group: Node, is_main: bool) -> void:
 
 # The type whose resource is `fitted`. Null counts as the first type (stock, basic). -1 if none matches.
 static func _find_type(kind: int, fitted: Resource, load_type: Callable) -> int:
-	var types := GameState.get_types(kind)
+	var types := ModuleCatalog.get_types(kind)
 
 	if fitted == null:
 		return types[0] if not types.is_empty() else -1
@@ -182,13 +182,13 @@ static func _add_picker(list: Container, text: String, kind: int, current: int, 
 	items.add_theme_constant_override(&"separation", 8)
 	line.add_child(items)
 
-	var name_label := HubStyle.label(text, 15)
+	var name_label := HubStyle.label(text, HubStyle.BODY_SIZE)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	items.add_child(name_label)
 
 	var picker := OptionButton.new()
 	picker.custom_minimum_size = Vector2(PICKER_WIDTH, 28.0)
-	picker.add_theme_font_size_override(&"font_size", 14)
+	picker.add_theme_font_size_override(&"font_size", HubStyle.COMPACT_BUTTON_SIZE)
 	picker.add_theme_stylebox_override(&"normal", HubStyle.box(Color.TRANSPARENT, HubStyle.FAINT_LINE, 1, 6))
 	picker.add_theme_stylebox_override(&"hover", HubStyle.box(Color(HubStyle.LINE, 0.1), HubStyle.LINE, 1, 6))
 	picker.add_theme_stylebox_override(&"pressed", HubStyle.box(Color(HubStyle.LINE, 0.2), HubStyle.LINE, 1, 6))
@@ -197,8 +197,8 @@ static func _add_picker(list: Container, text: String, kind: int, current: int, 
 	if allow_empty:
 		picker.add_item("Empty", EMPTY_ID)
 
-	for type in GameState.get_types(kind):
-		picker.add_item(GameState.get_type_name(kind, type), type)
+	for type in ModuleCatalog.get_types(kind):
+		picker.add_item(ModuleCatalog.get_type_name(kind, type), type)
 
 	picker.select(picker.get_item_index(current) if current >= 0 else -1)
 	picker.item_selected.connect(func(index: int) -> void:

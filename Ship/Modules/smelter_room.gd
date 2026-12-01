@@ -897,10 +897,10 @@ func _draw_chunk(chunk: SmelterChunk, glow: float, surface: float) -> void:
 
 # A melted cell becomes a droplet: it starts as the cell, shrinks and brightens, and runs toward
 # the pool (-x). Sometimes a smaller spatter drop comes off it.
-func _spawn_drip(at: Vector2, size: float, color: Color) -> void:
+func _spawn_drip(at: Vector2, drip_size: float, color: Color) -> void:
 	var drift := _rng.randf_range(-1.0, 1.0) * drip_speed * 0.2
 	var life := drip_time * _rng.randf_range(0.7, 1.3)
-	_drips.append({ "position": at, "velocity": Vector2(-drip_speed, drift), "size": size, "color": color, "age": 0.0, "life": life })
+	_drips.append({ "position": at, "velocity": Vector2(-drip_speed, drift), "size": drip_size, "color": color, "age": 0.0, "life": life })
 
 	if _rng.randf() < 0.4:
 		var spatter := Vector2(-drip_speed * 1.5, _rng.randf_range(-1.0, 1.0) * drip_speed)
@@ -936,15 +936,15 @@ func _update_drips(delta: float) -> void:
 func _draw_drips() -> void:
 	for drip in _drips:
 		var t: float = drip["age"] / drip["life"]
-		var size := maxf(snap_texel(lerpf(drip["size"], TEXEL, t)), TEXEL)
+		var drip_size := maxf(snap_texel(lerpf(drip["size"], TEXEL, t)), TEXEL)
 		var center: Vector2 = drip["position"]
-		var top_left := Vector2(snap_texel(center.x - size * 0.5), snap_texel(center.y - size * 0.5))
+		var top_left := Vector2(snap_texel(center.x - drip_size * 0.5), snap_texel(center.y - drip_size * 0.5))
 		var color: Color = drip["color"].lerp(melt_surface_color, t)
-		draw_rect(Rect2(top_left, Vector2.ONE * size), color)
+		draw_rect(Rect2(top_left, Vector2.ONE * drip_size), color)
 
 		if t > 0.3:
 			var trail := Color(melt_hot_color, 0.6)
-			draw_rect(Rect2(top_left + Vector2(size, snap_texel(size * 0.5 - TEXEL * 0.5)), Vector2(TEXEL, TEXEL)), trail)
+			draw_rect(Rect2(top_left + Vector2(drip_size, snap_texel(drip_size * 0.5 - TEXEL * 0.5)), Vector2(TEXEL, TEXEL)), trail)
 
 
 # The molten pool at the back of the chamber, one texel row at a time: its surface sways, bulges

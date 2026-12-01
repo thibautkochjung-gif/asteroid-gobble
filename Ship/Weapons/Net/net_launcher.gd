@@ -1,8 +1,9 @@
 class_name NetLauncher
 extends HardpointWeapon
 
-# Fires a very wide net on a cable (NetShot). Whatever it touches, it catches, and then it closes
-# around its catch: one solid bundle (NetBundle) at the end of the cable.
+# Fires a very wide net on a cable (NetShot). The net has momentum: it sweeps small rocks along,
+# snags on a rock too heavy to carry, and closes around its catch once spent, at max range, or when
+# the player says so: one solid bundle (NetBundle) at the end of the cable.
 # The cable is a rope (SoftLink): slack until stretched, then it pulls both ends. Tow a bundle
 # around, reel it in, park it in tow and fire another net. Rough handling tears the net: over
 # break_force, the bundle opens and the rocks drift free. Nets are unlimited, but the next one
@@ -19,6 +20,9 @@ extends HardpointWeapon
 #   tow, it lets go of the bundle on the cable.
 # A prompt (NetPrompt) shows the tow and release keys next to the bundles.
 # The hold only takes loose rocks: to load a bundle, open the net next to the hangar.
+# Docking with a net: when the mothership starts pulling the ship in, secure_for_docking() lashes
+# every bundle (in tow or on the winch) to the ship, and RunLink sells their rocks whole
+# (get_bundles(), Hangar.get_rocks_ore_value): a way to bring gems home without a specimen room.
 #
 # Cables are dictionaries: { "bundle", "point" (knot, local to the bundle), "length",
 # "hitch" (ship-local, towed cables only), "from" (ship-local, where the ship end started its last
@@ -33,6 +37,11 @@ const HITCH_OFFSETS: Array[float] = [-14.0, 14.0, 0.0] # Across the stern, one p
 @export var max_range: float = 450.0
 @export var reload_time: float = 2.0 # s to fold the next net
 @export var max_tows: int = 3
+
+@export_group("Net momentum")
+@export var net_mass: float = 4.0 # Same units as rock mass (0.1 per cell). Small rocks slow the net by this much
+@export_range(0.05, 0.9) var stall_ratio: float = 0.25 # Spent under this share of shot_speed relative to its catch. Load it carries: net_mass * (1 / stall_ratio - 1)
+@export var brake_distance: float = 80.0 # px. The winch brakes the net over this last stretch of max_range
 
 @export_group("Cable")
 @export var stiffness: float = 20.0 # 1/s². See SoftLink
@@ -57,6 +66,7 @@ var tows: Array[Dictionary] = [] # Cables tied to the stern
 
 var is_aiming: bool = false
 var is_reeling: bool = false
+var is_secured: bool = false # Docking: the bundles are lashed to the ship, the controls are off
 
 var _fire_queued: bool = false # Released before the launcher reached the mouse: fires when it does
 
@@ -75,6 +85,10 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if is_secured:
+		queue_redraw()
+		return
+
 	_reload_left = maxf(_reload_left - delta, 0.0)
 	_handle_fire(delta)
 	_update_aim_for_state(delta)
@@ -89,6 +103,9 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if is_secured:
+		return
+
 	if not tether.is_empty():
 		if is_reeling:
 			var ratio := get_performance()
@@ -107,6 +124,44 @@ func _physics_process(delta: float) -> void:
 func _exit_tree() -> void:
 	if is_instance_valid(shot):
 		shot.queue_free()
+
+
+# Every bundle on a cable: in tow, and the one on the winch.
+func get_bundles() -> Array[NetBundle]:
+	var bundles: Array[NetBundle] = []
+	var cables: Array[Dictionary] = tows.duplicate()
+
+	if not tether.is_empty():
+		cables.append(tether)
+
+	for cable in cables:
+		var bundle: NetBundle = cable.get("bundle")
+
+		if is_instance_valid(bundle) and not bundle.is_queued_for_deletion():
+			bundles.append(bundle)
+
+	return bundles
+
+
+# The mothership is pulling the ship in: the bundles ride along with it, out of the way and with no
+# more rope physics (the train would snag them, the kinematic pull would tear them). A net still
+# flying is lost. Returns how many bundles were secured.
+func secure_for_docking() -> int:
+	is_secured = true
+	is_aiming = false
+	is_reeling = false
+	_fire_queued = false
+
+	if is_instance_valid(shot):
+		shot.queue_free()
+
+	shot = null
+	var bundles := get_bundles()
+
+	for bundle in bundles:
+		bundle.secure_to(ship)
+
+	return bundles.size()
 
 
 func get_button_title() -> String:
@@ -246,6 +301,11 @@ func _on_release_pressed() -> void:
 func _fire() -> void:
 	var forward := get_forward()
 	shot = NetShot.new()
+	shot.launcher = self
+	shot.launch_speed = shot_speed
+	shot.net_mass = net_mass
+	shot.stall_ratio = stall_ratio
+	shot.brake_distance = brake_distance
 	shot.velocity = get_ship_velocity_at(muzzle.global_position) + forward * shot_speed
 	shot.full_width = net_width
 	shot.max_range = max_range
@@ -255,6 +315,7 @@ func _fire() -> void:
 
 
 func _on_net_closed(bundle: NetBundle) -> void:
+	var reason := shot.close_reason if is_instance_valid(shot) else NetShot.CloseReason.RANGE
 	shot = null
 
 	if bundle == null:
@@ -264,7 +325,12 @@ func _on_net_closed(bundle: NetBundle) -> void:
 
 	var knot := _get_knot(bundle)
 	tether = { "bundle": bundle, "point": bundle.to_local(knot), "length": muzzle.global_position.distance_to(knot) }
-	message.emit("caught %d rocks" % bundle.rocks.size())
+	if reason == NetShot.CloseReason.SNAGGED:
+		message.emit("net snagged: %d rocks" % bundle.rocks.size())
+	elif reason == NetShot.CloseReason.SPENT:
+		message.emit("net full: %d rocks" % bundle.rocks.size())
+	else:
+		message.emit("caught %d rocks" % bundle.rocks.size())
 
 
 # Where the cable ties onto the bundle: the point of its rocks closest to the ship.

@@ -125,10 +125,10 @@ func _draw() -> void:
 	if size.y <= COMPACT_HEIGHT:
 		# One row: the title on the left two thirds, the key on the right
 		var split := face.size.x * 0.64
-		var title_rect := Rect2(face.position.x + 2.0, face.position.y + 3.0, split - 2.0, face.size.y - 4.0)
-		var key_rect := Rect2(face.position.x + split, face.position.y + 3.0, face.size.x - split - 2.0, face.size.y - 4.0)
-		HudText.draw_centered(self, _font_or_default(title_font), shown_title, title_rect, title_size - 3, text_color, shadow)
-		HudText.draw_centered(self, _font_or_default(key_font), key_text, key_rect, title_size - 2, text_color, shadow)
+		var row_title_rect := Rect2(face.position.x + 2.0, face.position.y + 3.0, split - 2.0, face.size.y - 4.0)
+		var row_key_rect := Rect2(face.position.x + split, face.position.y + 3.0, face.size.x - split - 2.0, face.size.y - 4.0)
+		HudText.draw_centered(self, _font_or_default(title_font), shown_title, row_title_rect, title_size - 3, text_color, shadow)
+		HudText.draw_centered(self, _font_or_default(key_font), key_text, row_key_rect, title_size - 2, text_color, shadow)
 		return
 
 	var title_rect := Rect2(face.position.x + 3.0, face.position.y + 8.0, face.size.x - 6.0, 16.0)

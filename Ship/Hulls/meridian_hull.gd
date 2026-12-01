@@ -14,7 +14,6 @@ extends HullArt
 # Much less grime than the Garrow hulls: Meridian ships get serviced.
 # Visuals only, like every HullArt: the collision shapes are set by hand in the scene.
 
-@export var intake: Area2D # The hangar's hold. Its rectangle shape is the mouth
 @export var hardpoints: Node2D # Each hardpoint gets a mount plate
 @export var main_engines: Array[Node2D] = [] # Each one gets a bell from the stern
 
@@ -177,26 +176,6 @@ func _draw_mouth() -> void:
 			var stripe := mouth_stripe_light_color if int(x / (TEXEL * 2.0)) % 2 == 0 else pinstripe_color
 			draw_rect(Rect2(x, wall_y, TEXEL * 2.0, TEXEL), stripe)
 			x += TEXEL * 2.0
-
-
-# Same answer as Hangar.get_hold_rect(), in the editor too (Hangar isn't a @tool script).
-func _get_hold_rect() -> Rect2:
-	if intake == null:
-		return Rect2()
-
-	for child in intake.get_children():
-		var collision := child as CollisionShape2D
-
-		if collision == null:
-			continue
-
-		var rectangle := collision.shape as RectangleShape2D
-
-		if rectangle != null:
-			var center := intake.position + collision.position
-			return Rect2(center - rectangle.size * 0.5, rectangle.size)
-
-	return Rect2()
 
 
 func _draw_canopy() -> void:

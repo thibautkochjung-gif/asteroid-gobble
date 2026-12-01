@@ -13,7 +13,6 @@ extends HullArt
 #   turning jets that fire fore and aft.
 # Visuals only, like every HullArt: the collision shapes are set by hand in the scene.
 
-@export var intake: Area2D # The hangar's hold. Its rectangle shape is the mouth
 @export var hardpoints: Node2D # Each hardpoint ahead of the nose gets a mount
 @export var main_engines: Array[Node2D] = [] # Each one gets a bell from the back of the pod on its side
 
@@ -224,26 +223,6 @@ func _draw_mouth() -> void:
 			var stripe := stripe_color if int(x / (TEXEL * 2.0)) % 2 == 0 else stripe_dark_color
 			draw_rect(Rect2(x, wall_y, TEXEL * 2.0, TEXEL), stripe)
 			x += TEXEL * 2.0
-
-
-# Same answer as Hangar.get_hold_rect(), in the editor too.
-func _get_hold_rect() -> Rect2:
-	if intake == null:
-		return Rect2()
-
-	for child in intake.get_children():
-		var collision := child as CollisionShape2D
-
-		if collision == null:
-			continue
-
-		var rectangle := collision.shape as RectangleShape2D
-
-		if rectangle != null:
-			var center := intake.position + collision.position
-			return Rect2(center - rectangle.size * 0.5, rectangle.size)
-
-	return Rect2()
 
 
 # A short plate under every hardpoint that sits ahead of the nose.

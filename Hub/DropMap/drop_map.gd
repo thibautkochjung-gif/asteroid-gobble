@@ -21,7 +21,9 @@ const RIGHT_MARGIN_KM: float = 8.0 # Room for the last depth label
 const SURVEY_FINE_BLUR: float = 4.0 # km. Surveys sharper than this are sampled at 2 pixels per km, the others at 1
 const SURVEY_DISPLAY_PER_KM: float = 4.0 # Pixels per km of the texture the shader draws
 const VALUE_CURVE: float = 0.5 # Values are shown as (value / max) ^ this. Under 1: the shallow belt's levels still show, the deep belt being worth far more. Was 0.85 for a 100 km belt
-const MAX_STRETCH: float = 2.5 # The belt is far deeper than wide: across, the map may be drawn up to this many times larger than along the depth
+const MAX_ZOOM_IN: float = 2.0 # The closest view: this many times the "fills the height" zoom
+const ZOOM_STEP: float = 1.15 # Per mouse wheel notch
+const PICK_MARGIN: float = 40.0 # px. A pick closer than this to the edge scrolls the view to it
 const GRID_STEP_KM: int = 10
 const LABEL_MIN_GAP: float = 56.0 # px between depth labels: they go every 10, 25, 50 or 100 km, whichever fits
 const BACKGROUND := Color(0.016, 0.03, 0.022)
@@ -32,7 +34,6 @@ const SURVEY_SHADER: Shader = preload("res://Hub/DropMap/survey_contours.gdshade
 const CHART_NAMES: Array[String] = ["Survey chart Mk I", "Survey chart Mk II", "Deep survey Mk III", "Assay overlay Mk IV"]
 const ASSAY_STEP_KM: float = 5.0
 const ASSAY_HEIGHT: float = 10.0 # px
-const LEAD_COLOR := Color(0.94, 0.75, 0.29) # Bought tips: amber, apart from the drop point
 
 # The last survey texture: building one takes a fraction of a second, and the panel is opened
 # again and again before a run.
@@ -47,8 +48,12 @@ var picked := Vector2.ZERO # km
 var has_pick: bool = false
 
 var _belt: BeltSettings
-var _scale := Vector2.ONE # px per km, along the depth (x) and across the belt (y)
+var _scale := Vector2.ONE # px per km. Same on both axes: the map is never stretched
 var _origin := Vector2.ZERO # px of the belt point (0, 0)
+var _zoom: float = 0.0 # px per km. 0 = not laid out yet
+var _view_center := Vector2.ZERO # km, the belt point in the middle of the view
+var _has_view: bool = false
+var _is_panning: bool = false
 var _hover := Vector2.ZERO # km
 var _has_hover: bool = false
 var _survey: TextureRect
@@ -89,6 +94,11 @@ func setup(belt_route: BeltRoute, seed_value: int) -> void:
 func pick(km: Vector2) -> void:
 	picked = _clamp_to_belt(km)
 	has_pick = true
+
+	if _has_view and not _get_room().grow(-PICK_MARGIN).has_point(km_to_px(picked)):
+		_view_center = picked
+		_apply_view()
+
 	_overlay.queue_redraw()
 	point_picked.emit(picked)
 
@@ -110,6 +120,10 @@ func _gui_input(event: InputEvent) -> void:
 	var motion := event as InputEventMouseMotion
 
 	if motion != null:
+		if _is_panning:
+			_view_center -= motion.relative / _zoom
+			_apply_view()
+
 		_hover = _clamp_to_belt(px_to_km(motion.position))
 		_has_hover = true
 		_overlay.queue_redraw()
@@ -117,29 +131,108 @@ func _gui_input(event: InputEvent) -> void:
 
 	var button := event as InputEventMouseButton
 
-	if button != null and button.pressed and button.button_index == MOUSE_BUTTON_LEFT:
-		pick(px_to_km(button.position))
-		accept_event()
+	if button == null:
+		return
+
+	match button.button_index:
+		MOUSE_BUTTON_LEFT:
+			if button.pressed:
+				pick(px_to_km(button.position))
+				accept_event()
+		MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE:
+			_is_panning = button.pressed
+			mouse_default_cursor_shape = Control.CURSOR_DRAG if _is_panning else Control.CURSOR_CROSS
+			accept_event()
+		MOUSE_BUTTON_WHEEL_UP:
+			if button.pressed:
+				_zoom_at(button.position, ZOOM_STEP)
+				accept_event()
+		MOUSE_BUTTON_WHEEL_DOWN:
+			if button.pressed:
+				_zoom_at(button.position, 1.0 / ZOOM_STEP)
+				accept_event()
 
 
 func _on_mouse_exited() -> void:
 	_has_hover = false
+	_is_panning = false
+	mouse_default_cursor_shape = Control.CURSOR_CROSS
 	_overlay.queue_redraw()
 
 
 # --- Layout
 
 
+# One scale for both axes. The belt is about 4 times deeper than wide: the map opens zoomed so the
+# belt fills the height, centred on the drop point, and the player scrolls along the depth (right
+# or middle drag) and zooms with the wheel, out to the whole belt.
 func _layout() -> void:
 	if size.x <= 0.0 or size.y <= RULER_HEIGHT:
 		return
 
-	var span := Vector2(STATION_KM + _belt.depth_km + RIGHT_MARGIN_KM, _belt.width_km)
-	var room := size - Vector2(0.0, RULER_HEIGHT)
-	var along := minf(room.x / span.x, room.y / span.y * MAX_STRETCH)
-	_scale = Vector2(along, minf(room.y / span.y, along * MAX_STRETCH))
-	_origin = Vector2((size.x - span.x * _scale.x) * 0.5 + STATION_KM * _scale.x, RULER_HEIGHT + room.y * 0.5)
+	if not _has_view:
+		_has_view = true
+		_zoom = _get_fill_zoom()
+		_view_center = picked if has_pick else Vector2(_belt.depth_km * 0.25, 0.0)
 
+	_apply_view()
+
+
+# Where the belt is drawn: under the ruler.
+func _get_room() -> Rect2:
+	return Rect2(0.0, RULER_HEIGHT, size.x, size.y - RULER_HEIGHT)
+
+
+# The map's content in km: the station's strip, the belt, room for the last depth label.
+func _get_span() -> Rect2:
+	return Rect2(-STATION_KM, -_belt.width_km * 0.5, STATION_KM + _belt.depth_km + RIGHT_MARGIN_KM, _belt.width_km)
+
+
+func _get_fit_zoom() -> float:
+	var room := _get_room()
+	var span := _get_span()
+	return minf(room.size.x / span.size.x, room.size.y / span.size.y)
+
+
+func _get_fill_zoom() -> float:
+	return _get_room().size.y / _get_span().size.y
+
+
+func _zoom_at(at: Vector2, factor: float) -> void:
+	var km := px_to_km(at)
+	_zoom *= factor
+	_clamp_zoom()
+	var origin := at - km * _zoom
+	_view_center = (_get_room().get_center() - origin) / _zoom
+	_apply_view()
+
+
+func _clamp_zoom() -> void:
+	var fit := _get_fit_zoom()
+	_zoom = clampf(_zoom, fit, maxf(_get_fill_zoom(), fit) * MAX_ZOOM_IN)
+
+
+# Places the content around _view_center. On an axis where it's smaller than the view, it's
+# centred; where it's larger, it always covers the view (no empty space past the belt's ends).
+func _apply_view() -> void:
+	_clamp_zoom()
+	var room := _get_room()
+	var span := _get_span()
+	var content := span.size * _zoom
+	_origin = room.get_center() - _view_center * _zoom
+
+	for axis in 2:
+		var content_start := _origin[axis] + span.position[axis] * _zoom
+
+		if content[axis] <= room.size[axis]:
+			content_start = room.position[axis] + (room.size[axis] - content[axis]) * 0.5
+		else:
+			content_start = clampf(content_start, room.end[axis] - content[axis], room.position[axis])
+
+		_origin[axis] = content_start - span.position[axis] * _zoom
+
+	_scale = Vector2(_zoom, _zoom)
+	_view_center = px_to_km(room.get_center())
 	_survey.position = km_to_px(Vector2(0.0, -_belt.width_km * 0.5))
 	_survey.size = Vector2(_belt.depth_km, _belt.width_km) * _scale
 	queue_redraw()
@@ -157,12 +250,12 @@ func _clamp_to_belt(km: Vector2) -> Vector2:
 # The estimated value over the whole belt, shifted and blurred by the survey's error, as a texture.
 func _build_survey() -> void:
 	var level := _belt.survey_levels[clampi(survey_level, 0, _belt.survey_levels.size() - 1)]
-	var material := ShaderMaterial.new()
-	material.shader = SURVEY_SHADER
-	material.set_shader_parameter(&"bands", level.z)
-	material.set_shader_parameter(&"fill_color", HubStyle.LINE)
-	material.set_shader_parameter(&"line_color", HubStyle.ACCENT)
-	_survey.material = material
+	var survey_material := ShaderMaterial.new()
+	survey_material.shader = SURVEY_SHADER
+	survey_material.set_shader_parameter(&"bands", level.z)
+	survey_material.set_shader_parameter(&"fill_color", HubStyle.LINE)
+	survey_material.set_shader_parameter(&"line_color", HubStyle.ACCENT)
+	_survey.material = survey_material
 
 	var key := Vector2i(run_seed, survey_level)
 
@@ -237,6 +330,23 @@ func _draw() -> void:
 		var y := km_to_px(Vector2(0.0, across)).y
 		draw_line(Vector2(km_to_px(Vector2.ZERO).x, y), Vector2(km_to_px(Vector2(_belt.depth_km, 0.0)).x, y), GRID, 1.0)
 
+	_draw_scroll_bar()
+
+
+# Under the ruler: which part of the belt's depth is in view, when it doesn't all fit.
+func _draw_scroll_bar() -> void:
+	var span := _get_span()
+	var content_width := span.size.x * _zoom
+
+	if content_width <= size.x + 1.0:
+		return
+
+	var track := Rect2(4.0, RULER_HEIGHT - 4.0, size.x - 8.0, 3.0)
+	var start := (px_to_km(Vector2.ZERO).x - span.position.x) / span.size.x
+	var end := (px_to_km(Vector2(size.x, 0.0)).x - span.position.x) / span.size.x
+	draw_rect(track, GRID)
+	draw_rect(Rect2(track.position.x + track.size.x * start, track.position.y, track.size.x * (end - start), track.size.y), HubStyle.DIM)
+
 
 # The smallest depth step whose labels don't run into each other.
 func _get_label_step() -> int:
@@ -266,6 +376,7 @@ func _draw_overlay() -> void:
 		_draw_pick()
 
 	_draw_legends()
+	_draw_tag("WHEEL: ZOOM · RIGHT-DRAG: SCROLL", size - Vector2(230.0, 26.0))
 
 
 func _draw_station() -> void:
@@ -292,7 +403,9 @@ func _draw_route() -> void:
 	_draw_chevrons(inbound)
 
 	# Near the station, clear of the default drop point (20 km out).
+	@warning_ignore("integer_division")
 	_draw_tag("OUTBOUND", outbound[outbound.size() / 14] + Vector2(-20.0, -26.0))
+	@warning_ignore("integer_division")
 	_draw_tag("RETURN", inbound[inbound.size() - 1 - inbound.size() / 14] + Vector2(-20.0, 10.0))
 	var tip := km_to_px(route.turnaround)
 	_draw_tag("TURNS AT %d km" % roundi(route.turnaround.x), tip + Vector2(-60.0, -34.0) if tip.y > size.y * 0.5 else tip + Vector2(-60.0, 18.0))
@@ -380,8 +493,8 @@ func _draw_leads() -> void:
 		var at := km_to_px(lead.km)
 		var diamond := PackedVector2Array([at + Vector2(0.0, -9.0), at + Vector2(9.0, 0.0), at + Vector2(0.0, 9.0), at + Vector2(-9.0, 0.0), at + Vector2(0.0, -9.0)])
 		_overlay.draw_polyline(diamond, CockpitPalette.OUTLINE, 5.0)
-		_overlay.draw_polyline(diamond, LEAD_COLOR, 2.5)
-		_overlay.draw_circle(at, 2.5, LEAD_COLOR)
+		_overlay.draw_polyline(diamond, HubStyle.WARN, 2.5) # Bought tips: amber, apart from the drop point
+		_overlay.draw_circle(at, 2.5, HubStyle.WARN)
 		var ore := CellMaterials.get_material(lead.get_find()).display_name.to_upper()
 		_draw_tag("TIP: %s · %d RUN%s" % [ore, runs_left, "S" if runs_left > 1 else ""], at + Vector2(-40.0, 14.0))
 

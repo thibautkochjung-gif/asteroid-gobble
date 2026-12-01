@@ -387,10 +387,10 @@ func _find_placement(chunk_cells: Array, occupied: Dictionary, first_turns: int)
 	for step in TURN_ORDER:
 		var turns := (first_turns + step) % 4
 		var shape := _turn_shape(chunk_cells, turns)
-		var size: Vector2i = shape.size
+		var shape_size: Vector2i = shape.size
 
-		for y in floor_size.y - size.y + 1:
-			for x in floor_size.x - size.x + 1:
+		for y in floor_size.y - shape_size.y + 1:
+			for x in floor_size.x - shape_size.x + 1:
 				var offset := Vector2i(x, y)
 
 				if _is_free(shape.cells, offset, occupied):

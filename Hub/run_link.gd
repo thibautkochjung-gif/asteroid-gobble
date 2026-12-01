@@ -17,13 +17,14 @@ extends Node
 # The ship (Player) is an instance of a hull scene, swapped for the player's hull before the scene
 # starts (GameState.start_run(), FieldShip).
 
+const NET_TRACE_YIELD: float = 0.1 # Nets sold at docking, on a hull without a hangar: ore units per rock cell (Hangar.rock_trace_yield)
+
 @export var ship_rooms: ShipRooms
 @export var hardpoints: ShipHardpoints
 @export var ship_damage: ShipDamage
 @export var dispatch: MothershipDispatch
 @export var field: AsteroidField
 @export var use_loadout_in_test_runs: bool = true # false: F6 runs use the layout saved in the hull scene
-@export var return_delay: float = 2.5 # s between docking and the station screen
 @export var loss_delay: float = 4.0 # s to watch the wreck before the report
 
 var _pickup_fees: int = 0
@@ -85,6 +86,7 @@ func _ready() -> void:
 
 	dispatch.fee_charged.connect(_on_fee_charged)
 	dispatch.returned_to_hub.connect(_on_docked)
+	dispatch.docking_started.connect(_on_docking_started)
 	ship_damage.destroyed.connect(_on_destroyed)
 
 	# Guild contracts: followed during the run, settled by GameState when it ends.
@@ -117,6 +119,10 @@ func _apply_condition() -> void:
 
 	ship_rooms.remove_canisters(GameState.get_canisters_missing())
 	ship_rooms.remove_drones(GameState.get_drones_missing())
+	var rig := _get_cutter_rig()
+
+	if rig != null:
+		rig.set_wears(GameState.loadout.cutter_wear)
 
 	ship_damage.hull = ship_damage.max_hull * GameState.hull_ratio
 	ship_damage.hull_changed.emit()
@@ -146,6 +152,18 @@ func _on_docked() -> void:
 
 		stones.append_array(hangar.get_hold_stones())
 
+	# Nets in tow or on the winch: their rocks sell whole, gems as whole stones (same rule as above)
+	var net_rocks := _get_net_rocks()
+
+	if not net_rocks.is_empty():
+		var trace_yield := hangar.rock_trace_yield if hangar != null else NET_TRACE_YIELD
+		var net_ore := Hangar.get_rocks_ore_value(net_rocks, trace_yield)
+
+		for ore_id in net_ore:
+			ore[ore_id] = ore.get(ore_id, 0.0) + net_ore[ore_id]
+
+		stones.append_array(Hangar.get_rocks_stones(net_rocks))
+
 	var fuel_missing := ship_rooms.get_fuel_capacity() - ship_rooms.get_fuel()
 	var ammo_missing := hardpoints.get_ammo_capacity() - hardpoints.get_ammo()
 	var beacons_missing := 0
@@ -158,10 +176,46 @@ func _on_docked() -> void:
 	if _beacons != null:
 		_beacons.save_field()
 
-	await get_tree().create_timer(return_delay).timeout
+	_save_cutter_wear() # Before the jump: the drones still out are counted as they are
+	await dispatch.warp_finished # The mothership's jump (MothershipWarp)
 	GameState.loadout.canisters_missing = ship_rooms.get_canister_capacity() - ship_rooms.get_canister_count()
 	GameState.loadout.drones_missing = ship_rooms.get_drone_capacity() - ship_rooms.get_drone_count()
 	GameState.end_run_docked(ore, stones, fuel_missing, ammo_missing, beacons_missing, hull, _pickup_fees)
+
+
+# The mothership starts pulling the ship in: the nets it tows are lashed on, to be sold.
+func _on_docking_started() -> void:
+	var bundle_count := 0
+
+	for launcher in _get_net_launchers():
+		bundle_count += launcher.secure_for_docking()
+
+	var rock_count := _get_net_rocks().size()
+
+	if bundle_count > 0:
+		dispatch.message.emit("Net%s secured: %d rock%s go to the exchange" % ["s" if bundle_count > 1 else "", rock_count, "" if rock_count == 1 else "s"])
+
+
+func _get_net_launchers() -> Array[NetLauncher]:
+	var launchers: Array[NetLauncher] = []
+
+	for weapon in hardpoints.weapons:
+		if weapon is NetLauncher:
+			launchers.append(weapon)
+
+	return launchers
+
+
+func _get_net_rocks() -> Array[Asteroid]:
+	var rocks: Array[Asteroid] = []
+
+	for launcher in _get_net_launchers():
+		for bundle in launcher.get_bundles():
+			for rock in bundle.rocks:
+				if is_instance_valid(rock):
+					rocks.append(rock)
+
+	return rocks
 
 
 func _on_destroyed() -> void:
@@ -169,6 +223,7 @@ func _on_destroyed() -> void:
 		return
 
 	_is_ending = true
+	_save_cutter_wear()
 
 	if _beacons != null:
 		_beacons.save_field()
@@ -198,6 +253,7 @@ func abandon() -> void:
 
 	GameState.loadout.canisters_missing = ship_rooms.get_canister_capacity() - ship_rooms.get_canister_count()
 	GameState.loadout.drones_missing = ship_rooms.get_drone_capacity() - ship_rooms.get_drone_count()
+	_save_cutter_wear()
 	var no_ore: Dictionary[int, float] = {}
 	var no_stones: Array[Vector2i] = []
 	GameState.end_run_docked(no_ore, no_stones, fuel_missing, ammo_missing, beacons_missing, ship_damage.get_hull_ratio(), _pickup_fees, true)
@@ -236,3 +292,15 @@ func refill_for_testing() -> void:
 # Chunks waiting in the hold or held by the arm aren't counted yet.
 func get_ore_aboard() -> Dictionary[int, float]:
 	return ship_rooms.get_ore_aboard()
+
+
+# The Lyre's cutter drones (CutterRig), if the ship has them.
+func _get_cutter_rig() -> CutterRig:
+	return ship_rooms.get_parent().get_node_or_null(^"CutterRig") as CutterRig
+
+
+func _save_cutter_wear() -> void:
+	var rig := _get_cutter_rig()
+
+	if rig != null:
+		GameState.loadout.cutter_wear = rig.get_wears()

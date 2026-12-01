@@ -20,7 +20,7 @@ var _pending_switch: int = -1 # Ship waiting for the "bring the modules?" answer
 
 func _init() -> void:
 	super("SHIPYARD", "Outer drydock")
-	custom_minimum_size = Vector2(1180.0, 0.0)
+	custom_minimum_size = Vector2(HubStyle.WIDE_WIDTH, 0.0)
 	size = custom_minimum_size
 
 
@@ -37,7 +37,7 @@ func _build() -> void:
 	var hulls_caption := HubStyle.caption("Hulls for sale")
 	hulls_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hulls_title.add_child(hulls_caption)
-	hulls_title.add_child(HubStyle.label("delivered with their rooms, nothing else fitted", 13, HubStyle.DIM))
+	hulls_title.add_child(HubStyle.label("delivered with their rooms, nothing else fitted", HubStyle.SMALL_SIZE, HubStyle.DIM))
 
 	# Wraps onto more lines as hulls are added, instead of widening the panel.
 	var list := HFlowContainer.new()
@@ -61,14 +61,15 @@ func _build() -> void:
 	_preview.custom_minimum_size = Vector2(600.0, 320.0)
 	frame.add_child(_preview)
 
-	_hull_info = HubStyle.label("", 15, HubStyle.MUTED)
+	_hull_info = HubStyle.label("", HubStyle.BODY_SIZE, HubStyle.MUTED)
 	_hull_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_hull_info.custom_minimum_size = Vector2(600.0, 0.0)
 	left.add_child(_hull_info)
 
-	_buy = HubStyle.primary("", 17)
+	_buy = HubStyle.primary("")
 	_buy.pressed.connect(_on_buy)
-	left.add_child(_buy)
+	left.add_child(HubStyle.rule())
+	left.add_child(HubPanel.make_footer(_buy))
 
 	var right := VBoxContainer.new()
 	right.add_theme_constant_override(&"separation", 8)
@@ -128,13 +129,13 @@ func _refresh_ships() -> void:
 		var row := VBoxContainer.new()
 		row.add_theme_constant_override(&"separation", 6)
 		line.add_child(row)
-		row.add_child(_wrapped(HubStyle.strong(hull.display_name, 17)))
-		row.add_child(_wrapped(HubStyle.label("Hull %d%% · %d modules fitted" % [roundi(ship.hull_ratio * 100.0), fitted], 14, HubStyle.MUTED)))
+		row.add_child(_wrapped(HubStyle.strong(hull.display_name, HubStyle.SUBHEAD_SIZE)))
+		row.add_child(_wrapped(HubStyle.label("Hull %d%% · %d modules fitted" % [roundi(ship.hull_ratio * 100.0), fitted], HubStyle.SMALL_SIZE, HubStyle.MUTED)))
 
 		if i == GameState.active_ship:
-			row.add_child(HubStyle.label("You're flying this one.", 14, HubStyle.GOOD))
+			row.add_child(HubStyle.label("You're flying this one.", HubStyle.SMALL_SIZE, HubStyle.GOOD))
 		elif i == _pending_switch:
-			row.add_child(_wrapped(HubStyle.label("Bring your hardpoints and soft points over? What doesn't fit goes to the spares.", 14, HubStyle.TEXT)))
+			row.add_child(_wrapped(HubStyle.label("Bring your hardpoints and soft points over? What doesn't fit goes to the spares.", HubStyle.SMALL_SIZE, HubStyle.TEXT)))
 			var answers := HBoxContainer.new()
 			answers.add_theme_constant_override(&"separation", 6)
 			row.add_child(answers)
@@ -157,7 +158,7 @@ func _wrapped(label: Label) -> Label:
 
 
 func _add_answer(parent: Container, text: String, action: Callable) -> void:
-	var button := HubStyle.button(text, 14)
+	var button := HubStyle.button(text, HubStyle.COMPACT_BUTTON_SIZE)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	button.custom_minimum_size.x = 100.0
 	button.pressed.connect(action)

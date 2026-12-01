@@ -116,24 +116,6 @@ damping_max = 60.0
 scale_min = 1.0
 scale_max = 2.0
 color_ramp = SubResource("GradientTexture1D_embers")
-sub_emitter_mode = 1
-sub_emitter_frequency = 30.0
-
-[sub_resource type="Gradient" id="Gradient_trail_dots"]
-offsets = PackedFloat32Array(0, 1)
-colors = PackedColorArray(1, 0.6, 0.2, 0.8, 0.7, 0.12, 0.04, 0)
-
-[sub_resource type="GradientTexture1D" id="GradientTexture1D_trail_dots"]
-gradient = SubResource("Gradient_trail_dots")
-
-[sub_resource type="ParticleProcessMaterial" id="Process_trail_dots"]
-particle_flag_disable_z = true
-lifetime_randomness = 0.3
-spread = 180.0
-initial_velocity_min = 0.0
-initial_velocity_max = 6.0
-gravity = Vector3(0, 0, 0)
-color_ramp = SubResource("GradientTexture1D_trail_dots")
 
 [node name="MainThrusterFX" type="Sprite2D" node_paths=PackedStringArray("trail_emitters", "ignition_emitters")]
 texture_repeat = 2
@@ -175,19 +157,8 @@ process_material = SubResource("Process_ignition_sparks")
 material = SubResource("CanvasItemMaterial_add")
 emitting = false
 amount = 10
-sub_emitter = NodePath("../TrailDots")
 lifetime = 0.9
 fixed_fps = 0
 visibility_rect = Rect2(-400, -400, 800, 800)
 local_coords = false
 process_material = SubResource("Process_embers")
-
-[node name="TrailDots" type="GPUParticles2D" parent="."]
-material = SubResource("CanvasItemMaterial_add")
-emitting = false
-amount = 300
-lifetime = 0.5
-fixed_fps = 0
-visibility_rect = Rect2(-400, -400, 800, 800)
-local_coords = false
-process_material = SubResource("Process_trail_dots")

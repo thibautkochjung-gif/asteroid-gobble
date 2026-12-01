@@ -18,7 +18,7 @@ const BalanceMath := preload("res://Ship/balance_math.gd")
 const MARKER_SIZE := Vector2(34.0, 24.0)
 const PULSE_PERIOD: float = 1.6 # s
 const PULSE_MIN_ALPHA: float = 0.55
-const KIND_LETTERS := ["R", "H", "S", "C", "E", "T"] # GameState.Kind order. The computer has no marker on the ship
+const KIND_LETTERS := ["R", "H", "S", "C", "E", "T"] # ModuleCatalog.Kind order. The computer has no marker on the ship
 const KIND_COLORS := [Color(0.38, 0.69, 0.77), Color(0.94, 0.75, 0.29), Color(0.62, 0.84, 0.48), Color(0.78, 0.62, 0.92), Color(0.96, 0.52, 0.3), Color(0.62, 0.72, 0.9)]
 const KIND_TITLES := ["Room", "Hardpoint", "Soft point", "Computer", "Main engine", "RCS set"]
 
@@ -295,7 +295,7 @@ func _apply_view() -> void:
 # --- Markers
 
 
-# Indexed by GameState.Kind. A thruster set has one marker, on its first nozzle.
+# Indexed by ModuleCatalog.Kind. A thruster set has one marker, on its first nozzle.
 func _get_slot_nodes() -> Array:
 	var thrusters: Array = ship.get_node("Thrusters").get_children().filter(func(n: Node) -> bool: return n is Thruster)
 	var mains := thrusters.filter(func(t: Thruster) -> bool: return t.is_main())
@@ -331,7 +331,7 @@ func _build_markers() -> void:
 			marker.text = "%s%d" % [KIND_LETTERS[kind], index + 1]
 			marker.tooltip_text = _get_slot_tooltip(kind, index)
 			marker.size = MARKER_SIZE
-			marker.add_theme_font_size_override(&"font_size", 14)
+			marker.add_theme_font_size_override(&"font_size", HubStyle.COMPACT_BUTTON_SIZE)
 			marker.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			marker.pressed.connect(func() -> void: slot_pressed.emit(kind, index))
 			marker.set_meta(&"slot", Vector2i(kind, index))
@@ -374,9 +374,9 @@ func _refresh_markers() -> void:
 func _get_slot_tooltip(kind: int, index: int) -> String:
 	var slots: Array[int] = [_loadout.rooms, _loadout.hardpoints, _loadout.soft_points, _loadout.computers, _loadout.main_thrusters, _loadout.rcs_thrusters][kind]
 	var type: int = slots[index] if index < slots.size() else ShipLoadout.EMPTY
-	var type_name := "empty" if type == ShipLoadout.EMPTY else GameState.get_type_name(kind, type)
+	var type_name := "empty" if type == ShipLoadout.EMPTY else ModuleCatalog.get_type_name(kind, type)
 
-	if GameState.is_thruster_kind(kind):
+	if ModuleCatalog.is_thruster_kind(kind):
 		return "%s: %s" % [KIND_TITLES[kind], type_name]
 
 	return "%s %d: %s" % [KIND_TITLES[kind], index + 1, type_name]

@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="CellMaterial" format=3]
+
+[ext_resource type="Script" path="res://Asteroids/Materials/cell_material.gd" id="1_mat"]
+
+[resource]
+script = ExtResource("1_mat")
+display_name = "Steel plate"
+color = Color(0.62, 0.67, 0.72, 1)
+value = 50.0

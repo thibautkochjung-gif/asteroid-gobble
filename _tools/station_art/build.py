@@ -58,8 +58,8 @@ for a in (D(192), D(204), D(216)):
 hangar(c, D(142), R_out + 2, 24, 24)
 for a in (D(32), D(96), D(250), D(276)):
 	radiator(c, a, R_out + 1, 26 if a != D(96) else 34)
-for a in (D(62), D(170)):
-	solar(c, a, R_out + 1, 30)
+solar(c, D(62), R_out + 1, 30)
+foundry(c, D(168), R_out + 2, 28, 24)
 for a in (D(18), D(120), D(232), D(290), D(330), D(345)):
 	antenna(c, a, R_out + 1, 9)
 # spokes
@@ -102,6 +102,8 @@ def area_v1(i, n):
 		return "shipyard"
 	if in_range(a, 324, 342):
 		return "office"
+	if in_range(a, 160, 182):
+		return "factory"
 	return None
 
 
@@ -130,14 +132,14 @@ import os as _os
 GD = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "godot_art")
 _os.makedirs(GD, exist_ok=True)
 Image.fromarray(c.img, "RGBA").save(f"{GD}/station.png", optimize=True)
-for a in ("market", "mechanic", "shipyard", "guild", "undock", "office"):
+for a in ("market", "mechanic", "shipyard", "guild", "undock", "office", "factory"):
 	mm = np.zeros((H * K, W * K, 4), np.uint8)
 	mm[c.masks[a]] = (255, 255, 255, 255)
 	Image.fromarray(mm, "RGBA").save(f"{GD}/area_{a}.png", optimize=True)
 	c.save_highlight(a, f"../godot_art/highlight_{a}", scale=K)
 for a in ("market", "mechanic", "shipyard", "guild", "undock"):
 	c.save_highlight(a, f"v1_hl_{a}")
-meta["v1"] = {a: bbox(c.masks[a], 2 // K) for a in ("market", "mechanic", "shipyard", "guild", "office")}
+meta["v1"] = {a: bbox(c.masks[a], 2 // K) for a in ("market", "mechanic", "shipyard", "guild", "office", "factory")}
 meta["v1"]["undock"] = [640 - 70, 360 - 70, 140, 140]
 
 # despun hub, drawn on its own so the page can turn it with the sky

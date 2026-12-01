@@ -198,8 +198,8 @@ func _get_widest_view() -> Rect2:
 	if camera == null:
 		return Rect2()
 
-	var min_zoom: Variant = camera.get(&"min_zoom")
-	var zoom: float = min_zoom if min_zoom is float else fallback_min_zoom
+	var ship_camera := camera as ShipCamera
+	var zoom: float = ship_camera.min_zoom if ship_camera != null else fallback_min_zoom
 	var size := get_viewport().get_visible_rect().size / zoom
 	return Rect2(camera.get_screen_center_position() - size * 0.5, size)
 

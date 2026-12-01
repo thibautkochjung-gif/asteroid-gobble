@@ -81,8 +81,13 @@ func get_status_text() -> String:
 	return "gripping" if not anchors.is_empty() else "free"
 
 
+# Armed and free: how close a rock must be for the pads to grip.
+func get_use_reach() -> float:
+	return reach if anchors.is_empty() else 0.0
+
+
 func get_controls_text() -> String:
-	return "tap: let go" if not anchors.is_empty() else "tap: grip"
+	return "LMB: let go" if not anchors.is_empty() else "LMB: grip"
 
 
 func _on_tap() -> void:

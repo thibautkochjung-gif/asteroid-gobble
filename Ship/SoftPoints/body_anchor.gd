@@ -74,10 +74,8 @@ func _find_chunk_with_cell(tree: SceneTree) -> Asteroid:
 	var best: Asteroid = null
 	var best_distance := FOLLOW_DISTANCE
 
-	for node in tree.get_nodes_in_group(Asteroid.GROUP):
-		var candidate := node as Asteroid
-
-		if candidate == null or not candidate.cells.has(cell):
+	for candidate in Asteroid.find_near(tree, _last_global, FOLLOW_DISTANCE):
+		if not candidate.cells.has(cell):
 			continue
 
 		var distance := candidate.get_cell_global_position(cell).distance_to(_last_global)

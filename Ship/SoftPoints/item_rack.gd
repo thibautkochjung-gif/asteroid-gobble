@@ -51,7 +51,7 @@ func get_status_text() -> String:
 
 
 func get_controls_text() -> String:
-	return "tap: launch"
+	return "LMB: launch"
 
 
 func get_aim_speed() -> float:

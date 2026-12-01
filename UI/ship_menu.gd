@@ -4,7 +4,8 @@ extends CanvasLayer
 # The in-game ship menu. The ship_menu action (J) opens and closes it, Escape closes it, 1-8 pick a tab
 # (physical keys: the same on AZERTY). The game is paused while it's open.
 # Its look comes from the flown hull's brand (MenuSkin): Green screen for Garrow, Livery for Meridian,
-# Vector for Kestrel, Surplus for CDS. When the
+# Vector for Kestrel, Surplus for CDS, Instrument for Halcyon. A skin may add a column on the right
+# of every tab (MenuSkin.make_side_panel: Halcyon's assay), refreshed when the menu opens. When the
 # brand changes between two openings, the whole menu is built again with the new skin.
 # Layout, top to bottom: the band (header and tabs), the stripe, the body (the picked tab), the footer.
 # Each skin paints those four parts (MenuBand, MenuBody, MenuFooter theme variations). A skin with
@@ -19,7 +20,7 @@ extends CanvasLayer
 
 const TAB_KEYS: Array[Key] = [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8]
 const FRAME_SIZE := Vector2(1080.0, 600.0)
-const DIM_COLOR := Color(0.0, 0.0, 0.0, 0.65)
+const SIDE_PANEL_GAP: int = 22 # Between the tab and the skin's side panel
 const TABS_BELOW_GAP: int = 12 # Between the footer and the tabs, when the skin puts them there
 
 @export var ship: RigidBody2D
@@ -38,6 +39,7 @@ var _tabs: Array[ShipMenuTab] = []
 var _tab_buttons: Array[Button] = []
 var _ship_label: Label
 var _frame: PanelContainer
+var _side_panel: Control # The skin's column on the right of every tab, or null (MenuSkin.make_side_panel)
 
 
 func _ready() -> void:
@@ -118,6 +120,9 @@ func _open() -> void:
 	_tab_buttons[0].text = _get_tab_text(0) # Contracts: shows how many are active
 	show_tab(current_tab)
 
+	if _side_panel != null and _side_panel.has_method(&"refresh"):
+		_side_panel.call(&"refresh", self)
+
 
 func _close() -> void:
 	get_tree().paused = false
@@ -149,7 +154,7 @@ func _build(skin: MenuSkin) -> void:
 	add_child(_root)
 
 	var dim := ColorRect.new()
-	dim.color = DIM_COLOR
+	dim.color = style.veil_color
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(dim)
 
@@ -181,7 +186,18 @@ func _build(skin: MenuSkin) -> void:
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(body)
 	var pages := VBoxContainer.new()
-	body.add_child(pages)
+	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_side_panel = style.make_side_panel()
+
+	if _side_panel == null:
+		body.add_child(pages)
+	else:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", SIDE_PANEL_GAP)
+		body.add_child(row)
+		row.add_child(pages)
+		row.add_child(_side_panel)
+		_frame.custom_minimum_size.x = FRAME_SIZE.x + _side_panel.custom_minimum_size.x + SIDE_PANEL_GAP
 
 	for tab in _tabs:
 		tab.menu = self

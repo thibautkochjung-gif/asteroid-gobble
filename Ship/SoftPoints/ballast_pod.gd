@@ -26,6 +26,11 @@ func get_status_text() -> String:
 	return "%.0f mass" % dry_mass
 
 
+# Nothing to aim: the key only jettisons (hold).
+func has_tap_action() -> bool:
+	return false
+
+
 func _on_tap() -> void:
 	say("Ballast: hold the key to drop it")
 

@@ -354,7 +354,9 @@ func get_dust_tell_gem() -> int:
 func get_gem_stones(only_revealed: bool = false) -> Array[Vector2i]:
 	var gem_cells: Dictionary[Vector2i, int] = {}
 
-	for cell in (revealed_ore if only_revealed else cells):
+	var looked_at: Array = revealed_ore.keys() if only_revealed else cells.keys()
+
+	for cell: Vector2i in looked_at:
 		var id: int = cells.get(cell, -1)
 
 		if id >= 0 and CellMaterials.is_gem(id):
@@ -459,6 +461,11 @@ func reveal_ore_near(global_point: Vector2, radius: float) -> int:
 # Valuable ore cells left in this body, seen or not. For the precision scanner's estimate.
 func get_ore_cell_count() -> int:
 	return _ore_count
+
+
+# Water ice cells left, seen or not.
+func get_ice_cell_count() -> int:
+	return _ice_count
 
 
 # Reveals the ore cells (ice included) among these, however deep. For the precision scanner.
@@ -1490,6 +1497,7 @@ static func _sort_in_rows(cell_list: Array) -> Array[Vector2i]:
 
 	for j in keys.size():
 		var key := keys[j]
+		@warning_ignore("integer_division")
 		sorted[j] = Vector2i(key % ROW_KEY_STRIDE - ROW_KEY_OFFSET, key / ROW_KEY_STRIDE - ROW_KEY_OFFSET)
 
 	return sorted

@@ -41,27 +41,27 @@ static func create_for_beacon(record: BeaconRecord) -> DropQuote:
 # The line fare at this depth: drop_fare_top over the shallow part of the belt
 # (drop_fare_flat_share of the reference depth), then quadratic up to drop_fare_reference at the
 # reference depth. Past it, the same slope plus a gentler square, up to drop_fare_bottom at the far edge.
-static func get_fare(depth: float) -> float:
+static func get_fare(at_depth: float) -> float:
 	var economy := GameState.ECONOMY
 	var belt := economy.belt
-	var reference := belt.reference_depth_km
-	var flat_depth := reference * economy.drop_fare_flat_share
-	depth = clampf(depth, 0.0, belt.depth_km)
+	var reference_km := belt.reference_depth_km
+	var flat_depth := reference_km * economy.drop_fare_flat_share
+	var depth_km := clampf(at_depth, 0.0, belt.depth_km)
 
-	if depth <= flat_depth or flat_depth >= reference:
+	if depth_km <= flat_depth or flat_depth >= reference_km:
 		return economy.drop_fare_top
 
 	var rise := economy.drop_fare_reference - economy.drop_fare_top
-	var ramp := reference - flat_depth
+	var ramp := reference_km - flat_depth
 
-	if depth <= reference:
-		var past := (depth - flat_depth) / ramp
+	if depth_km <= reference_km:
+		var past := (depth_km - flat_depth) / ramp
 		return economy.drop_fare_top + rise * past * past
 
 	# Slope at the reference depth, so the curve doesn't kink there.
 	var slope := 2.0 * rise / ramp
-	var beyond := depth - reference
-	var span := belt.depth_km - reference
+	var beyond := depth_km - reference_km
+	var span := belt.depth_km - reference_km
 	var curve := maxf((economy.drop_fare_bottom - economy.drop_fare_reference - slope * span) / (span * span), 0.0)
 	return economy.drop_fare_reference + slope * beyond + curve * beyond * beyond
 

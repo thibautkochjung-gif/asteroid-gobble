@@ -2,7 +2,8 @@ extends Control
 
 # The station screen: Union Ring Four, seen from above. Each service is a part of the station the
 # player hovers and clicks: the exchange (market), the repair hangar (mechanic), the drydock (ship
-# yard), the guild tower, the captain's office next to Berth 6 and the hub at the centre (undock).
+# yard), the guild tower, the captain's office next to Berth 6, the fabrication deck (factories) and
+# the hub at the centre (undock).
 # Callout tags name each one and show something useful.
 # The office opens a screen of its own over the map (OfficeScreen), whose objects open the office
 # panel (OfficePanel).
@@ -21,7 +22,7 @@ extends Control
 #
 # Debug builds: F9 gives 10,000 cr, F10 starts a new game.
 
-const STAGE_SIZE := Vector2(1280.0, 720.0)
+const STAGE_SIZE := HubStyle.STAGE_SIZE
 const SKY_SCALE: float = 2.0 # Stage px per sky image pixel. The station art is 1:1
 const CENTER := Vector2(640.0, 360.0)
 const TRAFFIC_OUTER_RADIUS: float = 1350.0 # px from the centre. Traffic reaches this far, for wide windows
@@ -57,6 +58,7 @@ const AREAS := {
 	&"guild": { "name": "MINING GUILD", "tag": Rect2(930, 96, 330, 58), "anchor": Vector2(803, 156) },
 	&"undock": { "name": "UNDOCK", "tag": Rect2(880, 630, 330, 58), "anchor": Vector2(660, 380) },
 	&"office": { "name": "CAPTAIN'S OFFICE", "tag": Rect2(1000, 220, 260, 58), "anchor": Vector2(858, 260) },
+	&"factory": { "name": "FABRICATION DECK", "tag": Rect2(24, 400, 260, 58), "anchor": Vector2(352, 421) },
 }
 
 var _ui: Dictionary[StringName, Dictionary] = {} # Area id -> { highlight, tag, line, status }
@@ -105,6 +107,7 @@ func _ready() -> void:
 	GameState.loadout_changed.connect(_refresh_status)
 	GameState.guild_changed.connect(_refresh_status)
 	GameState.office_changed.connect(_refresh_status)
+	GameState.factories_changed.connect(_refresh_status)
 	_refresh_status()
 
 	if not GameState.last_report.is_empty():
@@ -158,15 +161,14 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _fit_stage() -> void:
 	var view := get_viewport_rect().size
-	var scale_factor := minf(view.x / STAGE_SIZE.x, view.y / STAGE_SIZE.y)
+	var scale_factor := HubStyle.get_stage_scale(view)
 	stage.scale = Vector2(scale_factor, scale_factor)
 	stage.position = (view - STAGE_SIZE * scale_factor) * 0.5
 
 	# Fonts are rasterized for the window's stretch only, not for the stage's scale on top of it:
 	# scaled afterwards, letters lose or double pixel columns and look thin in places. Telling the
 	# viewport the real scale (screen px per stage px) rasterizes them at the size they're shown.
-	var screen_per_view := float(get_window().size.x) / view.x
-	get_viewport().oversampling_override = scale_factor * screen_per_view
+	HubStyle.sharpen_text(get_viewport(), scale_factor)
 
 	# The header (station name, credits, debug hint) covers the whole screen rather than the stage,
 	# so its parts sit in the screen's corners when the window isn't 16:9.
@@ -330,23 +332,23 @@ func _build_areas() -> void:
 		text.position = Vector2(12.0, 5.0)
 		text.add_theme_constant_override(&"separation", 0)
 		tag.add_child(text)
-		var title := HubStyle.strong(data.name, 20, HubStyle.GOOD)
+		var title := HubStyle.strong(data.name, HubStyle.HEADING_SIZE, HubStyle.GOOD)
 		text.add_child(title)
-		var status := HubStyle.label("", 15, HubStyle.TEXT)
+		var status := HubStyle.label("", HubStyle.BODY_SIZE, HubStyle.TEXT)
 		text.add_child(status)
 
 		_ui[id] = { "highlight": highlight, "tag": tag, "lines": [line, marker], "title": title, "status": status }
 
 
 func _build_header() -> void:
-	_title_label = HubStyle.strong("UNION RING FOUR", 34, HubStyle.TEXT)
+	_title_label = HubStyle.strong("UNION RING FOUR", HubStyle.DISPLAY_SIZE, HubStyle.TEXT)
 	_title_label.position = Vector2(24.0, 14.0)
 	_title_label.add_theme_color_override(&"font_shadow_color", Color.BLACK)
 	_title_label.add_theme_constant_override(&"shadow_offset_x", 3)
 	_title_label.add_theme_constant_override(&"shadow_offset_y", 3)
 	header.add_child(_title_label)
 
-	_subtitle_label = HubStyle.label("", 16, HubStyle.DIM)
+	_subtitle_label = HubStyle.label("", HubStyle.BODY_SIZE, HubStyle.DIM)
 	_subtitle_label.position = Vector2(26.0, 58.0)
 	header.add_child(_subtitle_label)
 	_set_header_place(false)
@@ -361,12 +363,12 @@ func _build_header() -> void:
 	plate.offset_right = -24.0
 	plate.offset_left = -24.0 - plate.custom_minimum_size.x
 	plate.offset_top = 18.0
-	_credits_label = HubStyle.strong("", 24, HubStyle.GOOD)
+	_credits_label = HubStyle.strong("", HubStyle.HEADING_SIZE, HubStyle.GOOD)
 	_credits_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	plate.add_child(_credits_label)
 
 	if OS.is_debug_build():
-		var hint := HubStyle.label("Debug: F9 +10,000 cr · F10 new game · F7 screen shape", 13, HubStyle.DIM)
+		var hint := HubStyle.label("Debug: F9 +10,000 cr · F10 new game · F7 screen shape", HubStyle.SMALL_SIZE, HubStyle.DIM)
 		header.add_child(hint)
 		hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 		hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -400,6 +402,32 @@ func _refresh_status() -> void:
 	_ui[&"undock"].status.text = "Hub lift · mothership turns at %d km" % roundi(GameState.get_next_route().turnaround.x)
 	_ui[&"office"].status.text = "Debt %s" % HubStyle.format_credits(GameState.debt) if GameState.debt > 0 else "Charts, newsletter, tips, credit, notes"
 	_ui[&"office"].status.add_theme_color_override(&"font_color", HubStyle.BAD if GameState.debt > 0 else HubStyle.TEXT)
+	_refresh_factory_status()
+
+
+# Locked, a factory to lease, or how many factories are short of inputs for the next run.
+func _refresh_factory_status() -> void:
+	var status: Label = _ui[&"factory"].status
+	var factories := GameState.factories
+	var needed := GameState.ECONOMY.factory_rank
+	var short := 0
+
+	for factory in factories.list:
+		var recipe := factories.get_factory_recipe(factory)
+
+		if recipe != null and Factories.get_missing_input(recipe, GameState.storage) >= 0:
+			short += 1
+
+	if GameState.get_guild_rank() < needed:
+		status.text = "Opens at guild rank %s" % GuildPanel.ROMAN[needed - 1]
+	elif factories.list.is_empty():
+		status.text = "Lease a factory · %s" % HubStyle.format_credits(factories.get_next_lease_price())
+	elif short > 0:
+		status.text = "%d short of inputs" % short
+	else:
+		status.text = "%d factor%s ready" % [factories.list.size(), "y" if factories.list.size() == 1 else "ies"]
+
+	status.add_theme_color_override(&"font_color", HubStyle.BAD if short > 0 else HubStyle.TEXT)
 
 
 func _on_hover(id: StringName) -> void:
@@ -441,6 +469,8 @@ func _open(id: StringName) -> void:
 			_show_panel(id, GuildPanel.new())
 		&"office":
 			_open_office()
+		&"factory":
+			_show_panel(id, FactoryPanel.new())
 		_:
 			_show_panel(id, ServicePanel.new(id, title))
 
@@ -573,15 +603,15 @@ func _show_new_notes() -> void:
 	if notes.size() > 1:
 		top.add_child(HubStyle.caption("+%d more" % (notes.size() - 1)))
 
-	column.add_child(HubStyle.strong(note.title, 17))
+	column.add_child(HubStyle.strong(note.title, HubStyle.SUBHEAD_SIZE))
 
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override(&"separation", 12)
 	column.add_child(bottom)
-	var hint := HubStyle.label("Read it in the captain's office.", 14, HubStyle.DIM)
+	var hint := HubStyle.label("Read it in the captain's office.", HubStyle.SMALL_SIZE, HubStyle.DIM)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom.add_child(hint)
-	var open := HubStyle.button("Open notes", 14)
+	var open := HubStyle.button("Open notes", HubStyle.COMPACT_BUTTON_SIZE)
 	open.custom_minimum_size.x = 110.0
 	open.pressed.connect(_open_notes.bind(last.x))
 	bottom.add_child(open)

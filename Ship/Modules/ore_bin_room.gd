@@ -106,11 +106,17 @@ func count_material(material_ids: Array[int]) -> int:
 
 
 # What the cells are worth once sold: CellMaterials.Id of the ore -> units.
+# With the station's factories set to keep rock (Factories.keeps_rock), a rock cell docks as one
+# unit of its own rock, for the factories, instead of traces of its asteroid's ore.
 func get_ore_value() -> Dictionary[int, float]:
 	var value: Dictionary[int, float] = {}
+	var keeps_rock := GameState.factories.keeps_rock
 
 	for entry in contents:
-		value[entry.y] = value.get(entry.y, 0.0) + get_cell_units(entry.x)
+		if keeps_rock and CellMaterials.is_rock(entry.x):
+			value[entry.x] = value.get(entry.x, 0.0) + 1.0
+		else:
+			value[entry.y] = value.get(entry.y, 0.0) + get_cell_units(entry.x)
 
 	return value
 

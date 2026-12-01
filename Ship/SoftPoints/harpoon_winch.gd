@@ -3,7 +3,7 @@ extends SoftPoint
 
 # Fires a harpoon on a cable, outward from the mount. It sticks in the first rock cell or prop on
 # its path. Then the cable is a rope: slack until it's stretched, then it pulls both ends.
-# - tap: fire. Tap again (hooked or flying): let go, and the winch takes the harpoon back.
+# - key, then LMB: fire. Again (hooked or flying): let go, and the winch takes the harpoon back.
 # - hold, while hooked: reel in. The rope shortens and pulls the catch toward the ship, and the ship
 #   toward the catch. Mounted on a side, a heavy catch also turns the ship.
 # The hook follows its cell when the rock is cut (BodyAnchor). If the cell is destroyed, it comes
@@ -78,11 +78,16 @@ func is_engaged() -> bool:
 func get_controls_text() -> String:
 	match state:
 		State.STOWED:
-			return "tap: fire"
+			return "LMB: fire"
 		State.HOOKED:
-			return "tap: let go  hold: reel in"
+			return "LMB: let go  hold: reel in"
 
-	return "tap: let go"
+	return "LMB: let go"
+
+
+# Reeling in: only with a rock on the line. Otherwise holding the key keeps the aim up.
+func has_hold_action() -> bool:
+	return state == State.HOOKED
 
 
 func get_aim_speed() -> float:

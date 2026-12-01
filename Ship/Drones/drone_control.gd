@@ -14,7 +14,8 @@ extends Node2D
 #
 # Drone mode: hold drone_mode (V). The hardpoints let go of the mouse buttons meanwhile:
 # LMB paints marks on the rock under the cursor, RMB rubs them out. Marks are drawn on the rocks.
-# A piece that breaks off a rock loses its marks: mark it again.
+# A piece that breaks off a rock loses its marks: mark it again. On a hull with cutter drones
+# (CutterRig), drone mode belongs to the cutters: there, the mules only fetch.
 #
 # This node draws in the field's space (top_level), over the rocks.
 #
@@ -216,6 +217,10 @@ func get_hull_rect() -> Rect2:
 func _update_drone_mode() -> void:
 	var wants := InputMap.has_action(ACTION) and Input.is_action_pressed(ACTION) and not get_tree().paused and not get_bays().is_empty()
 
+	# A hull with cutter drones (the Lyre) gives drone mode to them: its mules only fetch
+	if rooms.ship != null and rooms.ship.has_node(^"CutterRig"):
+		wants = false
+
 	if wants != is_drone_mode:
 		is_drone_mode = wants
 		_hint.visible = wants
@@ -345,9 +350,7 @@ func _find_fetch_targets(bay: MuleBayRoom) -> Array[Asteroid]:
 	var taken := _get_taken_chunks()
 	var skipped: Array = bay.get_settings().get("skipped", [])
 
-	for node in get_tree().get_nodes_in_group(Asteroid.GROUP):
-		var chunk := node as Asteroid
-
+	for chunk in Asteroid.find_near(get_tree(), ship.global_position, FETCH_RANGE):
 		if chunk.field_id >= 0 or chunk.cells.size() > hangar.max_chunk_cells or chunk.is_queued_for_deletion():
 			continue
 

@@ -20,6 +20,10 @@ extends Node
 # The office (Hub/Office): debt on a credit line (interest added at each undock), the market
 # newsletter (Newsletter), the cartography level (sharper drop map) and prospectors' tips
 # (Prospecting).
+#
+# Factories (Economy/Factories): leased at the fabrication deck from guild rank II. They work from
+# the station bay (storage) only while a run is under way and the game isn't paused: _process
+# advances them, pays their staff and sends their messages to the cockpit (factory_message).
 
 signal credits_changed
 signal storage_changed
@@ -28,8 +32,8 @@ signal loadout_changed
 signal guild_changed
 signal office_changed
 signal field_notes_unlocked # New notes were added to new_notes
-
-enum Kind { ROOM, HARDPOINT, SOFT_POINT, COMPUTER, MAIN_THRUSTER, RCS_THRUSTER }
+signal factories_changed
+signal factory_message(text: String) # For the cockpit terminal: a factory ran out of something
 
 const ECONOMY: EconomyConfig = preload("res://Economy/economy.tres")
 const SAVE_PATH: String = "user://save.json"
@@ -59,6 +63,7 @@ var newsletter := Newsletter.new()
 var prospecting := Prospecting.create()
 var sold: Dictionary[int, float] = {} # CellMaterials.Id -> units ever sold or delivered (gem cells for gems). Unlocks the field notes (OreTraits)
 var new_notes: Array[Vector2i] = [] # Notes unlocked and not shown yet: x = ore id, y = note index. Not saved
+var factories := Factories.new() # Saved under "factories"
 
 var loadout: ShipLoadout:
 	get:
@@ -105,6 +110,21 @@ func _ready() -> void:
 		new_game()
 
 
+# Factories only work while the player is out in the belt. The tree pauses with the pause menu
+# and the ship menu, and this node with it.
+func _process(delta: float) -> void:
+	if not is_run_active or factories.list.is_empty():
+		return
+
+	var result := factories.advance(delta, storage, credits)
+
+	if result.wages > 0:
+		charge(result.wages)
+
+	for text: String in result.messages:
+		factory_message.emit(text)
+
+
 func new_game() -> void:
 	credits = ECONOMY.starting_credits
 	storage.clear()
@@ -125,6 +145,7 @@ func new_game() -> void:
 	new_notes.clear()
 	prospecting = Prospecting.create()
 	prospecting.refresh(run_count)
+	factories = Factories.new()
 	FieldChanges.erase_all()
 	is_run_active = false
 	save_game()
@@ -133,6 +154,7 @@ func new_game() -> void:
 	prices_changed.emit()
 	loadout_changed.emit()
 	office_changed.emit()
+	factories_changed.emit()
 
 
 # --- Money
@@ -226,16 +248,41 @@ func sell(ore_id: int, units: float) -> int:
 	return revenue
 
 
+# Leaves the inputs of the factories' recipes in the bay, and rock (the exchange doesn't buy it).
 func sell_all() -> int:
 	var total := 0
 
-	for ore_id in storage.keys():
+	for ore_id in _get_sell_all_ids():
 		total += sell(ore_id, storage[ore_id])
 
 	for gem_id in CellMaterials.GEMS:
 		total += sell_gems(gem_id)
 
 	return total
+
+
+# What sell_all() would pay.
+func get_sell_all_value() -> int:
+	var total := 0
+
+	for ore_id in _get_sell_all_ids():
+		total += get_sale_quote(ore_id, storage[ore_id]).revenue
+
+	for gem_id in CellMaterials.GEMS:
+		total += get_gems_quote(gem_id)
+
+	return total
+
+
+func _get_sell_all_ids() -> Array[int]:
+	var ids: Array[int] = []
+	var kept := factories.get_inputs_in_use()
+
+	for ore_id in storage:
+		if CellMaterials.EXCHANGE.has(ore_id) and not kept.has(ore_id):
+			ids.append(ore_id)
+
+	return ids
 
 
 # --- Gems: sold one stone at a time, whole (Market.get_gem_quote)
@@ -356,9 +403,26 @@ func get_beacon_capacity() -> int:
 
 
 # The player pays up to the repair floor (the last run's insurance covers the rest), or to 100%.
+# Worn cutter drones (the Lyre's) are rebuilt at the same time, always at the player's cost.
 func get_repair_cost() -> int:
 	var paid_to := minf(loadout.repair_floor, 1.0)
-	return ceili(get_hull().price * maxf(paid_to - hull_ratio, 0.0) * ECONOMY.repair_cost_ratio)
+	var hull_cost := get_hull().price * maxf(paid_to - hull_ratio, 0.0) * ECONOMY.repair_cost_ratio
+	return ceili(hull_cost + get_cutter_wear_total() * ECONOMY.cutter_repair_price)
+
+
+# Sum of the cutter drones' wear: 1 = one drone fully worn.
+func get_cutter_wear_total() -> float:
+	var total := 0.0
+
+	for wear in loadout.cutter_wear:
+		total += wear
+
+	return total
+
+
+# Something for the mechanic to fix: the hull, or worn cutters.
+func has_repairs() -> bool:
+	return hull_ratio < 1.0 or get_cutter_wear_total() > 0.0
 
 
 func needs_repair() -> bool:
@@ -369,12 +433,13 @@ func needs_repair() -> bool:
 func repair_hull() -> bool:
 	var cost := get_repair_cost()
 
-	if hull_ratio >= 1.0 or not can_afford(cost):
+	if not has_repairs() or not can_afford(cost):
 		return false
 
 	# Hull first: charge() emits credits_changed, and the screens refresh on it
 	hull_ratio = 1.0
 	loadout.repair_floor = 1.0
+	loadout.cutter_wear.fill(0.0)
 	charge(cost)
 	save_game()
 	return true
@@ -481,21 +546,10 @@ static func _sum_stock_thrust(ship: Node, is_main: bool) -> float:
 	return total
 
 
-# Main engines and RCS sets are bought for one hull and sold back when swapped, as rooms are:
-# their price comes from the hull's own stock set.
-static func is_thruster_kind(kind: Kind) -> bool:
-	return kind == Kind.MAIN_THRUSTER or kind == Kind.RCS_THRUSTER
-
-
-# Kinds whose old module is sold back when replaced, instead of going to the spares.
-static func is_sold_back(kind: Kind) -> bool:
-	return kind == Kind.ROOM or is_thruster_kind(kind)
-
-
 # A thruster set's price on a hull: its stock thrust × credits per thrust × the model's ratio.
-func get_thruster_price(kind: Kind, type: int, hull_id: StringName = &"") -> int:
+func get_thruster_price(kind: ModuleCatalog.Kind, type: int, hull_id: StringName = &"") -> int:
 	var layout := get_hull_layout(hull_id)
-	var is_main := kind == Kind.MAIN_THRUSTER
+	var is_main := kind == ModuleCatalog.Kind.MAIN_THRUSTER
 	var thrust: float = layout.main_thrust if is_main else layout.rcs_thrust
 	var per_thrust := ECONOMY.main_thruster_price_per_thrust if is_main else ECONOMY.rcs_thruster_price_per_thrust
 	return roundi(thrust * per_thrust * ThrusterModel.load_type(type).price_ratio)
@@ -516,72 +570,72 @@ static func _get_fixed_flags(fixed_slots: Array[int], count: int) -> Array[bool]
 
 # True if the slot holds a module that comes with the hull (the Commuter's computer, the Harvester's
 # smelter, the Harrier's discombobulator): the mechanic can't swap it or sell it.
-func is_slot_fixed(kind: Kind, slot_index: int) -> bool:
-	if kind == Kind.COMPUTER:
+func is_slot_fixed(kind: ModuleCatalog.Kind, slot_index: int) -> bool:
+	if kind == ModuleCatalog.Kind.COMPUTER:
 		return get_hull().integrated_computer
 
 	var fixed := _get_fixed_list(get_hull_layout(), kind)
 	return slot_index < fixed.size() and fixed[slot_index]
 
 
-static func _get_fixed_list(layout: Dictionary, kind: Kind) -> Array[bool]:
+static func _get_fixed_list(layout: Dictionary, kind: ModuleCatalog.Kind) -> Array[bool]:
 	match kind:
-		Kind.ROOM:
+		ModuleCatalog.Kind.ROOM:
 			return layout.fixed_rooms
-		Kind.HARDPOINT:
+		ModuleCatalog.Kind.HARDPOINT:
 			return layout.fixed_hardpoints
-		Kind.SOFT_POINT:
+		ModuleCatalog.Kind.SOFT_POINT:
 			return layout.fixed_soft_points
 
 	return []
 
 
-func get_slots(kind: Kind) -> Array[int]:
+func get_slots(kind: ModuleCatalog.Kind) -> Array[int]:
 	match kind:
-		Kind.ROOM:
+		ModuleCatalog.Kind.ROOM:
 			return loadout.rooms
-		Kind.HARDPOINT:
+		ModuleCatalog.Kind.HARDPOINT:
 			return loadout.hardpoints
-		Kind.COMPUTER:
+		ModuleCatalog.Kind.COMPUTER:
 			return loadout.computers
-		Kind.MAIN_THRUSTER:
+		ModuleCatalog.Kind.MAIN_THRUSTER:
 			return loadout.main_thrusters
-		Kind.RCS_THRUSTER:
+		ModuleCatalog.Kind.RCS_THRUSTER:
 			return loadout.rcs_thrusters
 
 	return loadout.soft_points
 
 
 # Room prices scale with the slot's area. slot_index is only used for rooms.
-func get_module_price(kind: Kind, type: int, slot_index: int = 0) -> int:
+func get_module_price(kind: ModuleCatalog.Kind, type: int, slot_index: int = 0) -> int:
 	match kind:
-		Kind.ROOM:
+		ModuleCatalog.Kind.ROOM:
 			var size: Vector2 = get_hull_layout().room_sizes[slot_index]
 			return roundi(ECONOMY.room_prices.get(type, 0) * size.x * size.y / ECONOMY.room_reference_area)
-		Kind.HARDPOINT:
+		ModuleCatalog.Kind.HARDPOINT:
 			return ECONOMY.hardpoint_prices.get(type, 0)
-		Kind.COMPUTER:
+		ModuleCatalog.Kind.COMPUTER:
 			return ECONOMY.computer_prices.get(type, 0)
-		Kind.MAIN_THRUSTER, Kind.RCS_THRUSTER:
+		ModuleCatalog.Kind.MAIN_THRUSTER, ModuleCatalog.Kind.RCS_THRUSTER:
 			return get_thruster_price(kind, type)
 
 	return ECONOMY.soft_point_prices.get(type, 0)
 
 
 # False for a room with a hatch (Room.NEEDS_OPENING) in a slot that isn't on the hull's edge.
-func can_fit_in_slot(kind: Kind, slot_index: int, type: int) -> bool:
-	if kind != Kind.ROOM or type == ShipLoadout.EMPTY or not Room.needs_opening(type):
+func can_fit_in_slot(kind: ModuleCatalog.Kind, slot_index: int, type: int) -> bool:
+	if kind != ModuleCatalog.Kind.ROOM or type == ShipLoadout.EMPTY or not Room.needs_opening(type):
 		return true
 
 	return get_hull_layout().room_openings[slot_index]
 
 
 # False for modules the mechanic doesn't sell: a computer with no price only comes built into a hull.
-func is_for_sale(kind: Kind, type: int) -> bool:
-	if NATIVE_ONLY.get(kind, []).has(type):
+func is_for_sale(kind: ModuleCatalog.Kind, type: int) -> bool:
+	if ModuleCatalog.NATIVE_ONLY.get(kind, []).has(type):
 		return false
 
-	if kind == Kind.COMPUTER:
+	if kind == ModuleCatalog.Kind.COMPUTER:
 		return ECONOMY.computer_prices.has(type)
 
 	return true
@@ -589,14 +643,14 @@ func is_for_sale(kind: Kind, type: int) -> bool:
 
 # Modules are always in perfect condition for now (part damage isn't kept between runs), so this is
 # the full sell-back rate. It will drop with wear once parts keep their damage.
-func get_module_sell_price(kind: Kind, type: int, slot_index: int = 0) -> int:
+func get_module_sell_price(kind: ModuleCatalog.Kind, type: int, slot_index: int = 0) -> int:
 	return roundi(get_module_price(kind, type, slot_index) * ECONOMY.sell_back_rate)
 
 
 func get_fitted_value() -> int:
 	var total := 0
 
-	for kind in Kind.values():
+	for kind in ModuleCatalog.Kind.values():
 		var slots := get_slots(kind)
 
 		for i in slots.size():
@@ -606,20 +660,20 @@ func get_fitted_value() -> int:
 	return total
 
 
-func get_spare_count(kind: Kind, type: int) -> int:
+func get_spare_count(kind: ModuleCatalog.Kind, type: int) -> int:
 	return spares.get(_spare_key(kind, type), 0)
 
 
 # What fit() would cost (negative: the player gets money back).
 # Rooms and thruster sets: the new one is bought for this slot, the old one is sold back.
 # Other modules: taken from the spares if there's one, else bought. The old one goes to the spares.
-func get_fit_cost(kind: Kind, slot_index: int, type: int) -> int:
+func get_fit_cost(kind: ModuleCatalog.Kind, slot_index: int, type: int) -> int:
 	var current: int = get_slots(kind)[slot_index]
 
 	if current == type:
 		return 0
 
-	if is_sold_back(kind):
+	if ModuleCatalog.is_sold_back(kind):
 		var cost := get_module_price(kind, type, slot_index) if type != ShipLoadout.EMPTY else 0
 
 		if current != ShipLoadout.EMPTY:
@@ -647,14 +701,14 @@ func set_ballast_mass(slot_index: int, ballast_mass: float) -> void:
 
 # Puts `type` in the slot (ShipLoadout.EMPTY clears it). Returns false if the player can't pay.
 # `ballast_mass`: the weight of a ballast pod put on the mount (negative: the mount's current weight, or the default).
-func fit(kind: Kind, slot_index: int, type: int, ballast_mass: float = -1.0) -> bool:
+func fit(kind: ModuleCatalog.Kind, slot_index: int, type: int, ballast_mass: float = -1.0) -> bool:
 	var slots := get_slots(kind)
 	var current: int = slots[slot_index]
 
 	if current == type:
 		return true
 
-	if type == ShipLoadout.EMPTY and (kind == Kind.COMPUTER or is_thruster_kind(kind)): # A ship always has a computer and thrusters
+	if type == ShipLoadout.EMPTY and (kind == ModuleCatalog.Kind.COMPUTER or ModuleCatalog.is_thruster_kind(kind)): # A ship always has a computer and thrusters
 		return false
 
 	if is_slot_fixed(kind, slot_index) or not can_fit_in_slot(kind, slot_index, type):
@@ -670,7 +724,7 @@ func fit(kind: Kind, slot_index: int, type: int, ballast_mass: float = -1.0) -> 
 	elif cost < 0:
 		earn(-cost)
 
-	if not is_sold_back(kind):
+	if not ModuleCatalog.is_sold_back(kind):
 		if current != ShipLoadout.EMPTY:
 			_add_spare(kind, current, 1)
 
@@ -679,9 +733,9 @@ func fit(kind: Kind, slot_index: int, type: int, ballast_mass: float = -1.0) -> 
 
 	slots[slot_index] = type
 
-	if kind == Kind.SOFT_POINT and type == SoftPoint.Type.BALLAST:
+	if kind == ModuleCatalog.Kind.SOFT_POINT and type == SoftPoint.Type.BALLAST:
 		loadout.ballast_masses[slot_index] = ballast_mass if ballast_mass > 0.0 else get_ballast_mass(slot_index)
-	elif kind == Kind.SOFT_POINT:
+	elif kind == ModuleCatalog.Kind.SOFT_POINT:
 		loadout.ballast_masses.erase(slot_index)
 
 	save_game()
@@ -689,7 +743,7 @@ func fit(kind: Kind, slot_index: int, type: int, ballast_mass: float = -1.0) -> 
 	return true
 
 
-func sell_spare(kind: Kind, type: int) -> void:
+func sell_spare(kind: ModuleCatalog.Kind, type: int) -> void:
 	if get_spare_count(kind, type) <= 0:
 		return
 
@@ -699,110 +753,7 @@ func sell_spare(kind: Kind, type: int) -> void:
 	loadout_changed.emit()
 
 
-# Modules that only exist built into a hull: the mechanic never sells them.
-const NATIVE_ONLY := {
-	Kind.HARDPOINT: [HardpointWeapon.Type.DISCOMBOBULATOR, HardpointWeapon.Type.RAM_DOORS],
-	Kind.SOFT_POINT: [SoftPoint.Type.MAGNETIC_PICKER],
-}
-
-# How the mechanic's lists group each kind's types. Saves store the type numbers, so moving a type
-# between groups or renaming a group is safe. A type left out of every group shows under "Other".
-const TYPE_GROUPS := {
-	Kind.ROOM: [
-		["Smelting", [Room.Type.SMELTER, Room.Type.FLASH_SMELTER, Room.Type.RECLAIM_SMELTER]],
-		["Storage", [Room.Type.ORE_BIN, Room.Type.INGOT_HOLD, Room.Type.FUEL_TANK, Room.Type.AMMO]],
-		["Transfer", [Room.Type.CACHE_CHUTE, Room.Type.MULE_BAY]],
-		["Workshop", [Room.Type.FAB_SHOP, Room.Type.REPAIR, Room.Type.ICE_STILL]],
-		["Survey", [Room.Type.SOUNDING, Room.Type.SPECIMEN]],
-		["Navigation", [Room.Type.GYRO]],
-	],
-	Kind.HARDPOINT: [
-		["Mining", [HardpointWeapon.Type.LASER, HardpointWeapon.Type.DRILL, HardpointWeapon.Type.GRABBER, HardpointWeapon.Type.HYDRAULIC_SPLITTER]],
-		["Scanning", [HardpointWeapon.Type.SCANNER, HardpointWeapon.Type.PRECISION_SCANNER]],
-		["Tractor beams", [HardpointWeapon.Type.TRACTOR_BEAM, HardpointWeapon.Type.HEAVY_TRACTOR_BEAM, HardpointWeapon.Type.SMART_TRACTOR_BEAM]],
-		["Combat", [HardpointWeapon.Type.PROJECTILE_LAUNCHER, HardpointWeapon.Type.PLASMA_GUN, HardpointWeapon.Type.NET_LAUNCHER, HardpointWeapon.Type.BREACHING_LANCE, HardpointWeapon.Type.DEFLECTOR_PROW]],
-	],
-	Kind.SOFT_POINT: [
-		["Cargo", [SoftPoint.Type.INGOT_CANISTER, SoftPoint.Type.ORE_CANISTER, SoftPoint.Type.CACHE_BUOY]],
-		["Supplies", [SoftPoint.Type.DROP_TANK, SoftPoint.Type.AMMO_BOX, SoftPoint.Type.FLARE_RACK]],
-		["Survey", [SoftPoint.Type.PROBE_RACK, SoftPoint.Type.BEACON_RACK]],
-		["Tools", [SoftPoint.Type.ROCK_BOLTER, SoftPoint.Type.HARPOON, SoftPoint.Type.CHARGE_RACK, SoftPoint.Type.MAGNETIC_CLAMP]],
-		["Ballast", [SoftPoint.Type.BALLAST]],
-	],
-	Kind.COMPUTER: [
-		["Flight computer", [ComputerModule.Type.BASIC, ComputerModule.Type.TRIM, ComputerModule.Type.TRAJECTORY]],
-	],
-	Kind.MAIN_THRUSTER: [
-		["Standard", [ThrusterModel.Type.STOCK, ThrusterModel.Type.ECON, ThrusterModel.Type.HAMMER, ThrusterModel.Type.BREACHER, ThrusterModel.Type.ARIA]],
-		["Special", [ThrusterModel.Type.ION, ThrusterModel.Type.VECTOR, ThrusterModel.Type.BRAKEMAN]],
-	],
-	Kind.RCS_THRUSTER: [
-		["Standard", [ThrusterModel.Type.STOCK, ThrusterModel.Type.ECON, ThrusterModel.Type.HAMMER, ThrusterModel.Type.BREACHER, ThrusterModel.Type.ARIA]],
-		["Special", [ThrusterModel.Type.PLATED, ThrusterModel.Type.KETTLE]],
-	],
-}
-
-
-# The groups of a kind, as [name, types] pairs, in display order.
-static func get_type_groups(kind: Kind) -> Array:
-	var all_types := get_types(kind)
-	var groups := []
-	var placed := []
-
-	for group in TYPE_GROUPS.get(kind, []):
-		var types := []
-
-		for type in group[1]:
-			if all_types.has(type):
-				types.append(type)
-				placed.append(type)
-
-		groups.append([group[0], types])
-
-	var rest := []
-
-	for type in all_types:
-		if not placed.has(type):
-			rest.append(type)
-
-	if not rest.is_empty():
-		groups.append(["Other", rest])
-
-	return groups
-
-
-static func get_type_name(kind: Kind, type: int) -> String:
-	match kind:
-		Kind.ROOM:
-			return Room.TYPE_NAMES.get(type, "?")
-		Kind.HARDPOINT:
-			return HardpointWeapon.TYPE_NAMES.get(type, "?")
-		Kind.COMPUTER:
-			return ComputerModule.load_type(type).display_name
-		Kind.MAIN_THRUSTER, Kind.RCS_THRUSTER:
-			return ThrusterModel.load_type(type).display_name
-
-	return SoftPoint.TYPE_NAMES.get(type, "?")
-
-
-# Every type of that kind, by number. Not always 0 to n - 1: a removed type leaves a gap (SoftPoint.Type).
-static func get_types(kind: Kind) -> Array:
-	match kind:
-		Kind.ROOM:
-			return Room.Type.values()
-		Kind.HARDPOINT:
-			return HardpointWeapon.Type.values()
-		Kind.COMPUTER:
-			return ComputerModule.Type.values()
-		Kind.MAIN_THRUSTER:
-			return ThrusterModel.get_types_for(true)
-		Kind.RCS_THRUSTER:
-			return ThrusterModel.get_types_for(false)
-
-	return SoftPoint.Type.values()
-
-
-func _spare_key(kind: Kind, type: int) -> String:
+func _spare_key(kind: ModuleCatalog.Kind, type: int) -> String:
 	return "%d:%d" % [kind, type]
 
 
@@ -810,13 +761,13 @@ func _spare_key(kind: Kind, type: int) -> String:
 func _is_known_spare(key: String) -> bool:
 	var parts := key.split(":")
 
-	if parts.size() != 2 or not Kind.values().has(int(parts[0])):
+	if parts.size() != 2 or not ModuleCatalog.Kind.values().has(int(parts[0])):
 		return false
 
-	return get_types(int(parts[0]) as Kind).has(int(parts[1]))
+	return ModuleCatalog.get_types(int(parts[0]) as ModuleCatalog.Kind).has(int(parts[1]))
 
 
-func _add_spare(kind: Kind, type: int, amount: int) -> void:
+func _add_spare(kind: ModuleCatalog.Kind, type: int, amount: int) -> void:
 	var key := _spare_key(kind, type)
 	spares[key] = spares.get(key, 0) + amount
 
@@ -878,15 +829,15 @@ func switch_ship(index: int, move_modules: bool) -> void:
 
 	if move_modules:
 		var old_layout := get_hull_layout(old_ship.hull_id)
-		_move_modules(old_ship.hardpoints, loadout.hardpoints, Kind.HARDPOINT, old_layout.fixed_hardpoints)
-		_move_modules(old_ship.soft_points, loadout.soft_points, Kind.SOFT_POINT, old_layout.fixed_soft_points)
+		_move_modules(old_ship.hardpoints, loadout.hardpoints, ModuleCatalog.Kind.HARDPOINT, old_layout.fixed_hardpoints)
+		_move_modules(old_ship.soft_points, loadout.soft_points, ModuleCatalog.Kind.SOFT_POINT, old_layout.fixed_soft_points)
 
 	save_game()
 	loadout_changed.emit()
 
 
 # Built-in modules (from_fixed) stay with their hull.
-func _move_modules(from: Array[int], to: Array[int], kind: Kind, from_fixed: Array[bool]) -> void:
+func _move_modules(from: Array[int], to: Array[int], kind: ModuleCatalog.Kind, from_fixed: Array[bool]) -> void:
 	for i in from.size():
 		if from[i] == ShipLoadout.EMPTY or i < from_fixed.size() and from_fixed[i]:
 			continue
@@ -972,6 +923,7 @@ func start_run(drop: DropQuote, plan_index: int, refit: bool) -> bool:
 		newsletter.paid_run = run_count # The issue read on the way back
 
 	guild.begin_run()
+	factories.begin_run()
 	save_game()
 	var field: Node = load(FIELD_SCENE).instantiate()
 	FieldShip.swap(field, get_hull().get_scene())
@@ -1031,6 +983,7 @@ func end_run_docked(ore: Dictionary[int, float], stones: Array[Vector2i], fuel_l
 		"delivered": delivered,
 		"contracts": contracts,
 	}
+	_add_factories_to_report()
 	_finish_run()
 
 
@@ -1065,7 +1018,15 @@ func end_run_lost(pickup_fees: int) -> void:
 		"payout": payout,
 		"contracts": contracts,
 	}
+	_add_factories_to_report()
 	_finish_run()
+
+
+# What the factories made and what they ran out of during the run. They ran whatever happened
+# to the ship.
+func _add_factories_to_report() -> void:
+	if not factories.list.is_empty():
+		last_report.factories = factories.run_log.duplicate(true)
 
 
 func _finish_run() -> void:
@@ -1074,10 +1035,7 @@ func _finish_run() -> void:
 	run_fees = 0
 	var levels_before := market.levels.duplicate()
 	_advance_market()
-	var calls := newsletter.score(levels_before, market.levels)
-
-	if not calls.is_empty():
-		last_report.newsletter = calls
+	newsletter.score(levels_before, market.levels) # Feeds the newsletter's track record (office)
 
 	if newsletter.tier > 0 and newsletter.paid_run == run_count:
 		newsletter.write_issue(market, run_count, newsletter.tier)
@@ -1213,8 +1171,8 @@ func _get_modules_value(ship: ShipLoadout) -> int:
 	for type in ship.computers:
 		total += ECONOMY.computer_prices.get(type, 0)
 
-	total += get_thruster_price(Kind.MAIN_THRUSTER, ship.main_thrusters[0], ship.hull_id)
-	total += get_thruster_price(Kind.RCS_THRUSTER, ship.rcs_thrusters[0], ship.hull_id)
+	total += get_thruster_price(ModuleCatalog.Kind.MAIN_THRUSTER, ship.main_thrusters[0], ship.hull_id)
+	total += get_thruster_price(ModuleCatalog.Kind.RCS_THRUSTER, ship.rcs_thrusters[0], ship.hull_id)
 	return total
 
 
@@ -1381,7 +1339,7 @@ func get_next_rank() -> Dictionary:
 # Counts `amount` units of an ore (gem cells for a gem) toward its notes. Notes it unlocks are
 # queued in new_notes for the hub to announce.
 func record_sale(ore_id: int, amount: float) -> void:
-	if amount <= DUST:
+	if amount <= DUST or not CellMaterials.TRADED.has(ore_id): # Products have no field notes
 		return
 
 	var before := OreTraits.count_unlocked(ore_id, get_sold(ore_id))
@@ -1407,6 +1365,51 @@ func take_new_notes() -> Array[Vector2i]:
 	return notes
 
 
+# --- Factories
+
+
+func can_lease_factory() -> bool:
+	return get_guild_rank() >= ECONOMY.factory_rank and factories.can_lease_more() and can_afford(factories.get_next_lease_price())
+
+
+func lease_factory() -> bool:
+	if not can_lease_factory():
+		return false
+
+	charge(factories.get_next_lease_price())
+	factories.lease()
+	save_game()
+	factories_changed.emit()
+	return true
+
+
+func can_change_factory_recipe(factory: Factory, recipe_id: StringName) -> bool:
+	var recipe := Factories.get_recipe(recipe_id)
+
+	if recipe == null or factory.recipe_id == recipe_id or get_guild_rank() < recipe.guild_rank:
+		return false
+
+	return can_afford(factories.get_change_fee(factory))
+
+
+func change_factory_recipe(factory: Factory, recipe_id: StringName) -> bool:
+	if not can_change_factory_recipe(factory, recipe_id):
+		return false
+
+	charge(factories.get_change_fee(factory))
+	factories.change_recipe(factory, recipe_id, storage)
+	save_game()
+	storage_changed.emit()
+	factories_changed.emit()
+	return true
+
+
+func set_keeps_rock(on: bool) -> void:
+	factories.keeps_rock = on
+	save_game()
+	factories_changed.emit()
+
+
 # --- Saving
 
 
@@ -1429,6 +1432,7 @@ func save_game() -> void:
 		"newsletter": newsletter.to_dict(),
 		"prospecting": prospecting.to_dict(),
 		"sold": _ids_to_strings(sold),
+		"factories": factories.to_dict(),
 	}
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 
@@ -1460,6 +1464,9 @@ func load_game() -> bool:
 		gems.append(Vector2i(int(stone[0]), int(stone[1])))
 	if data.has("market"):
 		market = Market.from_dict(data.market)
+
+		if not Dictionary(data.market.get("history", {})).has(str(CellMaterials.PRODUCTS[0])):
+			save_game.call_deferred() # Keep the made-up past of the factory goods, or it changes at every launch
 	else:
 		market = Market.create() # Saves from before the market moved on its own
 		market.pressure = _strings_to_ids(data.get("price_factors", {}))
@@ -1504,6 +1511,7 @@ func load_game() -> bool:
 	newsletter = Newsletter.from_dict(data.get("newsletter", {}))
 	sold = _strings_to_ids(data.get("sold", {}))
 	new_notes.clear()
+	factories = Factories.from_dict(data.get("factories", {}))
 
 	if data.has("prospecting"):
 		prospecting = Prospecting.from_dict(data.prospecting)
@@ -1527,9 +1535,9 @@ func _fit_ships_to_hulls() -> bool:
 		var before := [ship.rooms.size(), ship.hardpoints.size(), ship.soft_points.size()]
 
 		if before != counts:
-			ship.rooms = _fit_slots(ship.rooms, counts[0], Kind.ROOM, layout.starting_rooms)
-			ship.hardpoints = _fit_slots(ship.hardpoints, counts[1], Kind.HARDPOINT, layout.starting_hardpoints)
-			ship.soft_points = _fit_slots(ship.soft_points, counts[2], Kind.SOFT_POINT, layout.starting_soft_points)
+			ship.rooms = _fit_slots(ship.rooms, counts[0], ModuleCatalog.Kind.ROOM, layout.starting_rooms)
+			ship.hardpoints = _fit_slots(ship.hardpoints, counts[1], ModuleCatalog.Kind.HARDPOINT, layout.starting_hardpoints)
+			ship.soft_points = _fit_slots(ship.soft_points, counts[2], ModuleCatalog.Kind.SOFT_POINT, layout.starting_soft_points)
 			changed = true
 
 		if _fit_fixed_modules(ship, layout):
@@ -1568,7 +1576,7 @@ func _fit_fixed_slots(slots: Array[int], fixed: Array[bool], starting: Array[int
 
 # A slot the hull gained since the save (the Bucket's room split in two) gets what the hull comes
 # with there. A slot it lost sends its module to the spares (rooms are lost).
-func _fit_slots(slots: Array[int], count: int, kind: Kind, starting: Array[int]) -> Array[int]:
+func _fit_slots(slots: Array[int], count: int, kind: ModuleCatalog.Kind, starting: Array[int]) -> Array[int]:
 	var fitted: Array[int] = []
 
 	for i in maxi(slots.size(), count):
@@ -1581,7 +1589,7 @@ func _fit_slots(slots: Array[int], count: int, kind: Kind, starting: Array[int])
 
 		if i < count:
 			fitted.append(type)
-		elif type != ShipLoadout.EMPTY and kind != Kind.ROOM:
+		elif type != ShipLoadout.EMPTY and kind != ModuleCatalog.Kind.ROOM:
 			_add_spare(kind, type, 1)
 
 	return fitted

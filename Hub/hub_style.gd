@@ -27,11 +27,31 @@ const MUTED := Color(0.7, 0.67, 0.61) # Rows with nothing in them, secondary tex
 const DIM := Color(0.62, 0.65, 0.57) # Captions, hints
 const GOOD := Color(0.62, 0.84, 0.48)
 const BAD := Color(0.94, 0.54, 0.36)
+const WARN := Color(0.95, 0.78, 0.36) # Amber: needs attention, or apart from the rest (bought tips)
 const ACCENT := Color(0.78, 0.94, 0.66)
 const INK := Color(0.04, 0.075, 0.04) # Text on a filled green button
+const STAGE_SIZE := Vector2(1280.0, 720.0) # Station windows are laid out at this size, then scaled to the window
 const SCROLLBAR_WIDTH: float = 4.0 # px
 const SCROLLBAR_GAP: int = 6 # px between a scroll box's content and its bar
-const CAPTION_SIZE: int = 13
+
+# Type sizes. Pick a role, never a number: a size that fits none of these is a sign the layout
+# needs rethinking, not a new size.
+const DISPLAY_SIZE: int = 34 # The station's name, a figure that is the whole point of a panel (the debt)
+const TITLE_SIZE: int = 28 # A window's title
+const HEADING_SIZE: int = 20 # A section's or a selection's name: the picked slot, the drop point
+const SUBHEAD_SIZE: int = 17 # A card's name (a contract, a hull, a note), a line that sums things up
+const BODY_SIZE: int = 15 # Everything else
+const SMALL_SIZE: int = 13 # Details, hints, figures in rows
+const CAPTION_SIZE: int = 13 # Uppercase mono captions (caption())
+const PRIMARY_SIZE: int = 17 # The panel's main button (primary())
+const BUTTON_SIZE: int = 15 # Every other button
+const COMPACT_BUTTON_SIZE: int = 14 # A button inside a list row
+
+# Window widths. A window takes the narrowest one its content fits.
+const NARROW_WIDTH: float = 440.0 # One column: a report, a placeholder
+const DIALOG_WIDTH: float = 620.0 # The pause menu
+const MEDIUM_WIDTH: float = 940.0 # A table: the exchange, the factories
+const WIDE_WIDTH: float = 1180.0 # Two or three columns: the mechanic, the shipyard, the undock, the office, the guild
 
 const MONO_FONT: Font = preload("res://UI/Fonts/ibm_plex_mono_regular.ttf")
 const FALLBACK_FONT: Font = preload("res://UI/Fonts/inter_regular.otf")
@@ -86,7 +106,7 @@ static func get_theme() -> Theme:
 
 	_theme = Theme.new()
 	_theme.default_font = body_font()
-	_theme.default_font_size = 16
+	_theme.default_font_size = BODY_SIZE
 	_theme.set_color(&"font_color", &"Label", TEXT)
 	_theme.set_color(&"font_color", &"CheckBox", TEXT)
 	_theme.set_color(&"font_hover_color", &"CheckBox", ACCENT)
@@ -94,7 +114,94 @@ static func get_theme() -> Theme:
 	_theme.set_color(&"font_disabled_color", &"CheckBox", MUTED)
 	_theme.set_stylebox(&"panel", &"TooltipPanel", box(Color(0.02, 0.035, 0.025, 0.96), FAINT_LINE, 1, 8))
 	_theme.set_color(&"font_color", &"TooltipLabel", TEXT)
+	_add_check_box(_theme)
+	_add_slider(_theme)
+	_add_line_edit(_theme)
+	_add_popup_menu(_theme)
 	return _theme
+
+
+# Godot's own controls, in the station's look, so a CheckBox or a slider needs no styling where
+# it's used.
+
+
+static func _add_check_box(target: Theme) -> void:
+	var plain := box(Color.TRANSPARENT, Color.TRANSPARENT, 0, 4)
+	target.set_stylebox(&"normal", &"CheckBox", plain)
+	target.set_stylebox(&"pressed", &"CheckBox", plain)
+	target.set_stylebox(&"hover", &"CheckBox", plain)
+	target.set_stylebox(&"hover_pressed", &"CheckBox", plain)
+	target.set_stylebox(&"disabled", &"CheckBox", plain)
+	target.set_stylebox(&"focus", &"CheckBox", StyleBoxEmpty.new())
+	target.set_constant(&"h_separation", &"CheckBox", 8)
+	target.set_icon(&"unchecked", &"CheckBox", _check_texture(LINE, false))
+	target.set_icon(&"checked", &"CheckBox", _check_texture(LINE, true))
+	target.set_icon(&"unchecked_disabled", &"CheckBox", _check_texture(Color(MUTED, 0.4), false))
+	target.set_icon(&"checked_disabled", &"CheckBox", _check_texture(Color(MUTED, 0.4), true))
+	target.set_color(&"font_hover_pressed_color", &"CheckBox", ACCENT)
+
+
+# A thin groove, the part up to the grabber filled green, a grabber that lights up under the mouse.
+static func _add_slider(target: Theme) -> void:
+	var track := box(Color(1.0, 1.0, 1.0, 0.08), Color.TRANSPARENT, 0, 0)
+	track.content_margin_top = 2
+	track.content_margin_bottom = 2
+	var filled := box(LINE, Color.TRANSPARENT, 0, 0)
+	filled.content_margin_top = 2
+	filled.content_margin_bottom = 2
+	target.set_stylebox(&"slider", &"HSlider", track)
+	target.set_stylebox(&"grabber_area", &"HSlider", filled)
+	target.set_stylebox(&"grabber_area_highlight", &"HSlider", filled)
+	target.set_stylebox(&"focus", &"HSlider", StyleBoxEmpty.new())
+	target.set_icon(&"grabber", &"HSlider", _bar_texture(TEXT))
+	target.set_icon(&"grabber_highlight", &"HSlider", _bar_texture(ACCENT))
+	target.set_icon(&"grabber_disabled", &"HSlider", _bar_texture(Color(MUTED, 0.4)))
+
+
+# A field to type in: recessed like a well, outlined brighter while typing.
+static func _add_line_edit(target: Theme) -> void:
+	target.set_stylebox(&"normal", &"LineEdit", box(WELL_BG, FAINT_LINE, 1, 6))
+	target.set_stylebox(&"focus", &"LineEdit", box(Color.TRANSPARENT, ACCENT, 1, 6))
+	target.set_stylebox(&"read_only", &"LineEdit", box(Color.TRANSPARENT, RULE, 1, 6))
+	target.set_color(&"font_color", &"LineEdit", TEXT)
+	target.set_color(&"font_placeholder_color", &"LineEdit", DIM)
+	target.set_color(&"caret_color", &"LineEdit", ACCENT)
+	target.set_color(&"selection_color", &"LineEdit", Color(LINE, 0.3))
+
+
+# The list a dropdown opens (OptionButton) and right-click menus.
+static func _add_popup_menu(target: Theme) -> void:
+	target.set_stylebox(&"panel", &"PopupMenu", box(PANEL_BG, FRAME, 1, 4))
+	target.set_stylebox(&"hover", &"PopupMenu", box(Color(LINE, 0.14), Color.TRANSPARENT, 0, 4))
+	target.set_color(&"font_color", &"PopupMenu", TEXT)
+	target.set_color(&"font_hover_color", &"PopupMenu", ACCENT)
+	target.set_color(&"font_disabled_color", &"PopupMenu", Color(MUTED, 0.6))
+	target.set_color(&"font_separator_color", &"PopupMenu", DIM)
+
+
+# A CheckBox's box, 14 px: outlined, with a filled square inside once ticked.
+static func _check_texture(color: Color, is_checked: bool) -> ImageTexture:
+	var side := 14
+	var image := Image.create(side, side, false, Image.FORMAT_RGBA8)
+	image.fill(Color.TRANSPARENT)
+
+	for i in side:
+		image.set_pixel(i, 0, color)
+		image.set_pixel(i, side - 1, color)
+		image.set_pixel(0, i, color)
+		image.set_pixel(side - 1, i, color)
+
+	if is_checked:
+		image.fill_rect(Rect2i(3, 3, side - 6, side - 6), color)
+
+	return ImageTexture.create_from_image(image)
+
+
+# A slider's grabber: an upright bar.
+static func _bar_texture(color: Color) -> ImageTexture:
+	var image := Image.create(6, 16, false, Image.FORMAT_RGBA8)
+	image.fill(color)
+	return ImageTexture.create_from_image(image)
 
 
 static func _has_system_font() -> bool:
@@ -108,6 +215,24 @@ static func _system_font(weight: int) -> SystemFont:
 	font.font_stretch = SEMI_CONDENSED
 	font.fallbacks = [FALLBACK_FONT]
 	return font
+
+
+# --- Scale
+
+
+# Screen px per stage px: how much a station window is scaled to fill a view of `view_size`. Every
+# station-style window uses it, so a 15 px label looks the same at the station and in the pause menu.
+static func get_stage_scale(view_size: Vector2) -> float:
+	return minf(view_size.x / STAGE_SIZE.x, view_size.y / STAGE_SIZE.y)
+
+
+# Text drawn scaled is blurry unless the viewport rasterizes it at the scale it's shown. `viewport`:
+# the one the window is drawn in. Returns the oversampling set.
+static func sharpen_text(viewport: Viewport, stage_scale: float) -> float:
+	var view := viewport.get_visible_rect().size
+	var screen_per_view := float(viewport.get_window().size.x) / view.x
+	viewport.oversampling_override = stage_scale * screen_per_view
+	return viewport.oversampling_override
 
 
 # --- Boxes
@@ -151,6 +276,30 @@ static func row(margin_y: int = 6) -> StyleBoxFlat:
 	return style
 
 
+# A row that is picked or previewed: the row() hairline gives way to a faint green fill and a
+# green bar on the left, as on a picked choice().
+static func lit_row(is_lit: bool, margin_y: int = 6) -> StyleBoxFlat:
+	if not is_lit:
+		return row(margin_y)
+
+	var style := picked(4)
+	style.content_margin_top = margin_y
+	style.content_margin_bottom = margin_y
+	return style
+
+
+# The picked state of anything chosen from a list: a faint green fill, a green bar on the left.
+static func picked(margin: int = 8) -> StyleBoxFlat:
+	var style := box(Color(LINE, 0.11), LINE, 0, margin)
+	style.border_width_left = 2
+	return style
+
+
+# Something clickable in a list, under the mouse.
+static func hovered(margin: int = 8) -> StyleBoxFlat:
+	return box(Color(1.0, 1.0, 1.0, 0.045), Color.TRANSPARENT, 0, margin)
+
+
 # A 1 px line across a column, under a header or above a footer.
 static func rule(color: Color = FAINT_LINE) -> ColorRect:
 	var line := ColorRect.new()
@@ -163,7 +312,7 @@ static func rule(color: Color = FAINT_LINE) -> ColorRect:
 # --- Text
 
 
-static func label(text: String, font_size: int = 16, color: Color = TEXT) -> Label:
+static func label(text: String, font_size: int = BODY_SIZE, color: Color = TEXT) -> Label:
 	var result := Label.new()
 	result.text = text
 	result.add_theme_font_size_override(&"font_size", font_size)
@@ -173,14 +322,14 @@ static func label(text: String, font_size: int = 16, color: Color = TEXT) -> Lab
 
 
 # Titles and names.
-static func strong(text: String, font_size: int = 16, color: Color = TEXT) -> Label:
+static func strong(text: String, font_size: int = SUBHEAD_SIZE, color: Color = TEXT) -> Label:
 	var result := label(text, font_size, color)
 	result.add_theme_font_override(&"font", strong_font())
 	return result
 
 
 # Figures: prices, quantities, percentages. Right-aligned by default, so columns line up.
-static func figure(text: String, font_size: int = 14, color: Color = TEXT) -> Label:
+static func figure(text: String, font_size: int = SMALL_SIZE, color: Color = TEXT) -> Label:
 	var result := label(text, font_size, color)
 	result.add_theme_font_override(&"font", mono_font())
 	result.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -214,18 +363,19 @@ static func swatch(color: Color, is_diamond: bool = false) -> Control:
 
 
 # Outlined in green: every button that isn't the panel's main action.
-static func button(text: String, font_size: int = 15) -> Button:
+static func button(text: String, font_size: int = BUTTON_SIZE) -> Button:
 	return _outlined(text, font_size, LINE)
 
 
 # Outlined in orange: selling back, dropping, switching off.
-static func danger(text: String, font_size: int = 15) -> Button:
+static func danger(text: String, font_size: int = BUTTON_SIZE) -> Button:
 	return _outlined(text, font_size, BAD)
 
 
-# Filled green: the one main action of a panel.
-static func primary(text: String, font_size: int = 17) -> Button:
-	var result := _base_button(text, font_size)
+# Filled green: the one main action of a panel. Always in capitals, always the same size: set
+# later texts in capitals too ("REPAIR · 1,200 cr").
+static func primary(text: String) -> Button:
+	var result := _base_button(text.to_upper(), PRIMARY_SIZE)
 	result.custom_minimum_size = Vector2(0, 40)
 	result.add_theme_stylebox_override(&"normal", box(LINE, LINE, 0, 10))
 	result.add_theme_stylebox_override(&"hover", box(ACCENT, ACCENT, 0, 10))
@@ -242,7 +392,7 @@ static func primary(text: String, font_size: int = 17) -> Button:
 
 # A square button with a glyph only, outlined like button(). Used for close.
 static func icon_button(glyph: HubIcon.Glyph, tip: String) -> Button:
-	var result := _outlined("", 15, LINE)
+	var result := _outlined("", BUTTON_SIZE, LINE)
 	result.custom_minimum_size = Vector2(34, 34)
 	result.tooltip_text = tip
 	result.add_child(HubIcon.new(glyph, LINE))
@@ -279,20 +429,18 @@ static func _base_button(text: String, font_size: int) -> Button:
 # A choice in a list (an ore, a hull, a tip): a flat row that lights up, with a green bar on its
 # left once picked. One per ButtonGroup. With no group (toggle_mode turned off), a clickable row.
 static func choice(text: String, group: ButtonGroup) -> Button:
-	var result := _base_button(text, 15)
+	var result := _base_button(text, BODY_SIZE)
 	result.add_theme_font_override(&"font", body_font())
 	result.toggle_mode = true
 	result.button_group = group
 	result.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	result.custom_minimum_size = Vector2(0, 32)
 	var normal := box(Color.TRANSPARENT, Color.TRANSPARENT, 0, 8)
-	var hover := box(Color(1.0, 1.0, 1.0, 0.045), Color.TRANSPARENT, 0, 8)
-	var picked := box(Color(LINE, 0.11), LINE, 0, 8)
-	picked.border_width_left = 2
+	var picked_style := picked()
 	result.add_theme_stylebox_override(&"normal", normal)
-	result.add_theme_stylebox_override(&"hover", hover)
-	result.add_theme_stylebox_override(&"pressed", picked)
-	result.add_theme_stylebox_override(&"hover_pressed", picked)
+	result.add_theme_stylebox_override(&"hover", hovered())
+	result.add_theme_stylebox_override(&"pressed", picked_style)
+	result.add_theme_stylebox_override(&"hover_pressed", picked_style)
 	result.add_theme_stylebox_override(&"disabled", normal)
 	result.add_theme_stylebox_override(&"focus", box(Color.TRANSPARENT, Color(LINE, 0.4), 1, 8))
 	result.add_theme_color_override(&"font_color", TEXT)
@@ -306,7 +454,7 @@ static func choice(text: String, group: ButtonGroup) -> Button:
 
 # A tab: text over a line that turns green once picked. One per ButtonGroup.
 static func tab(text: String, group: ButtonGroup) -> Button:
-	var result := _base_button(text, 16)
+	var result := _base_button(text, BUTTON_SIZE)
 	result.toggle_mode = true
 	result.button_group = group
 	var normal := box(Color.TRANSPARENT, Color.TRANSPARENT, 0, 4)
@@ -315,12 +463,12 @@ static func tab(text: String, group: ButtonGroup) -> Button:
 	normal.content_margin_right = 2
 	var hover := normal.duplicate() as StyleBoxFlat
 	hover.border_color = Color(LINE, 0.35)
-	var picked := normal.duplicate() as StyleBoxFlat
-	picked.border_color = LINE
+	var underlined := normal.duplicate() as StyleBoxFlat
+	underlined.border_color = LINE
 	result.add_theme_stylebox_override(&"normal", normal)
 	result.add_theme_stylebox_override(&"hover", hover)
-	result.add_theme_stylebox_override(&"pressed", picked)
-	result.add_theme_stylebox_override(&"hover_pressed", picked)
+	result.add_theme_stylebox_override(&"pressed", underlined)
+	result.add_theme_stylebox_override(&"hover_pressed", underlined)
 	result.add_theme_stylebox_override(&"focus", normal)
 	result.add_theme_color_override(&"font_color", MUTED)
 	result.add_theme_color_override(&"font_hover_color", TEXT)
@@ -332,7 +480,7 @@ static func tab(text: String, group: ButtonGroup) -> Button:
 
 # One part of a segmented switch (insurance plans, credit steps): outlined cells, the picked one filled.
 static func segment(text: String, group: ButtonGroup) -> Button:
-	var result := _base_button(text, 15)
+	var result := _base_button(text, BUTTON_SIZE)
 	result.toggle_mode = true
 	result.button_group = group
 	result.custom_minimum_size = Vector2(0, 34)
@@ -363,25 +511,25 @@ static func add_action_row(parent: Container, text: String, detail: String, figu
 	items.add_theme_constant_override(&"separation", 10)
 	line.add_child(items)
 
-	var name_label := label(text, 16)
+	var name_label := label(text)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	items.add_child(name_label)
 
 	if not detail.is_empty():
-		var detail_label := label(detail, 13, MUTED)
+		var detail_label := label(detail, SMALL_SIZE, MUTED)
 		items.add_child(detail_label)
 
 	if not figure_text.is_empty():
-		var value := figure(figure_text, 13)
+		var value := figure(figure_text)
 		value.custom_minimum_size = Vector2(80.0, 0.0)
 		items.add_child(value)
 
 	if action.is_empty():
 		return null
 
-	var result := danger(action, 14) if is_danger else button(action, 14)
+	var result := danger(action, COMPACT_BUTTON_SIZE) if is_danger else button(action, COMPACT_BUTTON_SIZE)
 	result.custom_minimum_size = Vector2(56.0, 26.0)
 	items.add_child(result)
 	return result

@@ -68,6 +68,21 @@ func invent_history() -> void:
 			_record()
 
 
+# Goods added to the exchange after the save was made (factory products) get a made-up past too.
+func _invent_missing_history() -> void:
+	var made_up: Market = null
+
+	for ore_id in CellMaterials.EXCHANGE:
+		if history.has(ore_id):
+			continue
+
+		if made_up == null:
+			made_up = Market.create()
+
+		history[ore_id] = made_up.history[ore_id]
+		levels[ore_id] = made_up.get_level(ore_id)
+
+
 # --- Prices
 
 
@@ -219,7 +234,7 @@ func get_planned_swing(ore_id: int) -> int:
 
 # One run's worth of market moves. `run` < 0 means a made-up past: no news.
 func _step_levels(run: int) -> void:
-	for ore_id in CellMaterials.TRADED:
+	for ore_id in CellMaterials.EXCHANGE:
 		var level := get_level(ore_id)
 		var swing: Dictionary = swings.get(ore_id, {})
 
@@ -260,7 +275,7 @@ func _start_swing(ore_id: int, run: int) -> Dictionary:
 
 
 func _record() -> void:
-	for ore_id in CellMaterials.TRADED:
+	for ore_id in CellMaterials.EXCHANGE:
 		var points: Array = history.get(ore_id, [])
 		points.append(get_factor(ore_id))
 
@@ -322,6 +337,8 @@ static func from_dict(data: Dictionary) -> Market:
 
 	if market.history.is_empty():
 		market.invent_history()
+	else:
+		market._invent_missing_history()
 
 	market.planned = _plan_in(data.get("planned", {}))
 	return market

@@ -171,7 +171,10 @@ func refresh_hull() -> void:
 
 	for entry in _hull_shapes:
 		var collision: CollisionShape2D = entry["node"]
-		key.append(null if collision.disabled else collision.transform)
+		if collision.disabled:
+			key.append(null)
+		else:
+			key.append(collision.transform)
 
 	if key == _hull_key:
 		return
@@ -356,16 +359,16 @@ func can_reach(local_angle: float, distance: float) -> bool:
 	return not is_nan(_choose_head_angle(local_angle, tip))
 
 
-# True if the arm can put its tip there with the head pointing exactly at head (local angle):
+# True if the arm can put its tip there with the head pointing exactly at wanted_head_angle (local angle):
 # within max_reach, within the wrist's bend, with the wrist inside the links' reach and clear of the hull.
-func can_hold(local_angle: float, distance: float, head: float) -> bool:
+func can_hold(local_angle: float, distance: float, wanted_head_angle: float) -> bool:
 	if distance < get_min_tip_distance() or distance > max_reach:
 		return false
 
-	if absf(angle_difference(local_angle, head)) > deg_to_rad(max_wrist_bend_degrees) + 0.001:
+	if absf(angle_difference(local_angle, wanted_head_angle)) > deg_to_rad(max_wrist_bend_degrees) + 0.001:
 		return false
 
-	return _find_elbow_sign(local_angle, distance, head) != 0.0
+	return _find_elbow_sign(local_angle, distance, wanted_head_angle) != 0.0
 
 
 # Tests aim directions all around the shoulder. Along each one, the first cell of a candidate

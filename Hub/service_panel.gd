@@ -15,6 +15,6 @@ func _init(service: StringName, title: String) -> void:
 
 
 func _build() -> void:
-	var text := HubStyle.label(TEXTS.get(_service, ""), 16)
+	var text := HubStyle.label(TEXTS.get(_service, ""), HubStyle.BODY_SIZE)
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(text)

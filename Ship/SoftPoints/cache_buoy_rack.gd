@@ -40,7 +40,7 @@ func _on_tap() -> void:
 
 
 func get_controls_text() -> String:
-	return "tap: drop buoy" if count > 0 else "tap: open the cache (near it)"
+	return "LMB: drop buoy" if count > 0 else "LMB: open the cache (near it)"
 
 
 func _make_item() -> SpaceProp:

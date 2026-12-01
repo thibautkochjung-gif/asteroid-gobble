@@ -7,7 +7,7 @@ extends HubPanel
 
 enum Tab { CHARTS, NEWSLETTER, LEADS, CREDIT, NOTES }
 
-const WIDTH: float = 1000.0
+const WIDTH: float = HubStyle.WIDE_WIDTH
 const TAB_NAMES: Array[String] = ["Cartography", "Newsletter", "Prospector tips", "Credit", "Field notes"]
 const NOTES_LIST_WIDTH: float = 250.0
 const NOTES_DETAIL_WIDTH: float = 680.0
@@ -104,8 +104,8 @@ func refresh() -> void:
 
 func _build_charts() -> void:
 	var level := GameState.chart_level
-	_content.add_child(HubStyle.strong("Your drop map now: %s" % CHART_NAMES[level], 17, HubStyle.ACCENT))
-	_content.add_child(_wrapped(CHART_TEXTS[level], 15))
+	_content.add_child(HubStyle.strong("Your drop map now: %s" % CHART_NAMES[level], HubStyle.SUBHEAD_SIZE, HubStyle.ACCENT))
+	_content.add_child(_wrapped(CHART_TEXTS[level], HubStyle.BODY_SIZE))
 
 	for next in range(1, GameState.ECONOMY.chart_prices.size()):
 		var card := _card()
@@ -116,17 +116,17 @@ func _build_charts() -> void:
 
 		var top := HBoxContainer.new()
 		column.add_child(top)
-		var title := HubStyle.label(CHART_NAMES[next], 17, HubStyle.GOOD if next <= level else HubStyle.TEXT)
+		var title := HubStyle.label(CHART_NAMES[next], HubStyle.SUBHEAD_SIZE, HubStyle.GOOD if next <= level else HubStyle.TEXT)
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top.add_child(title)
 
 		if next <= level:
 			top.add_child(HubStyle.caption("Installed", HubStyle.GOOD))
-			column.add_child(HubStyle.label(CHART_TEXTS[next], 14, HubStyle.DIM))
+			column.add_child(HubStyle.label(CHART_TEXTS[next], HubStyle.SMALL_SIZE, HubStyle.DIM))
 			continue
 
-		top.add_child(HubStyle.label(HubStyle.format_credits(GameState.ECONOMY.chart_prices[next]), 16, HubStyle.ACCENT))
-		column.add_child(HubStyle.label(CHART_TEXTS[next], 14))
+		top.add_child(HubStyle.label(HubStyle.format_credits(GameState.ECONOMY.chart_prices[next]), HubStyle.BODY_SIZE, HubStyle.ACCENT))
+		column.add_child(HubStyle.label(CHART_TEXTS[next], HubStyle.SMALL_SIZE))
 
 		var needs := HBoxContainer.new()
 		needs.add_theme_constant_override(&"separation", 14)
@@ -137,10 +137,10 @@ func _build_charts() -> void:
 			var held := floori(GameState.get_stored(ore_id))
 			var has_enough: bool = held >= ores[ore_id]
 			var text := "%s %d / %d" % [CellMaterials.get_material(ore_id).display_name, mini(held, ores[ore_id]), ores[ore_id]]
-			needs.add_child(HubStyle.label(text + (" ✓" if has_enough else ""), 14, HubStyle.GOOD if has_enough else HubStyle.BAD))
+			needs.add_child(HubStyle.label(text + (" ✓" if has_enough else ""), HubStyle.SMALL_SIZE, HubStyle.GOOD if has_enough else HubStyle.BAD))
 
 		if next == level + 1:
-			var buy := HubStyle.button("Upgrade", 15)
+			var buy := HubStyle.button("Upgrade", HubStyle.BUTTON_SIZE)
 			buy.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 			buy.custom_minimum_size.x = 120.0
 			buy.disabled = not GameState.can_buy_chart(next)
@@ -148,9 +148,9 @@ func _build_charts() -> void:
 			buy.pressed.connect(func() -> void: GameState.buy_chart(next))
 			column.add_child(buy)
 		else:
-			column.add_child(HubStyle.label("Needs %s first." % CHART_NAMES[next - 1].get_slice(" ·", 0), 13, HubStyle.DIM))
+			column.add_child(HubStyle.label("Needs %s first." % CHART_NAMES[next - 1].get_slice(" ·", 0), HubStyle.SMALL_SIZE, HubStyle.DIM))
 
-	_content.add_child(HubStyle.label("The ore comes from your bay at the station: keep it there instead of selling it.", 13, HubStyle.DIM))
+	_content.add_child(HubStyle.label("The ore comes from your bay at the station: keep it there instead of selling it.", HubStyle.SMALL_SIZE, HubStyle.DIM))
 
 
 func _get_chart_block_reason(level: int) -> String:
@@ -173,10 +173,10 @@ func _build_newsletter() -> void:
 	var newsletter := GameState.newsletter
 	var header := HBoxContainer.new()
 	_content.add_child(header)
-	var name_label := HubStyle.label("The Belt Ledger", 20, HubStyle.ACCENT)
+	var name_label := HubStyle.label("The Belt Ledger", HubStyle.HEADING_SIZE, HubStyle.ACCENT)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(name_label)
-	header.add_child(HubStyle.label("Paid at each undock. Switch or cancel any time.", 14, HubStyle.DIM))
+	header.add_child(HubStyle.label("Paid at each undock. Switch or cancel any time.", HubStyle.SMALL_SIZE, HubStyle.DIM))
 
 	var cards := HBoxContainer.new()
 	cards.add_theme_constant_override(&"separation", 10)
@@ -193,11 +193,11 @@ func _build_newsletter() -> void:
 
 		var top := HBoxContainer.new()
 		column.add_child(top)
-		var title := HubStyle.label(Newsletter.TIER_NAMES[tier], 17, HubStyle.GOOD if is_current else HubStyle.TEXT)
+		var title := HubStyle.label(Newsletter.TIER_NAMES[tier], HubStyle.SUBHEAD_SIZE, HubStyle.GOOD if is_current else HubStyle.TEXT)
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top.add_child(title)
-		top.add_child(HubStyle.label(HubStyle.format_credits(Newsletter.get_price(tier)), 15, HubStyle.ACCENT))
-		var text := _wrapped("%s Right about %d%% of the time." % [TIER_TEXTS[tier], roundi(Newsletter.get_accuracy(tier) * 100.0)], 14)
+		top.add_child(HubStyle.label(HubStyle.format_credits(Newsletter.get_price(tier)), HubStyle.BODY_SIZE, HubStyle.ACCENT))
+		var text := _wrapped("%s Right about %d%% of the time." % [TIER_TEXTS[tier], roundi(Newsletter.get_accuracy(tier) * 100.0)], HubStyle.SMALL_SIZE)
 		text.custom_minimum_size = Vector2(0.0, 58.0)
 		column.add_child(text)
 
@@ -206,14 +206,14 @@ func _build_newsletter() -> void:
 			continue
 
 		var pays_now := tier > newsletter.tier or not GameState.has_newsletter_issue()
-		var button := HubStyle.button("Subscribe" if newsletter.tier == 0 else "Switch", 14)
+		var button := HubStyle.button("Subscribe" if newsletter.tier == 0 else "Switch", HubStyle.COMPACT_BUTTON_SIZE)
 		button.tooltip_text = "Pays for this issue now." if pays_now else "From the next undock. Keeps the issue you have."
 		button.disabled = pays_now and not GameState.can_afford(Newsletter.get_price(tier))
 		button.pressed.connect(func() -> void: GameState.set_newsletter_tier(tier))
 		column.add_child(button)
 
 	if newsletter.tier > 0:
-		var cancel := HubStyle.danger("Cancel the subscription", 14)
+		var cancel := HubStyle.danger("Cancel the subscription", HubStyle.COMPACT_BUTTON_SIZE)
 		cancel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		cancel.tooltip_text = "Nothing more to pay. The issue you have stays readable."
 		cancel.pressed.connect(func() -> void: GameState.set_newsletter_tier(0))
@@ -297,7 +297,7 @@ func _build_leads() -> void:
 	left.add_child(HubStyle.caption("For sale · new tips after each run"))
 
 	if prospecting.offers.is_empty():
-		left.add_child(HubStyle.label("Nothing today.", 15, HubStyle.DIM))
+		left.add_child(HubStyle.label("Nothing today.", HubStyle.BODY_SIZE, HubStyle.DIM))
 
 	for lead in prospecting.offers:
 		var text := "%s\n%s · depth band %d · %s" % [lead.get_title(), prospecting.get_confidence_name(lead), lead.get_band(), HubStyle.format_credits(lead.price)]
@@ -316,7 +316,7 @@ func _build_leads() -> void:
 	columns.add_child(detail)
 
 	if _selected_lead == null:
-		detail.add_child(HubStyle.label("No tips.", 15, HubStyle.DIM))
+		detail.add_child(HubStyle.label("No tips.", HubStyle.BODY_SIZE, HubStyle.DIM))
 		return
 
 	detail.add_child(_build_lead_detail(_selected_lead))
@@ -338,8 +338,8 @@ func _build_lead_detail(lead: ProspectorLead) -> Control:
 	var is_owned := prospecting.owned.has(lead)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override(&"separation", 8)
-	column.add_child(HubStyle.label(lead.get_title(), 20, HubStyle.ACCENT))
-	column.add_child(HubStyle.label("A tip from %s" % prospecting.get_name(lead), 14, HubStyle.DIM))
+	column.add_child(HubStyle.label(lead.get_title(), HubStyle.HEADING_SIZE, HubStyle.ACCENT))
+	column.add_child(HubStyle.label("A tip from %s" % prospecting.get_name(lead), HubStyle.SMALL_SIZE, HubStyle.DIM))
 
 	var note := PanelContainer.new()
 	note.add_theme_stylebox_override(&"panel", HubStyle.box(HubStyle.WELL_BG, HubStyle.FAINT_LINE, 1, 10))
@@ -385,25 +385,20 @@ func _build_lead_detail(lead: ProspectorLead) -> Control:
 	if is_owned:
 		var runs_left := GameState.get_lead_runs_left(lead)
 		var where := "Marked on the drop map: %d km deep, %d km across." % [roundi(lead.km.x), roundi(lead.km.y)]
-		column.add_child(_wrapped("%s %d run%s left before the rocks drift off." % [where, runs_left, "s" if runs_left != 1 else ""], 15, HubStyle.GOOD))
+		column.add_child(_wrapped("%s %d run%s left before the rocks drift off." % [where, runs_left, "s" if runs_left != 1 else ""], HubStyle.BODY_SIZE, HubStyle.GOOD))
 		return column
 
-	var buy_row := HBoxContainer.new()
-	buy_row.add_theme_constant_override(&"separation", 14)
-	column.add_child(buy_row)
-	var buy := HubStyle.primary("BUY THE LOCATION · %s" % HubStyle.format_credits(lead.price), 16)
+	var buy := HubStyle.primary("BUY THE LOCATION · %s" % HubStyle.format_credits(lead.price))
 	buy.disabled = not GameState.can_afford(lead.price)
 	buy.pressed.connect(func() -> void: GameState.buy_lead(lead))
-	buy_row.add_child(buy)
-	var hint := _wrapped("Puts a marker on the drop map. Rocks drift: the tip lasts %d runs." % GameState.ECONOMY.lead_lifetime_runs, 13, HubStyle.DIM)
-	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	buy_row.add_child(hint)
+	var hint := _wrapped("Puts a marker on the drop map. Rocks drift: the tip lasts %d runs." % GameState.ECONOMY.lead_lifetime_runs, HubStyle.SMALL_SIZE, HubStyle.DIM)
+	column.add_child(HubPanel.make_footer(buy, hint))
 	return column
 
 
 func _add_fact(grid: GridContainer, title: String, value: String) -> void:
 	grid.add_child(HubStyle.caption(title))
-	grid.add_child(HubStyle.label(value, 15))
+	grid.add_child(HubStyle.label(value, HubStyle.BODY_SIZE))
 
 
 # --- Credit
@@ -426,13 +421,13 @@ func _build_credit() -> void:
 	var owed_column := VBoxContainer.new()
 	owed.add_child(owed_column)
 	owed_column.add_child(HubStyle.caption("You owe"))
-	owed_column.add_child(HubStyle.strong(HubStyle.format_credits(debt), 34, HubStyle.BAD if debt > 0 else HubStyle.GOOD))
+	owed_column.add_child(HubStyle.strong(HubStyle.format_credits(debt), HubStyle.DISPLAY_SIZE, HubStyle.BAD if debt > 0 else HubStyle.GOOD))
 	var interest := "Interest: %d%% per run, added to the debt when you undock." % roundi(GameState.ECONOMY.credit_interest * 100.0)
 
 	if debt > 0:
 		interest += " Next undock adds %s." % HubStyle.format_credits(GameState.get_interest())
 
-	owed_column.add_child(_wrapped(interest, 14))
+	owed_column.add_child(_wrapped(interest, HubStyle.SMALL_SIZE))
 
 	var line := _card()
 	left.add_child(line)
@@ -441,15 +436,15 @@ func _build_credit() -> void:
 	line.add_child(line_column)
 	var limit_row := HBoxContainer.new()
 	line_column.add_child(limit_row)
-	var limit_label := HubStyle.label("Credit limit", 15)
+	var limit_label := HubStyle.label("Credit limit", HubStyle.BODY_SIZE)
 	limit_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	limit_row.add_child(limit_label)
-	limit_row.add_child(HubStyle.label(HubStyle.format_credits(limit), 15))
+	limit_row.add_child(HubStyle.label(HubStyle.format_credits(limit), HubStyle.BODY_SIZE))
 	line_column.add_child(_bar(float(debt) / maxf(limit, 1.0)))
-	line_column.add_child(HubStyle.label("%s, plus what your ships would sell for (%s)." % [HubStyle.format_credits(GameState.ECONOMY.credit_base_limit), HubStyle.format_credits(GameState.get_fleet_resale_value())], 13, HubStyle.DIM))
+	line_column.add_child(HubStyle.label("%s, plus what your ships would sell for (%s)." % [HubStyle.format_credits(GameState.ECONOMY.credit_base_limit), HubStyle.format_credits(GameState.get_fleet_resale_value())], HubStyle.SMALL_SIZE, HubStyle.DIM))
 
 	if debt > limit:
-		line_column.add_child(_wrapped("Over your limit: no more credit until you're back under it.", 14, HubStyle.BAD))
+		line_column.add_child(_wrapped("Over your limit: no more credit until you're back under it.", HubStyle.SMALL_SIZE, HubStyle.BAD))
 
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -475,12 +470,12 @@ func _build_credit() -> void:
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override(&"separation", 6)
 	right.add_child(actions)
-	var borrow := HubStyle.button("Borrow %s" % HubStyle.format_credits(_credit_step), 15)
+	var borrow := HubStyle.button("Borrow %s" % HubStyle.format_credits(_credit_step), HubStyle.BUTTON_SIZE)
 	borrow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	borrow.disabled = _credit_step > available
 	borrow.pressed.connect(func() -> void: GameState.borrow(_credit_step))
 	actions.add_child(borrow)
-	var repay := HubStyle.button("Repay %s" % HubStyle.format_credits(mini(_credit_step, debt)), 15)
+	var repay := HubStyle.button("Repay %s" % HubStyle.format_credits(mini(_credit_step, debt)), HubStyle.BUTTON_SIZE)
 	repay.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	repay.disabled = debt <= 0 or GameState.credits <= 0
 	repay.pressed.connect(func() -> void: GameState.repay(_credit_step))
@@ -489,21 +484,21 @@ func _build_credit() -> void:
 	var all_actions := HBoxContainer.new()
 	all_actions.add_theme_constant_override(&"separation", 6)
 	right.add_child(all_actions)
-	var borrow_max := HubStyle.button("Borrow all · %s" % HubStyle.format_credits(available), 14)
+	var borrow_max := HubStyle.button("Borrow all · %s" % HubStyle.format_credits(available), HubStyle.COMPACT_BUTTON_SIZE)
 	borrow_max.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	borrow_max.disabled = available <= 0
 	borrow_max.pressed.connect(func() -> void: GameState.borrow(GameState.get_available_credit()))
 	all_actions.add_child(borrow_max)
-	var repay_all := HubStyle.button("Repay all", 14)
+	var repay_all := HubStyle.button("Repay all", HubStyle.COMPACT_BUTTON_SIZE)
 	repay_all.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	repay_all.disabled = debt <= 0 or GameState.credits <= 0
 	repay_all.tooltip_text = "Pays back as much as your wallet allows."
 	repay_all.pressed.connect(func() -> void: GameState.repay(GameState.debt))
 	all_actions.add_child(repay_all)
-	right.add_child(HubStyle.label("Available: %s" % HubStyle.format_credits(available), 14, HubStyle.DIM))
+	right.add_child(HubStyle.label("Available: %s" % HubStyle.format_credits(available), HubStyle.SMALL_SIZE, HubStyle.DIM))
 
 	if debt > 0:
-		right.add_child(_wrapped("If you pay nothing back: %s after 5 runs, %s after 10." % [HubStyle.format_credits(_project_debt(5)), HubStyle.format_credits(_project_debt(10))], 14, HubStyle.DIM))
+		right.add_child(_wrapped("If you pay nothing back: %s after 5 runs, %s after 10." % [HubStyle.format_credits(_project_debt(5)), HubStyle.format_credits(_project_debt(10))], HubStyle.SMALL_SIZE, HubStyle.DIM))
 
 
 # The debt after `runs` undocks with no repayment, interest rounded up each time as in the game.
@@ -542,7 +537,7 @@ func _build_notes() -> void:
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	list.add_child(spacer)
 	list.add_child(HubStyle.rule(HubStyle.RULE))
-	var hint := _wrapped("Notes open as you sell ore, at the exchange or to the guild.", 13, HubStyle.DIM)
+	var hint := _wrapped("Notes open as you sell ore, at the exchange or to the guild.", HubStyle.SMALL_SIZE, HubStyle.DIM)
 	hint.custom_minimum_size = Vector2(NOTES_LIST_WIDTH - 24.0, 0.0)
 	list.add_child(hint)
 
@@ -572,10 +567,9 @@ func _notes_row(ore_id: int) -> Button:
 	var row := Button.new()
 	row.custom_minimum_size = Vector2(0.0, 34.0)
 	row.focus_mode = Control.FOCUS_NONE
-	var normal := HubStyle.box(Color(HubStyle.LINE, 0.12) if is_selected else Color.TRANSPARENT, HubStyle.LINE, 0, 0)
-	normal.border_width_left = 2 if is_selected else 0
+	var normal := HubStyle.picked(0) if is_selected else HubStyle.box(Color.TRANSPARENT, Color.TRANSPARENT, 0, 0)
 	row.add_theme_stylebox_override(&"normal", normal)
-	row.add_theme_stylebox_override(&"hover", HubStyle.box(Color(HubStyle.LINE, 0.08), HubStyle.LINE, 0, 0))
+	row.add_theme_stylebox_override(&"hover", normal if is_selected else HubStyle.hovered(0))
 	row.add_theme_stylebox_override(&"pressed", normal)
 	row.pressed.connect(func() -> void:
 		notes_ore = ore_id
@@ -594,13 +588,13 @@ func _notes_row(ore_id: int) -> Button:
 	var swatch := HubStyle.swatch(ore_material.color, ore_material.is_gem)
 	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.add_child(swatch)
-	var name_label := HubStyle.label(ore_material.display_name, 16, HubStyle.ACCENT if is_selected else HubStyle.TEXT)
+	var name_label := HubStyle.label(ore_material.display_name, HubStyle.BODY_SIZE, HubStyle.ACCENT if is_selected else HubStyle.TEXT)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	name_label.size_flags_vertical = Control.SIZE_FILL
 	line.add_child(name_label)
 	var count_color := HubStyle.GOOD if open == total else (HubStyle.MUTED if open == 0 else HubStyle.TEXT)
-	var count := HubStyle.figure("%d / %d" % [open, total], 13, count_color)
+	var count := HubStyle.figure("%d / %d" % [open, total], HubStyle.SMALL_SIZE, count_color)
 	count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	count.size_flags_vertical = Control.SIZE_FILL
 	line.add_child(count)
@@ -624,7 +618,7 @@ func _build_notes_detail(detail: VBoxContainer) -> void:
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	names.add_theme_constant_override(&"separation", 2)
 	header.add_child(names)
-	names.add_child(HubStyle.strong(ore_material.display_name, 24))
+	names.add_child(HubStyle.strong(ore_material.display_name, HubStyle.HEADING_SIZE))
 	var value_text := "Ore · %d cr per unit" % roundi(ore_material.value)
 
 	if is_gem:
@@ -633,7 +627,7 @@ func _build_notes_detail(detail: VBoxContainer) -> void:
 		value_text = "Rock · traces of its asteroid's ore"
 
 	names.add_child(_mono(value_text, HubStyle.DIM))
-	names.add_child(_wrapped(OreTraits.describe_hardness(ore_id), 14, HubStyle.DIM))
+	names.add_child(_wrapped(OreTraits.describe_hardness(ore_id), HubStyle.SMALL_SIZE, HubStyle.DIM))
 
 	if not is_known:
 		var tally := VBoxContainer.new()
@@ -642,7 +636,7 @@ func _build_notes_detail(detail: VBoxContainer) -> void:
 		var tally_caption := HubStyle.caption("Gem cells sold" if is_gem else "Units sold")
 		tally_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		tally.add_child(tally_caption)
-		tally.add_child(HubStyle.figure(str(floori(sold)), 22, HubStyle.ACCENT))
+		tally.add_child(HubStyle.figure(str(floori(sold)), HubStyle.HEADING_SIZE, HubStyle.ACCENT))
 
 	detail.add_child(HubStyle.rule())
 
@@ -678,15 +672,15 @@ func _build_notes_detail(detail: VBoxContainer) -> void:
 		top.add_child(_mono(when, HubStyle.DIM))
 
 		if is_open:
-			column.add_child(HubStyle.strong(note.title, 17))
-			column.add_child(_wrapped(note.text, 14))
+			column.add_child(HubStyle.strong(note.title, HubStyle.SUBHEAD_SIZE))
+			column.add_child(_wrapped(note.text, HubStyle.SMALL_SIZE))
 
 			if note.has("link"):
 				column.add_child(_note_link(note.link))
 
 			continue
 
-		column.add_child(HubStyle.strong("Not known yet", 17, HubStyle.MUTED))
+		column.add_child(HubStyle.strong("Not known yet", HubStyle.SUBHEAD_SIZE, HubStyle.MUTED))
 
 		if next_shown:
 			continue
@@ -706,7 +700,7 @@ func _build_notes_detail(detail: VBoxContainer) -> void:
 # A button that opens the notes of the ore a note points to.
 func _note_link(ore_id: int) -> Control:
 	var linked := CellMaterials.get_material(ore_id)
-	var button := HubStyle.button("Open %s" % linked.display_name, 14)
+	var button := HubStyle.button("Open %s" % linked.display_name, HubStyle.COMPACT_BUTTON_SIZE)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	button.pressed.connect(func() -> void:
 		notes_ore = ore_id
@@ -736,7 +730,7 @@ func _wrapped(text: String, font_size: int, color: Color = HubStyle.TEXT) -> Lab
 
 
 func _mono(text: String, color: Color) -> Label:
-	var label := HubStyle.label(text, 14, color)
+	var label := HubStyle.label(text, HubStyle.SMALL_SIZE, color)
 	label.add_theme_font_override(&"font", HubStyle.mono_font())
 	return label
 

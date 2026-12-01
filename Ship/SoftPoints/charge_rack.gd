@@ -2,7 +2,7 @@ class_name ChargeRack
 extends ItemRack
 
 # Demolition charges, to cut a rock where you choose.
-# - tap: throw a charge outward. It sticks where it hits (see DemolitionCharge). Throw it into a
+# - key, then LMB: throw a charge outward. It sticks where it hits (see DemolitionCharge). Throw it into a
 #   laser tunnel or a drill hole to plant it deep.
 # - hold: detonate every charge this rack has planted.
 # Det-cord: charges planted one after the other on the same rock, less than link_range apart, are
@@ -72,7 +72,11 @@ func get_status_text() -> String:
 
 
 func get_controls_text() -> String:
-	return "tap: throw  hold: detonate"
+	return "LMB: throw  hold: detonate"
+
+
+func has_hold_action() -> bool:
+	return true
 
 
 func _on_hold_started() -> void:
@@ -368,8 +372,10 @@ func _vaporize(rock: Asteroid, cells: Array[Vector2i], budget: float, direction:
 func _push_bodies(blast_points: PackedVector2Array, skip: Array[RigidBody2D]) -> void:
 	var bodies: Array[RigidBody2D] = []
 
-	for node in get_tree().get_nodes_in_group(Asteroid.GROUP):
-		bodies.append(node as RigidBody2D)
+	for point in blast_points:
+		for rock in Asteroid.find_near(get_tree(), point, blast_radius):
+			if not bodies.has(rock):
+				bodies.append(rock)
 
 	for node in get_tree().get_nodes_in_group(SpaceProp.GROUP):
 		bodies.append(node as RigidBody2D)

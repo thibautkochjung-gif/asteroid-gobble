@@ -202,14 +202,19 @@ func is_engaged() -> bool:
 	return state != State.STOWED
 
 
+# Armed and stowed: the strut's reach, lit when a rock is in range.
+func get_use_reach() -> float:
+	return reach if state == State.STOWED else 0.0
+
+
 func get_controls_text() -> String:
 	match state:
 		State.STOWED:
-			return "tap: bolt"
+			return "LMB: bolt"
 		State.EXTENDING:
-			return "tap: cancel"
+			return "LMB: cancel"
 		State.LOCKED:
-			return "tap: let go  %s/%s: swing" % [Cockpit.get_key_text(SWING_IN_ACTION), Cockpit.get_key_text(SWING_OUT_ACTION)]
+			return "LMB: let go  %s/%s: swing" % [Cockpit.get_key_text(SWING_IN_ACTION), Cockpit.get_key_text(SWING_OUT_ACTION)]
 
 	return ""
 

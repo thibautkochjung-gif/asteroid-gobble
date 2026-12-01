@@ -3,7 +3,7 @@ extends RefCounted
 
 # The look of the ship menu and the beacon prompt. Each ship brand has its own (for_brand): the menu
 # belongs to the cockpit, so a Meridian hull gets the Meridian menu.
-# A subclass (GarrowSkin, MeridianSkin, VectorSkin, CdsSkin) sets the palette in _init(), builds the Theme in _build_theme()
+# A subclass (GarrowSkin, MeridianSkin, VectorSkin, CdsSkin, HalcyonSkin) sets the palette in _init(), builds the Theme in _build_theme()
 # and draws the custom pieces (_draw_... functions). Everything the tabs call lives here, so a tab never
 # knows which brand it is drawn in: it asks get_current() (ShipMenuTab.style) and uses what it gets.
 #
@@ -34,6 +34,7 @@ var prompt_title_text: String = "" # The beacon prompt's header
 var uppercase: bool = false # Headings, tags and button labels in capitals
 var chip_marks: Array[String] = ["", ""] # Before a chip's name: [ticked, not ticked]
 var tabs_below: bool = false # Tabs under the body, out of the band (Garrow: keys under the screen)
+var veil_color: Color = Color(0.0, 0.0, 0.0, 0.65) # Over the game, behind the menu
 
 var _theme: Theme
 var _swatches: Dictionary[Color, ImageTexture] = {}
@@ -80,6 +81,8 @@ static func _make_skin(brand: StringName) -> MenuSkin:
 			return VectorSkin.new()
 		&"cds":
 			return CdsSkin.new()
+		&"halcyon":
+			return HalcyonSkin.new()
 
 	return GarrowSkin.new()
 
@@ -103,6 +106,12 @@ func get_theme() -> Theme:
 		_theme = _build_theme()
 
 	return _theme
+
+
+# A column the menu keeps on the right of every tab, or null for none (most brands). The menu calls
+# its refresh(menu) when it opens, if it has one. Halcyon: the precision scanner's assay.
+func make_side_panel() -> Control:
+	return null
 
 
 # For words written in the code: "Switch off" becomes "SWITCH OFF" in a skin that writes in capitals.

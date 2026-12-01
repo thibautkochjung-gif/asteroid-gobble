@@ -20,7 +20,9 @@ extends Node
 # Each call emits fee_charged: RunLink passes the fee on to GameState. fees_paid keeps the total.
 
 signal message(text: String) # For the cockpit terminal
-signal returned_to_hub
+signal docking_started # The pull into the slot begins: whatever the ship tows must be secured now
+signal returned_to_hub # Docked: the run is over. The jump plays next
+signal warp_finished # The jump is over, the screen is black: RunLink goes to the station
 signal fee_charged(amount: int)
 
 const MOTHERSHIP_SCENE: PackedScene = preload("res://Mothership/mothership.tscn")
@@ -197,6 +199,8 @@ func _make(heading: Vector2, can_pick_up: bool) -> Mothership:
 	mothership.build()
 	mothership.message.connect(message.emit)
 	mothership.docked.connect(_on_docked)
+	mothership.docking_started.connect(docking_started.emit)
+	mothership.warped_out.connect(warp_finished.emit)
 	mothership.departed.connect(_on_departed.bind(mothership))
 	return mothership
 

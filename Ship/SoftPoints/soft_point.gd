@@ -15,13 +15,17 @@ extends Node2D
 #   when you touch it gently.
 #
 # Input, one key per mount (ShipSoftPoints sets use_action):
-# - a quick tap calls _on_tap();
-# - holding the key past hold_time calls _on_hold_started() once, _on_holding() every frame
-#   while it's held, and _on_hold_ended() on release.
+# - pressing the key arms the module (ShipSoftPoints.arm): it shows where it will throw or act, and
+#   LMB then calls _on_tap(). Pressing the key again, or RMB, disarms it. Pressing another mount's key
+#   moves the aim to that module. Modules with nothing to aim (has_tap_action() false: drop tank,
+#   ballast...) don't arm: a tap only shows a hint;
+# - holding the key past hold_time disarms it and calls _on_hold_started() once, _on_holding() every
+#   frame while it's held, and _on_hold_ended() on release. Only if has_hold_action(): otherwise
+#   holding the key just keeps the aim up.
 # Holding jettisons the module by default, if can_jettison. Modules with a better use for the
-# hold (detonate, reel in) override _on_hold_started().
-# Holding show_aim_preview (mouse 4 or left Alt) makes every loaded launcher draw where a tap
-# would send its shot. See "Aim preview" below.
+# hold (detonate, reel in) override _on_hold_started() and has_hold_action().
+# Holding show_aim_preview (mouse 4 or left Alt) makes every loaded launcher draw where it would
+# send its shot, armed or not. See "Aim preview" below.
 #
 # Hooks the ship's systems call through ShipSoftPoints: fuel (drop tank), ammo (ammo box), restocking at the station, and taking back props that come home (racks).
 
@@ -49,6 +53,7 @@ const TYPE_NAMES := {
 const TEXEL: float = 2.0
 const AIM_ACTION: StringName = &"show_aim_preview"
 const AIM_DASH: float = 6.0 # px
+const ARMED_BLINK: float = 4.0 # Blinks per second of the armed brackets
 
 @export var footprint: Rect2 = Rect2(0, -8, 8, 16) # Mount space, px. x >= 0 is outside the hull
 @export var dry_mass: float = 1.0 # Without its load (fuel, items...)
@@ -97,6 +102,9 @@ func _draw() -> void:
 	if _is_aiming():
 		_draw_aim_preview()
 
+	if is_armed():
+		_draw_armed_marker()
+
 
 # --- Mounting
 
@@ -118,6 +126,9 @@ func detach() -> void:
 
 	if _is_holding:
 		_on_hold_ended()
+
+	if soft_points != null and soft_points.armed == self:
+		soft_points.disarm()
 
 	_on_detached()
 	_remove_shape()
@@ -194,7 +205,7 @@ func get_status_text() -> String:
 	return ""
 
 
-# What tap and hold do right now, e.g. "tap: fire  hold: reel in".
+# What LMB (once armed) and holding the key do right now, e.g. "LMB: fire  hold: reel in".
 func get_controls_text() -> String:
 	return "hold: jettison" if can_jettison else ""
 
@@ -202,6 +213,36 @@ func get_controls_text() -> String:
 # True while the module is out doing its job (line out, bolted on): the cockpit lights its switch.
 func is_engaged() -> bool:
 	return false
+
+
+# True while its key has armed it: LMB will use it.
+func is_armed() -> bool:
+	return soft_points != null and soft_points.armed == self
+
+
+# --- What the key does. See "Input" at the top.
+
+
+# False for modules whose tap does nothing useful: their key never arms them.
+func has_tap_action() -> bool:
+	return true
+
+
+# True when holding the key does something right now (jettison, detonate, reel in).
+func has_hold_action() -> bool:
+	return can_jettison
+
+
+# LMB while armed. ShipSoftPoints calls it, after disarming.
+func use_armed() -> void:
+	if ship == null:
+		return
+
+	if get_part_health().is_broken():
+		say("Damaged, not responding")
+		return
+
+	_on_tap()
 
 
 # --- Hooks for the ship's systems. Defaults: the module has none of these.
@@ -373,6 +414,12 @@ func get_aim_range() -> float:
 	return 160.0
 
 
+# Modules that act on what's in front of them (bolter, clamp): how far out they reach, in px.
+# While armed, a short line shows it, lit when a rock is within reach. 0: no line.
+func get_use_reach() -> float:
+	return 0.0
+
+
 # First thing on the segment a shot would hit: { "point": Vector2 }, or {} if none.
 # By default, rock cells only.
 func find_aim_hit(from: Vector2, to: Vector2) -> Dictionary:
@@ -389,12 +436,15 @@ func find_aim_hit(from: Vector2, to: Vector2) -> Dictionary:
 
 
 func _is_aiming() -> bool:
-	return ship != null and Input.is_action_pressed(AIM_ACTION) and get_aim_speed() > 0.0
+	if ship == null or get_aim_speed() <= 0.0:
+		return false
+
+	return is_armed() or Input.is_action_pressed(AIM_ACTION)
 
 
-# Redraws every frame while aiming (the ship moves under the line), and once more when it stops.
+# Redraws every frame while aiming or armed (the ship moves under the line), and once more when it stops.
 func _update_aim_preview() -> void:
-	var is_aiming := _is_aiming()
+	var is_aiming := _is_aiming() or is_armed()
 
 	if is_aiming or _was_aiming:
 		queue_redraw()
@@ -418,15 +468,49 @@ func _draw_aim_preview() -> void:
 	draw_rect(Rect2(point - Vector2(TEXEL, TEXEL) * 1.5, Vector2(TEXEL, TEXEL) * 3.0), aim_hit_color, false, TEXEL * 0.5)
 
 
-func _read_input(delta: float) -> void:
-	if Input.is_action_just_pressed(use_action) and get_part_health().is_broken():
-		say("Damaged, not responding")
+# Armed: blinking brackets around the module, and its reach (get_use_reach) if it has one.
+func _draw_armed_marker() -> void:
+	var is_lit := fmod(Time.get_ticks_msec() / 1000.0 * ARMED_BLINK, 1.0) < 0.6
+	var color := aim_hit_color if is_lit else aim_color
+	var box := footprint.grow(TEXEL * 2.0)
+	var arm := TEXEL * 2.0
+
+	for corner in [box.position, Vector2(box.end.x, box.position.y), box.end, Vector2(box.position.x, box.end.y)]:
+		var x_side := 1.0 if corner.x == box.position.x else -1.0
+		var y_side := 1.0 if corner.y == box.position.y else -1.0
+		draw_line(corner, corner + Vector2(arm * x_side, 0.0), color, TEXEL * 0.5)
+		draw_line(corner, corner + Vector2(0.0, arm * y_side), color, TEXEL * 0.5)
+
+	var reach := get_use_reach()
+
+	if reach <= 0.0:
 		return
 
+	var from := get_tip()
+	var to := from + get_outward() * reach
+	var hit := find_aim_hit(from, to)
+	var end := to if hit.is_empty() else hit["point"] as Vector2
+	draw_dashed_line(to_local(from), to_local(end), aim_color if hit.is_empty() else aim_hit_color, TEXEL * 0.5, AIM_DASH * 0.5)
+
+	if not hit.is_empty():
+		draw_rect(Rect2(to_local(end) - Vector2(TEXEL, TEXEL) * 1.5, Vector2(TEXEL, TEXEL) * 3.0), aim_hit_color, false, TEXEL * 0.5)
+
+
+# Press: arm (or disarm if armed). Hold: the hold action, if any. See "Input" at the top.
+func _read_input(delta: float) -> void:
 	if Input.is_action_just_pressed(use_action):
+		if get_part_health().is_broken():
+			say("Damaged, not responding")
+			return
+
 		_is_pressed = true
 		_is_holding = false
 		_press_time = 0.0
+
+		if is_armed():
+			soft_points.disarm()
+		elif has_tap_action():
+			soft_points.arm(self)
 
 	if not _is_pressed:
 		return
@@ -434,8 +518,12 @@ func _read_input(delta: float) -> void:
 	if Input.is_action_pressed(use_action):
 		_press_time += delta
 
-		if not _is_holding and _press_time >= hold_time:
+		if not _is_holding and _press_time >= hold_time and has_hold_action():
 			_is_holding = true
+
+			if is_armed():
+				soft_points.disarm()
+
 			_on_hold_started()
 
 		# The hold may have jettisoned the module.
@@ -449,8 +537,8 @@ func _read_input(delta: float) -> void:
 	if _is_holding:
 		_is_holding = false
 		_on_hold_ended()
-	else:
-		_on_tap()
+	elif not has_tap_action():
+		_on_tap() # Nothing to aim: the hint ("hold to jettison")
 
 
 # One rectangle on the ship's own body, so the module collides as part of the ship.

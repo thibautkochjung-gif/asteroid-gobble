@@ -290,7 +290,6 @@ func _destroy() -> void:
 		get_health(part).take_damage(INF)
 
 	destroyed.emit()
-	print("Ship destroyed")
 
 
 # 1 within full_damage_radius, down to 0 at damage_radius.

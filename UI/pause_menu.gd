@@ -16,7 +16,7 @@ extends CanvasLayer
 
 enum Page { MAIN, SETTINGS, CONTROLS, DEV }
 
-const PANEL_WIDTH: float = 620.0
+const PANEL_WIDTH: float = HubStyle.DIALOG_WIDTH
 const LIST_HEIGHT: float = 360.0 # px of the controls list before it scrolls
 const SETTINGS_HEIGHT: float = 276.0 # px: the longest settings tab (Accessibility, 6 rows)
 const FADE_TIME: float = 0.18 # s, real time
@@ -37,9 +37,10 @@ var _list_scroll: float = 0.0 # Kept across rebuilds of the controls list
 
 var _backdrop_material := ShaderMaterial.new()
 var _root: Control
-var _panel: PanelContainer
-var _place_label: Label
+var _panel: HubFrame
 var _content: VBoxContainer
+var _fit_pending: bool = false
+var _owns_oversampling: bool = false # True when the pause menu set the viewport's text oversampling (in the field)
 var _fade: Tween
 var _dev_menu: GDScript # Null in release builds
 var _dev_button: Button
@@ -104,6 +105,8 @@ func open() -> void:
 	_stop_listening(false)
 	get_tree().paused = true
 	visible = true
+	_owns_oversampling = get_viewport().oversampling_override == 0.0
+	_fit_panel()
 	_rebuild()
 	_fade_in()
 
@@ -112,6 +115,11 @@ func close() -> void:
 	_stop_listening(false)
 	visible = false
 	get_tree().paused = false
+
+	if _owns_oversampling:
+		get_viewport().oversampling_override = 0.0
+		_owns_oversampling = false
+
 	get_viewport().gui_release_focus() # Otherwise Space would "click" the last focused button
 
 
@@ -137,6 +145,10 @@ func _show_page(page: Page) -> void:
 
 
 func _on_scene_changed() -> void:
+	# The new scene is already set up: if it sets the text oversampling itself (the hub), resetting
+	# it here would undo that. Quitting through the menu closes it before the scene changes.
+	_owns_oversampling = false
+
 	if visible:
 		close()
 
@@ -161,43 +173,26 @@ func _build_frame() -> void:
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(backdrop)
 
-	_root = CenterContainer.new()
+	_root = Control.new() # Not a CenterContainer: containers reset their children's scale
 	_root.theme = HubStyle.get_theme()
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_root)
 
-	_panel = PanelContainer.new()
+	# The station's window, without a close button: Escape resumes.
+	_panel = HubFrame.new("PAUSED", "", false)
 	_panel.custom_minimum_size = Vector2(PANEL_WIDTH, 0.0)
-	_panel.add_theme_stylebox_override(&"panel", HubStyle.box(HubStyle.PANEL_BG, HubStyle.FRAME, 1, 20))
-	_panel.resized.connect(_fit_panel)
+	_panel.minimum_size_changed.connect(_queue_fit)
 	_root.add_child(_panel)
+	_content = _panel.content
 
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override(&"separation", 12)
-	_panel.add_child(column)
-
-	var header := HBoxContainer.new()
-	column.add_child(header)
-	var title := HubStyle.strong("PAUSED", 26)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
-	_place_label = HubStyle.caption("")
-	_place_label.size_flags_vertical = Control.SIZE_SHRINK_END
-	header.add_child(_place_label)
-
-	_dev_button = HubStyle.button("DEV", 11)
+	_dev_button = HubStyle.button("DEV", HubStyle.COMPACT_BUTTON_SIZE)
 	_dev_button.custom_minimum_size = Vector2(40.0, 22.0)
 	_dev_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_dev_button.tooltip_text = "Developer menu (debug builds only)"
 	_dev_button.pressed.connect(_show_page.bind(Page.DEV))
 	_dev_button.visible = false
-	header.add_child(_dev_button)
-	column.add_child(HubStyle.rule())
-
-	_content = VBoxContainer.new()
-	_content.add_theme_constant_override(&"separation", 10)
-	column.add_child(_content)
+	_panel.title_bar.add_child(_dev_button)
 
 
 func _fade_in() -> void:
@@ -215,8 +210,28 @@ func _set_backdrop_amount(amount: float) -> void:
 	_backdrop_material.set_shader_parameter(&"amount", amount)
 
 
+# Placing waits for the end of the frame, once the page's containers are laid out.
+func _queue_fit() -> void:
+	if _fit_pending:
+		return
+
+	_fit_pending = true
+	_fit_panel.call_deferred()
+
+
+# Shown at the station's scale (HubStyle.get_stage_scale), so its text matches the station's
+# windows, shrunk further only if it still doesn't fit, and centred.
 func _fit_panel() -> void:
-	UiFit.shrink_centered(_panel, get_viewport().get_visible_rect().size)
+	_fit_pending = false
+	var view := get_viewport().get_visible_rect().size
+	var stage_scale := HubStyle.get_stage_scale(view)
+	_panel.reset_size() # A Control grows with its content but never shrinks back on its own
+	var shown := UiFit.shrink_to_fit(_panel, view, stage_scale)
+	_panel.position = ((view - shown) * 0.5).round()
+
+	# At the station, the hub already rasterizes text at the stage's scale. In the field, this menu does.
+	if visible and _owns_oversampling:
+		HubStyle.sharpen_text(get_viewport(), stage_scale)
 
 
 func _rebuild() -> void:
@@ -224,7 +239,7 @@ func _rebuild() -> void:
 		_content.remove_child(child)
 		child.queue_free()
 
-	_place_label.text = _get_place_text().to_upper()
+	_panel.set_place(_get_place_text())
 	_dev_button.visible = _dev_menu != null and _get_run_link() != null and _page != Page.DEV
 
 	match _page:
@@ -260,12 +275,12 @@ func _build_main() -> void:
 	buttons.add_child(resume)
 	resume.grab_focus.call_deferred()
 
-	var settings := HubStyle.button("Settings", 16)
+	var settings := HubStyle.button("Settings", HubStyle.BUTTON_SIZE)
 	settings.custom_minimum_size.y = ROW_HEIGHT
 	settings.pressed.connect(_show_page.bind(Page.SETTINGS))
 	buttons.add_child(settings)
 
-	var controls := HubStyle.button("Controls", 16)
+	var controls := HubStyle.button("Controls", HubStyle.BUTTON_SIZE)
 	controls.custom_minimum_size.y = ROW_HEIGHT
 	controls.pressed.connect(_show_page.bind(Page.CONTROLS))
 	buttons.add_child(controls)
@@ -274,13 +289,13 @@ func _build_main() -> void:
 	var can_quit := run_link == null or not run_link.is_ending()
 
 	if run_link != null:
-		var to_hub := HubStyle.danger("Quit to hub", 16)
+		var to_hub := HubStyle.danger("Quit to hub", HubStyle.BUTTON_SIZE)
 		to_hub.custom_minimum_size.y = ROW_HEIGHT
 		to_hub.disabled = not can_quit
 		to_hub.pressed.connect(_ask_quit.bind(&"hub"))
 		buttons.add_child(to_hub)
 
-	var to_desktop := HubStyle.danger("Quit to desktop", 16)
+	var to_desktop := HubStyle.danger("Quit to desktop", HubStyle.BUTTON_SIZE)
 	to_desktop.custom_minimum_size.y = ROW_HEIGHT
 	to_desktop.disabled = not can_quit
 	to_desktop.pressed.connect(_ask_quit.bind(&"desktop"))
@@ -311,7 +326,7 @@ func _add_figure(parent: Container, caption_text: String, value: String, color: 
 	var pair := VBoxContainer.new()
 	pair.add_theme_constant_override(&"separation", 2)
 	pair.add_child(HubStyle.caption(caption_text))
-	var figure := HubStyle.figure(value, 18, color)
+	var figure := HubStyle.figure(value, HubStyle.SUBHEAD_SIZE, color)
 	figure.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	pair.add_child(figure)
 	parent.add_child(pair)
@@ -334,10 +349,10 @@ func _build_confirmation(run_link: RunLink) -> void:
 	elif run_link != null:
 		detail = "Test run: nothing is saved."
 
-	_content.add_child(HubStyle.strong(question, 20))
+	_content.add_child(HubStyle.strong(question, HubStyle.HEADING_SIZE))
 
 	if not detail.is_empty():
-		var detail_label := HubStyle.label(detail, 15, HubStyle.MUTED)
+		var detail_label := HubStyle.label(detail, HubStyle.BODY_SIZE, HubStyle.MUTED)
 		detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_content.add_child(detail_label)
 
@@ -346,12 +361,12 @@ func _build_confirmation(run_link: RunLink) -> void:
 	row.alignment = BoxContainer.ALIGNMENT_END
 	_content.add_child(row)
 
-	var stay := HubStyle.button("Stay", 16)
+	var stay := HubStyle.button("Stay", HubStyle.BUTTON_SIZE)
 	stay.custom_minimum_size = Vector2(110.0, ROW_HEIGHT)
 	stay.pressed.connect(_step_back)
 	row.add_child(stay)
 
-	var quit := HubStyle.danger("Quit to hub" if _confirming == &"hub" else "Quit to desktop", 16)
+	var quit := HubStyle.danger("Quit to hub" if _confirming == &"hub" else "Quit to desktop", HubStyle.BUTTON_SIZE)
 	quit.custom_minimum_size = Vector2(160.0, ROW_HEIGHT)
 	quit.pressed.connect(_quit.bind(_confirming))
 	row.add_child(quit)
@@ -446,10 +461,10 @@ func _add_slider_row(list: Container, text: String, tip: String, key: StringName
 	slider.value = Settings.get(key)
 	slider.custom_minimum_size = Vector2(SLIDER_WIDTH, 0.0)
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_style_slider(slider)
+	slider.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	items.add_child(slider)
 
-	var figure := HubStyle.figure(_percent(slider.value), 14)
+	var figure := HubStyle.figure(_percent(slider.value), HubStyle.SMALL_SIZE)
 	figure.custom_minimum_size = Vector2(48.0, 0.0)
 	items.add_child(figure)
 
@@ -489,11 +504,11 @@ func _add_row(list: Container, text: String, tip: String) -> HBoxContainer:
 	items.custom_minimum_size.y = ROW_HEIGHT
 	line.add_child(items)
 
-	var name_label := HubStyle.label(text, 16)
+	var name_label := HubStyle.label(text, HubStyle.BODY_SIZE)
 	items.add_child(name_label)
 
 	if not tip.is_empty():
-		var info := HubStyle.figure("(?)", 13, HubStyle.DIM)
+		var info := HubStyle.figure("(?)", HubStyle.SMALL_SIZE, HubStyle.DIM)
 		info.tooltip_text = tip
 		info.mouse_filter = Control.MOUSE_FILTER_PASS
 		info.mouse_default_cursor_shape = Control.CURSOR_HELP
@@ -503,28 +518,6 @@ func _add_row(list: Container, text: String, tip: String) -> HBoxContainer:
 	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	items.add_child(gap)
 	return items
-
-
-func _style_slider(slider: HSlider) -> void:
-	var track := HubStyle.box(Color(1.0, 1.0, 1.0, 0.08), Color.TRANSPARENT, 0, 0)
-	track.content_margin_top = 2
-	track.content_margin_bottom = 2
-	var filled := HubStyle.box(HubStyle.LINE, Color.TRANSPARENT, 0, 0)
-	filled.content_margin_top = 2
-	filled.content_margin_bottom = 2
-	slider.add_theme_stylebox_override(&"slider", track)
-	slider.add_theme_stylebox_override(&"grabber_area", filled)
-	slider.add_theme_stylebox_override(&"grabber_area_highlight", filled)
-	slider.add_theme_stylebox_override(&"focus", StyleBoxEmpty.new())
-	slider.add_theme_icon_override(&"grabber", _grabber_texture(HubStyle.TEXT))
-	slider.add_theme_icon_override(&"grabber_highlight", _grabber_texture(HubStyle.ACCENT))
-	slider.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-
-
-func _grabber_texture(color: Color) -> ImageTexture:
-	var image := Image.create(6, 16, false, Image.FORMAT_RGBA8)
-	image.fill(color)
-	return ImageTexture.create_from_image(image)
 
 
 func _percent(value: float) -> String:
@@ -537,7 +530,7 @@ func _add_back_footer(extra: Array[Control] = []) -> void:
 	footer.add_theme_constant_override(&"separation", 10)
 	_content.add_child(footer)
 
-	var back := HubStyle.button("Back", 15)
+	var back := HubStyle.button("Back", HubStyle.BUTTON_SIZE)
 	back.custom_minimum_size = Vector2(90.0, ROW_HEIGHT)
 	back.pressed.connect(_show_page.bind(Page.MAIN))
 	footer.add_child(back)
@@ -585,12 +578,12 @@ func _build_controls() -> void:
 	scroll.set_deferred(&"scroll_vertical", roundi(_list_scroll))
 	scroll.get_v_scroll_bar().value_changed.connect(func(value: float) -> void: _list_scroll = value)
 
-	var hint := HubStyle.label("Press a key or a mouse button. Esc cancels, Delete clears.", 14, HubStyle.ACCENT)
+	var hint := HubStyle.label("Press a key or a mouse button. Esc cancels, Delete clears.", HubStyle.SMALL_SIZE, HubStyle.ACCENT)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hint.visible = not _listening_action.is_empty()
 
-	var reset := HubStyle.danger("Sure? Reset all" if _confirming_reset else "Reset all", 15)
+	var reset := HubStyle.danger("Sure? Reset all" if _confirming_reset else "Reset all", HubStyle.BUTTON_SIZE)
 	reset.custom_minimum_size.y = ROW_HEIGHT
 	reset.visible = _listening_action.is_empty()
 	reset.pressed.connect(_on_reset_pressed)
@@ -610,7 +603,7 @@ func _add_binding_row(list: Container, action: StringName, text: String) -> void
 	items.add_theme_constant_override(&"separation", 8)
 	line.add_child(items)
 
-	var name_label := HubStyle.label(text, 15)
+	var name_label := HubStyle.label(text, HubStyle.BODY_SIZE)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	items.add_child(name_label)
 	var clashes: Array[String] = []
@@ -619,7 +612,7 @@ func _add_binding_row(list: Container, action: StringName, text: String) -> void
 		var event := Keybinds.get_event(action, slot)
 		var is_listening := _listening_action == action and _listening_slot == slot
 		var button_text := "…" if is_listening else Keybinds.get_event_text(event)
-		var binding := HubStyle.button(button_text if not button_text.is_empty() else "—", 14)
+		var binding := HubStyle.button(button_text if not button_text.is_empty() else "—", HubStyle.COMPACT_BUTTON_SIZE)
 		binding.custom_minimum_size = Vector2(BINDING_WIDTH, 28.0)
 		binding.clip_text = true
 

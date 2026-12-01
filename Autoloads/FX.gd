@@ -1,26 +1,13 @@
 extends Node
 
+# Autoload "Fx": one-off visual effects and camera kicks, asked for from anywhere.
+# The camera listens to screenshake_requested and recoil_requested.
+
 signal screenshake_requested(amount: float)
 signal recoil_requested(amount: float, direction: Vector2)
 
 const VAPORIZE_FX_SCENE: PackedScene = preload("res://Asteroids/FX/vaporize_fx.tscn")
 const CHARGE_EXPLOSION_FX: GDScript = preload("res://Ship/FX/charge_explosion_fx.gd")
-
-# Called when the node enters the scene tree for the first time.
-func _ready() -> void:
-	pass # Replace with function body.
-
-
-# Called every frame. 'delta' is the elapsed time since the previous frame.
-func _process(delta: float) -> void:
-	pass
-
-
-#func spawn_hit_effect(pos: Vector2, direction: Vector2) -> void:
-#    var effect = HIT_EFFECT_SCENE.instantiate()
-#    get_tree().current_scene.add_child(effect)
-#    effect.global_position = pos
-#    effect.play(direction)
 
 
 func shake(amount: float, direction: Vector2 = Vector2.ZERO) -> void:

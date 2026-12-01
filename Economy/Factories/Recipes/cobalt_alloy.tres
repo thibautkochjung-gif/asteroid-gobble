@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="FactoryRecipe" format=3]
+
+[ext_resource type="Script" path="res://Economy/Factories/factory_recipe.gd" id="1_recipe"]
+
+[resource]
+script = ExtResource("1_recipe")
+id = &"cobalt_alloy"
+output_id = 11
+output_amount = 1
+inputs = Dictionary[int, int]({ 3: 6, 4: 2, 2: 1 })
+cycle_time = 360.0
+staff = 2
+archetype = 0
+guild_rank = 2

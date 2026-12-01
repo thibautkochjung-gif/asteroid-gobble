@@ -1,3 +1,4 @@
+class_name ShipCamera
 extends Camera2D
 
 # Follows the ship it's a child of. On top of the player's own zoom (mouse wheel):
@@ -6,10 +7,9 @@ extends Camera2D
 # - Speed zoom: the faster the ship goes, the wider the view, so there's time to see what's coming.
 # Both live outside target_zoom: the player's chosen zoom comes back as soon as the ship slows down.
 
-var target_zoom = Vector2(1.0, 1.0)
-@export var min_zoom = 0.3
-@export var max_zoom = 2
-@export var zoom_sensitivity = 0.1
+@export var min_zoom: float = 0.3
+@export var max_zoom: float = 2.0
+@export var zoom_sensitivity: float = 0.1
 @export var zoom_speed := 6.0 # How fast the zoom catches up with its target. Higher = snappier
 
 @export_group("Mouse look")
@@ -36,6 +36,7 @@ var target_zoom = Vector2(1.0, 1.0)
 @export var recoil_damping := 20.0
 
 
+var target_zoom := Vector2.ONE # The player's own zoom (mouse wheel), before the speed zoom
 var trauma := 0.0
 var kick_offset := Vector2.ZERO
 var noise := FastNoiseLite.new()
@@ -48,17 +49,15 @@ var look_offset := Vector2.ZERO # World px
 var speed_zoom_factor := 1.0 # Multiplies target_zoom. 1 at rest, 1 - max_speed_zoom_out at full speed
 
 
-# Called when the node enters the scene tree for the first time.
 func _ready() -> void:
 	noise.frequency = noise_frequency
 	Fx.screenshake_requested.connect(_on_screenshake_requested)
 	Fx.recoil_requested.connect(_on_recoil_requested)
 
 
-# Called every frame. 'delta' is the elapsed time since the previous frame.
 func _process(delta: float) -> void:
-	target_zoom.x = clamp(target_zoom.x, min_zoom, max_zoom)
-	target_zoom.y = clamp(target_zoom.y, min_zoom, max_zoom)
+	target_zoom.x = clampf(target_zoom.x, min_zoom, max_zoom)
+	target_zoom.y = clampf(target_zoom.y, min_zoom, max_zoom)
 
 	_update_speed_zoom(delta)
 	var final_zoom := maxf(target_zoom.x * speed_zoom_factor, min_zoom) # Never wider than the widest manual zoom (the tractor beam's release distance relies on it)
@@ -66,21 +65,21 @@ func _process(delta: float) -> void:
 
 	_update_look_offset(delta)
 
-	trauma = max(trauma - jitter_decay_speed * minf(delta, max_decay_step), 0.0)
+	trauma = maxf(trauma - jitter_decay_speed * minf(delta, max_decay_step), 0.0)
 
 	kick_offset = kick_offset.lerp(Vector2.ZERO, kick_decay_speed * delta)
-	var spring_force = -recoil_stiffness * recoil_offset
-	var damping_force = -recoil_damping * recoil_velocity
+	var spring_force := -recoil_stiffness * recoil_offset
+	var damping_force := -recoil_damping * recoil_velocity
 	recoil_velocity += (spring_force + damping_force) * delta
 	recoil_offset += recoil_velocity * delta
 
 	# Jitter: noise-driven, scaled by trauma squared
 	var shaking := maxf(trauma, ambient_trauma)
-	var shake_amount = shaking * shaking * 4
+	var shake_amount := shaking * shaking * 4.0
 	noise_seed_x += delta * 60.0
 	noise_seed_y += delta * 60.0
-	var jitter_x = clampf(noise.get_noise_1d(noise_seed_x) * noise_gain, -1.0, 1.0) * max_jitter_offset * shake_amount
-	var jitter_y = clampf(noise.get_noise_1d(noise_seed_y) * noise_gain, -1.0, 1.0) * max_jitter_offset * shake_amount
+	var jitter_x := clampf(noise.get_noise_1d(noise_seed_x) * noise_gain, -1.0, 1.0) * max_jitter_offset * shake_amount
+	var jitter_y := clampf(noise.get_noise_1d(noise_seed_y) * noise_gain, -1.0, 1.0) * max_jitter_offset * shake_amount
 
 	var shake_offset := (Vector2(jitter_x, jitter_y) + kick_offset + recoil_offset) * Settings.screen_shake
 	offset = look_offset + shake_offset
@@ -103,6 +102,7 @@ func _update_look_offset(delta: float) -> void:
 	var lean := from_centre * look_strength
 	var max_lean := half_size * max_look_share
 	var lean_on_ellipse := Vector2(lean.x / max_lean.x, lean.y / max_lean.y)
+
 	if lean_on_ellipse.length() > 1.0:
 		lean /= lean_on_ellipse.length()
 
@@ -115,12 +115,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			target_zoom += Vector2(zoom_sensitivity, zoom_sensitivity)
+
 		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			target_zoom -= Vector2(zoom_sensitivity, zoom_sensitivity)
 
 
 func _on_screenshake_requested(amount: float, direction: Vector2) -> void:
-	trauma = clamp(trauma + amount, 0.0, 1.0)
+	trauma = clampf(trauma + amount, 0.0, 1.0)
 	kick_offset += direction * (max_jitter_offset * kick_relative_force) * amount
 
 

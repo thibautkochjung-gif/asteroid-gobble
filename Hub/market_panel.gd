@@ -1,13 +1,13 @@
 class_name MarketPanel
 extends HubPanel
 
-# Commodities exchange: one row per ore and per gem (CellMaterials.TRADED), with today's price, how it moved since the last run, what
+# Commodities exchange: one row per ore, per gem and per factory product (CellMaterials.EXCHANGE), with today's price, how it moved since the last run, what
 # the station holds for the player, and a button to sell it all. Selling pushes the price down as
 # it goes (see Market.get_sale_quote): the button shows what the sale would pay.
 # Picking an ore shows its price curve, on the right. The panel is wide, so the hub centres it. Rumours of surges and slumps are listed at the bottom:
 # they never say how far or how long.
 
-const PANEL_WIDTH_WIDE: float = 940.0
+const PANEL_WIDTH_WIDE: float = HubStyle.MEDIUM_WIDTH
 const COLUMN_WIDTHS: Array[float] = [150.0, 64.0, 84.0, 86.0, 124.0] # Ore, price, last run, held, sell
 const ROW_HEIGHT: float = 34.0
 
@@ -49,16 +49,18 @@ func _build() -> void:
 
 	var group := ButtonGroup.new()
 	var is_first_gem := true
+	var is_first_product := true
 
-	for ore_id in CellMaterials.TRADED:
+	for ore_id in CellMaterials.EXCHANGE:
 		var ore_material := CellMaterials.get_material(ore_id)
 
 		if CellMaterials.is_gem(ore_id) and is_first_gem:
 			is_first_gem = false
-			var gem_caption := HubStyle.caption("Gems · priced per cell")
-			gem_caption.custom_minimum_size = Vector2(0.0, 30.0)
-			gem_caption.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-			table.add_child(gem_caption)
+			table.add_child(_make_group_caption("Gems · priced per cell"))
+
+		if CellMaterials.is_product(ore_id) and is_first_product:
+			is_first_product = false
+			table.add_child(_make_group_caption("Factory goods"))
 
 		_rows[ore_id] = _add_row(table, ore_id, ore_material, group)
 
@@ -73,7 +75,7 @@ func _build() -> void:
 	_chart_title = HubStyle.caption("")
 	_chart_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chart_header.add_child(_chart_title)
-	_chart_price = HubStyle.figure("", 14, HubStyle.GOOD)
+	_chart_price = HubStyle.figure("", HubStyle.SMALL_SIZE, HubStyle.GOOD)
 	chart_header.add_child(_chart_price)
 	_chart = MarketChart.new()
 	chart_column.add_child(_chart)
@@ -89,6 +91,13 @@ func _build() -> void:
 
 	GameState.storage_changed.connect(refresh)
 	GameState.prices_changed.connect(refresh)
+
+
+func _make_group_caption(text: String) -> Label:
+	var caption := HubStyle.caption(text)
+	caption.custom_minimum_size = Vector2(0.0, 30.0)
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	return caption
 
 
 # A row of the table: the whole row is a button that shows the ore's price curve; the sell button
@@ -114,7 +123,7 @@ func _add_row(table: VBoxContainer, ore_id: int, ore_material: CellMaterial, gro
 	chip.position = Vector2(0.0, (ROW_HEIGHT - 12.0) * 0.5)
 	name_cell.add_child(chip)
 
-	var sell := HubStyle.button("", 13)
+	var sell := HubStyle.button("", HubStyle.COMPACT_BUTTON_SIZE)
 	sell.custom_minimum_size = Vector2(0.0, 24.0)
 	sell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	sell.offset_top = 5.0
@@ -152,9 +161,9 @@ func _make_cells(texts: Array, is_heading: bool = false) -> HBoxContainer:
 			text = HubStyle.caption(texts[i])
 			text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if i == 0 else HORIZONTAL_ALIGNMENT_RIGHT
 		elif i == 0:
-			text = HubStyle.label(texts[i], 16)
+			text = HubStyle.label(texts[i], HubStyle.BODY_SIZE)
 		else:
-			text = HubStyle.figure(texts[i], 14)
+			text = HubStyle.figure(texts[i], HubStyle.SMALL_SIZE)
 
 		text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -206,9 +215,14 @@ func refresh() -> void:
 	_refresh_news()
 
 	var total := GameState.get_storage_value()
+	var for_sale := GameState.get_sell_all_value()
 	_total_label.text = "Held at the station: %s at today's prices · wallet %s" % [HubStyle.format_credits(total), HubStyle.format_credits(GameState.credits)]
-	_sell_all.text = "SELL EVERYTHING · %s" % HubStyle.format_credits(total) if total > 0 else "SELL EVERYTHING"
-	_sell_all.disabled = total <= 0
+
+	if not GameState.factories.get_inputs_in_use().is_empty():
+		_total_label.text += ". Selling everything keeps what your factories use."
+
+	_sell_all.text = "SELL EVERYTHING · %s" % HubStyle.format_credits(for_sale) if for_sale > 0 else "SELL EVERYTHING"
+	_sell_all.disabled = for_sale <= 0
 
 
 func _refresh_chart() -> void:
@@ -224,11 +238,11 @@ func _refresh_news() -> void:
 		child.queue_free()
 
 	if GameState.market.news.is_empty():
-		_news_list.add_child(HubStyle.label("Nothing worth repeating.", 15, HubStyle.MUTED))
+		_news_list.add_child(HubStyle.label("Nothing worth repeating.", HubStyle.BODY_SIZE, HubStyle.MUTED))
 		return
 
 	for item in GameState.market.news:
-		var line := HubStyle.label("Run %d: %s" % [item.run, item.text], 15)
+		var line := HubStyle.label("Run %d: %s" % [item.run, item.text], HubStyle.BODY_SIZE)
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_news_list.add_child(line)
 

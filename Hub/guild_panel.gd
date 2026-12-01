@@ -4,7 +4,7 @@ extends HubPanel
 # Mining guild: the contract board on the left, the player's contracts on the right, and the
 # guild rank underneath. Rules in Guild and Contract; money and ore in GameState.
 
-const WIDTH: float = 1180.0
+const WIDTH: float = HubStyle.WIDE_WIDTH
 const ROMAN: Array[String] = ["I", "II", "III", "IV"]
 
 var _board: VBoxContainer
@@ -33,7 +33,7 @@ func _build() -> void:
 	var board_caption := HubStyle.caption("Contract board")
 	board_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	board_title.add_child(board_caption)
-	board_title.add_child(HubStyle.label("new offers after every run", 13, HubStyle.DIM))
+	board_title.add_child(HubStyle.label("new offers after every run", HubStyle.SMALL_SIZE, HubStyle.DIM))
 	_board = VBoxContainer.new()
 	_board.add_theme_constant_override(&"separation", 8)
 	left.add_child(_board)
@@ -48,7 +48,7 @@ func _build() -> void:
 	_mine.add_theme_constant_override(&"separation", 8)
 	right.add_child(_mine)
 
-	var note := HubStyle.label("Deliveries are handed in from your hold when you dock. Other contracts count during one run and pay when you dock; they start over if you don't make it back. Dropping a contract costs nothing.", 13, HubStyle.DIM)
+	var note := HubStyle.label("Deliveries are handed in from your hold when you dock. Other contracts count during one run and pay when you dock; they start over if you don't make it back. Dropping a contract costs nothing.", HubStyle.SMALL_SIZE, HubStyle.DIM)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	right.add_child(note)
 
@@ -71,7 +71,7 @@ func refresh() -> void:
 	for i in guild.offers.size():
 		var offer := guild.offers[i]
 		var card := _make_card(offer, false)
-		var accept := HubStyle.button("Take it" if guild.can_accept() else "You have %d already" % Guild.MAX_ACTIVE, 14)
+		var accept := HubStyle.button("Take it" if guild.can_accept() else "You have %d already" % Guild.MAX_ACTIVE, HubStyle.COMPACT_BUTTON_SIZE)
 		accept.size_flags_horizontal = Control.SIZE_SHRINK_END
 		accept.custom_minimum_size.x = 110.0
 		accept.disabled = not guild.can_accept()
@@ -80,7 +80,7 @@ func refresh() -> void:
 		_board.add_child(card)
 
 	if guild.offers.is_empty():
-		_board.add_child(HubStyle.label("Nothing left on the board. Come back after your next run.", 15))
+		_board.add_child(HubStyle.label("Nothing left on the board. Come back after your next run.", HubStyle.BODY_SIZE))
 
 	_mine_title.text = "YOUR CONTRACTS · %d/%d · %d COMPLETED" % [guild.active.size(), Guild.MAX_ACTIVE, guild.completed_count]
 
@@ -91,13 +91,13 @@ func refresh() -> void:
 
 		if contract.is_delivery():
 			var stored := GameState.get_stored(contract.ore_id)
-			var hand_in := HubStyle.button("Hand in from storage · %d u held" % floori(stored), 14)
+			var hand_in := HubStyle.button("Hand in from storage · %d u held" % floori(stored), HubStyle.COMPACT_BUTTON_SIZE)
 			hand_in.disabled = stored < 1.0 or contract.type == Contract.Type.RUSH_DELIVERY and stored < contract.target - contract.progress
 			hand_in.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			hand_in.pressed.connect(_on_hand_in.bind(contract))
 			buttons.add_child(hand_in)
 
-		var drop := HubStyle.danger("Drop", 14)
+		var drop := HubStyle.danger("Drop", HubStyle.COMPACT_BUTTON_SIZE)
 		drop.custom_minimum_size.x = 90
 		drop.pressed.connect(_on_drop.bind(contract))
 		buttons.add_child(drop)
@@ -105,7 +105,7 @@ func refresh() -> void:
 		_mine.add_child(card)
 
 	if guild.active.is_empty():
-		_mine.add_child(HubStyle.label("None yet. Take one from the board.", 15))
+		_mine.add_child(HubStyle.label("None yet. Take one from the board.", HubStyle.BODY_SIZE))
 
 	_build_rank()
 
@@ -119,23 +119,23 @@ func _make_card(contract: Contract, is_mine: bool) -> PanelContainer:
 
 	var header := HBoxContainer.new()
 	column.add_child(header)
-	var title := HubStyle.strong(contract.get_title(), 17)
+	var title := HubStyle.strong(contract.get_title(), HubStyle.SUBHEAD_SIZE)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
-	header.add_child(HubStyle.figure(HubStyle.format_credits(contract.reward), 15, HubStyle.GOOD))
+	header.add_child(HubStyle.figure(HubStyle.format_credits(contract.reward), HubStyle.BODY_SIZE, HubStyle.GOOD))
 
-	var goal := HubStyle.label(contract.get_goal_text(), 15, HubStyle.MUTED)
+	var goal := HubStyle.label(contract.get_goal_text(), HubStyle.BODY_SIZE, HubStyle.MUTED)
 	goal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(goal)
 
 	if not contract.get_needs_text().is_empty():
-		column.add_child(HubStyle.label(contract.get_needs_text(), 13, HubStyle.DIM))
+		column.add_child(HubStyle.label(contract.get_needs_text(), HubStyle.SMALL_SIZE, HubStyle.DIM))
 
 	if is_mine and contract.is_delivery():
-		column.add_child(HubStyle.label("Handed in: %s" % contract.get_progress_text(), 13, HubStyle.TEXT))
+		column.add_child(HubStyle.label("Handed in: %s" % contract.get_progress_text(), HubStyle.SMALL_SIZE, HubStyle.TEXT))
 
 	if is_mine and contract.runs_left > 0:
-		column.add_child(HubStyle.label("Due by the end of your next run", 13, HubStyle.BAD))
+		column.add_child(HubStyle.label("Due by the end of your next run", HubStyle.SMALL_SIZE, HubStyle.BAD))
 
 	return card
 
@@ -143,15 +143,15 @@ func _make_card(contract: Contract, is_mine: bool) -> PanelContainer:
 # The rank goes up on its own with completed contracts: bigger offers, rarer ores asked for.
 func _build_rank() -> void:
 	var rank := GameState.get_guild_rank()
-	_rank.add_child(HubStyle.strong("Guild rank %s" % ROMAN[rank - 1], 18, HubStyle.ACCENT))
+	_rank.add_child(HubStyle.strong("Guild rank %s" % ROMAN[rank - 1], HubStyle.SUBHEAD_SIZE, HubStyle.ACCENT))
 
 	var next := GameState.get_next_rank()
 
 	if next.is_empty():
-		_rank.add_child(HubStyle.label("Top rank: the guild offers you its biggest contracts.", 14, HubStyle.DIM))
+		_rank.add_child(HubStyle.label("Top rank: the guild offers you its biggest contracts.", HubStyle.SMALL_SIZE, HubStyle.DIM))
 		return
 
-	var text := HubStyle.label("Rank %s after %d completed contracts (you have %d). Higher ranks get bigger contracts." % [ROMAN[next.rank - 1], next.contracts, GameState.guild.completed_count], 15)
+	var text := HubStyle.label("Rank %s after %d completed contracts (you have %d). Higher ranks get bigger contracts." % [ROMAN[next.rank - 1], next.contracts, GameState.guild.completed_count], HubStyle.BODY_SIZE)
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_rank.add_child(text)
 

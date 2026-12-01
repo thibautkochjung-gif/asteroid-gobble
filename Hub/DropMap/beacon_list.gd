@@ -9,8 +9,6 @@ extends PanelContainer
 signal beacon_picked(record: BeaconRecord)
 signal beacon_unpicked # The picked beacon was switched off, and none is left
 
-const ROW_FONT_SIZE: int = 15
-
 var picked: BeaconRecord
 
 var _title: Label
@@ -25,9 +23,9 @@ func _init() -> void:
 	column.add_theme_constant_override(&"separation", 10)
 	add_child(column)
 
-	_title = HubStyle.label("", 15, HubStyle.ACCENT)
+	_title = HubStyle.label("", HubStyle.BODY_SIZE, HubStyle.ACCENT)
 	column.add_child(_title)
-	var hint := HubStyle.label("The mothership drops you next to the beacon. Its field keeps its own rocks, as you left them, whatever today's route.", 13, HubStyle.DIM)
+	var hint := HubStyle.label("The mothership drops you next to the beacon. Its field keeps its own rocks, as you left them, whatever today's route.", HubStyle.SMALL_SIZE, HubStyle.DIM)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(hint)
 
@@ -70,7 +68,7 @@ func rebuild() -> void:
 	_title.text = "ACTIVE BEACONS  ·  %d / %d" % [GameState.beacons.size(), GameState.MAX_BEACONS]
 
 	if not has_beacons():
-		var empty := HubStyle.label("No beacons yet. Drop one in the field and name the spot: you can come back to it from here.", 15, HubStyle.DIM)
+		var empty := HubStyle.label("No beacons yet. Drop one in the field and name the spot: you can come back to it from here.", HubStyle.BODY_SIZE, HubStyle.DIM)
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_rows.add_child(empty)
 		return
@@ -94,7 +92,7 @@ func _make_row(record: BeaconRecord) -> PanelContainer:
 	var name_edit := _make_name_edit(record)
 	info.add_child(name_edit)
 	var quote := DropQuote.create_for_beacon(record)
-	info.add_child(HubStyle.label("%d km into the belt  ·  dropped on run %d  ·  %s" % [roundi(record.get_depth()), record.run_number, HubStyle.format_credits(quote.fee)], 13, HubStyle.DIM))
+	info.add_child(HubStyle.label("%d km into the belt  ·  dropped on run %d  ·  %s" % [roundi(record.get_depth()), record.run_number, HubStyle.format_credits(quote.fee)], HubStyle.SMALL_SIZE, HubStyle.DIM))
 	info.add_child(_make_survey_label(record))
 
 	var choice := HubStyle.segment("Drop here" if record != picked else "Picked", _group)
@@ -103,7 +101,7 @@ func _make_row(record: BeaconRecord) -> PanelContainer:
 	choice.pressed.connect(pick.bind(record))
 	row.add_child(choice)
 
-	var switch_off := HubStyle.danger("Sure?" if record == _armed_switch_off else "Switch off", 14)
+	var switch_off := HubStyle.danger("Sure?" if record == _armed_switch_off else "Switch off", HubStyle.COMPACT_BUTTON_SIZE)
 	switch_off.tooltip_text = "Forgets the spot, and what you changed in its field unless another beacon is there."
 	switch_off.pressed.connect(_on_switch_off.bind(record))
 	row.add_child(switch_off)
@@ -118,9 +116,9 @@ func _make_survey_label(record: BeaconRecord) -> Label:
 		parts.append("%s %d" % [CellMaterials.get_material(entry[0]).display_name, entry[1]])
 
 	if parts.is_empty():
-		return HubStyle.label("Not surveyed", 13, HubStyle.DIM)
+		return HubStyle.label("Not surveyed", HubStyle.SMALL_SIZE, HubStyle.DIM)
 
-	var label := HubStyle.label("Surveyed: " + "  ·  ".join(parts), 13, HubStyle.ACCENT)
+	var label := HubStyle.label("Surveyed: " + "  ·  ".join(parts), HubStyle.SMALL_SIZE, HubStyle.ACCENT)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.tooltip_text = "Ore cells scanned around the beacon, by any ship. Counted when the run ends."
 	label.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -131,10 +129,9 @@ func _make_name_edit(record: BeaconRecord) -> LineEdit:
 	var edit := LineEdit.new()
 	edit.text = record.name
 	edit.max_length = BeaconPrompt.NAME_MAX_LENGTH
-	edit.add_theme_font_size_override(&"font_size", ROW_FONT_SIZE + 2)
-	edit.add_theme_color_override(&"font_color", HubStyle.TEXT)
-	edit.add_theme_stylebox_override(&"normal", HubStyle.box(Color.TRANSPARENT, Color.TRANSPARENT, 1, 4))
-	edit.add_theme_stylebox_override(&"focus", HubStyle.box(Color.BLACK, HubStyle.ACCENT, 1, 4))
+	edit.add_theme_font_size_override(&"font_size", HubStyle.SUBHEAD_SIZE)
+	# Plain text until clicked: the theme's field outline shows only while typing.
+	edit.add_theme_stylebox_override(&"normal", HubStyle.box(Color.TRANSPARENT, Color.TRANSPARENT, 1, 6))
 	edit.tooltip_text = "Click to rename"
 	edit.text_submitted.connect(func(text: String) -> void: _rename(record, text, edit))
 	edit.focus_exited.connect(func() -> void: _rename(record, edit.text, edit))

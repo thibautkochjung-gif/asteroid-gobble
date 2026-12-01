@@ -16,6 +16,7 @@ const TEXEL: float = 2.0
 
 @export var rooms: ShipRooms
 @export var hangar: Hangar
+@export var intake: Area2D # The hangar's hold. Its rectangle shape is the mouth. Hulls that draw their mouth from it (_get_hold_rect)
 @export var thrusters: Node2D
 @export var grime_seed: int = 7 # Same seed, same dirt
 
@@ -87,6 +88,26 @@ func _get_slots() -> Array[RoomSlot]:
 
 
 # Outline, fill, a light top edge, a dark bottom edge, rivets, and some dirt.
+# Same answer as Hangar.get_hold_rect(), in the editor too (Hangar isn't a @tool script).
+func _get_hold_rect() -> Rect2:
+	if intake == null:
+		return Rect2()
+
+	for child in intake.get_children():
+		var collision := child as CollisionShape2D
+
+		if collision == null:
+			continue
+
+		var rectangle := collision.shape as RectangleShape2D
+
+		if rectangle != null:
+			var center := intake.position + collision.position
+			return Rect2(center - rectangle.size * 0.5, rectangle.size)
+
+	return Rect2()
+
+
 func _draw_plate(rect: Rect2, color: Color) -> void:
 	draw_rect(rect, outline_color)
 

@@ -31,7 +31,6 @@ func _ready() -> void:
 			if not thrusters_by_role.has(role): # Creates role in dictionary if first encounter
 				thrusters_by_role[role] = []
 			thrusters_by_role[role].append(thruster)
-	print(thrusters_by_role)
 
 
 func _physics_process(delta: float) -> void:

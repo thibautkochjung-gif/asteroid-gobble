@@ -13,6 +13,8 @@ extends RigidBody2D
 # - the mass is the rocks' mass. Godot finds the centre of mass and the inertia from the shapes
 #   (by area: every cell weighs the same, so that's right).
 # The only way in or out of the hold: release_all() opens the net and the rocks drift free.
+# Docking with the mothership: secure_to() lashes the bundle to the ship. It stops colliding and rides
+# along, pinned to its spot behind the ship, and its rocks sell at the exchange (RunLink).
 # The net is drawn over the rocks: a rope around their outline, a mesh across it. When it has just
 # closed, the rope is drawn going from the open net's shape (the line it flew as) to the outline
 # over close_time, and the mesh fades in: the body itself is solid from the first frame.
@@ -35,6 +37,8 @@ var _mesh: Array[PackedVector2Array] = [] # Strands across the outline, local
 var _open_shape := PackedVector2Array() # The net as it flew, flattened into a loop, local. Empty: no closing to show
 var _open_shift: float = 0.0 # Where along _open_shape the rope's first point starts, 0..1
 var _close_age: float = 0.0
+var _secured_to: Node2D = null # Docking: the ship this bundle rides with. Null: free in space
+var _secured_xform: Transform2D # This body in the ship's space, while secured
 
 
 # Builds a bundle around these rocks, at their common centre of mass, keeping their total
@@ -71,13 +75,38 @@ static func wrap(caught: Array[Asteroid], space: Node2D, open_edge := PackedVect
 
 
 func _process(delta: float) -> void:
+	_follow_secured()
+
 	if _close_age < close_time:
 		_close_age += delta
 		queue_redraw()
 
 
 func _physics_process(_delta: float) -> void:
+	_follow_secured()
 	_pin_rocks()
+
+
+# Docking: no more collisions, and the bundle keeps its place behind the ship (frozen, then put back
+# on its spot every frame: Godot writes a frozen body's physics position back onto it, as for the rocks).
+func secure_to(body: Node2D) -> void:
+	_secured_to = body
+	_secured_xform = body.global_transform.affine_inverse() * global_transform
+	collision_layer = 0
+	collision_mask = 0
+	freeze_mode = RigidBody2D.FREEZE_MODE_KINEMATIC
+	freeze = true
+	linear_velocity = Vector2.ZERO
+	angular_velocity = 0.0
+
+
+func is_secured() -> bool:
+	return _secured_to != null
+
+
+func _follow_secured() -> void:
+	if _secured_to != null and is_instance_valid(_secured_to):
+		global_transform = _secured_to.global_transform * _secured_xform
 
 
 # Radius of a circle around the body's origin that holds the net. For the prompts drawn above it.

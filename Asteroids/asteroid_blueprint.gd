@@ -380,7 +380,7 @@ static func rolls_ice(rock_seed: int, radius: float, base_chance: float) -> bool
 
 # Which gem a rock of this seed holds, from the same first two rolls as _place_gems: -1 for none.
 # Rocks too small to have cells under the band end up with none, whatever this says.
-static func roll_gem(rock_seed: int, chance: float, ruby_share: float) -> int:
+static func roll_gem(rock_seed: int, chance: float, ruby_chance: float) -> int:
 	if chance <= 0.0:
 		return -1
 
@@ -390,7 +390,7 @@ static func roll_gem(rock_seed: int, chance: float, ruby_share: float) -> int:
 	if gem_rng.randf() >= chance:
 		return -1
 
-	return CellMaterials.Id.RUBY if gem_rng.randf() < ruby_share else CellMaterials.Id.TANZANITE
+	return CellMaterials.Id.RUBY if gem_rng.randf() < ruby_chance else CellMaterials.Id.TANZANITE
 
 
 static func rolls_gem(rock_seed: int, chance: float) -> bool:

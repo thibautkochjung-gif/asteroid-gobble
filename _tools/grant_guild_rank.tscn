@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://_tools/grant_guild_rank.gd" id="1_rank"]
+
+[node name="GrantGuildRank" type="Node"]
+script = ExtResource("1_rank")

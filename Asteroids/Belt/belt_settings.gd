@@ -104,13 +104,13 @@ func get_depth_ratio(depth: float) -> float:
 	return clampf(depth / depth_km, 0.0, 1.0)
 
 
-# A depth curve in two straight stretches: `top` at `start` (km), `reference` at reference_depth_km,
+# A depth curve in two straight stretches: `top` at `start` (km), `middle` at reference_depth_km,
 # `bottom` at depth_km. Flat before `start` and past the far edge.
-func get_depth_curve(depth: float, top: float, reference: float, bottom: float, start: float = 0.0) -> float:
+func get_depth_curve(depth: float, top: float, middle: float, bottom: float, start: float = 0.0) -> float:
 	if depth <= reference_depth_km:
-		return lerpf(top, reference, clampf(inverse_lerp(start, reference_depth_km, depth), 0.0, 1.0))
+		return lerpf(top, middle, clampf(inverse_lerp(start, reference_depth_km, depth), 0.0, 1.0))
 
-	return lerpf(reference, bottom, clampf(inverse_lerp(reference_depth_km, depth_km, depth), 0.0, 1.0))
+	return lerpf(middle, bottom, clampf(inverse_lerp(reference_depth_km, depth_km, depth), 0.0, 1.0))
 
 
 func get_density_factor(depth: float) -> float:
@@ -154,14 +154,14 @@ func get_ore_weights(depth: float) -> PackedFloat32Array:
 			continue
 
 		var top: float = ore_weights_top.get(ore, 0.0)
-		var reference: float = ore_weights_reference.get(ore, 0.0)
+		var middle: float = ore_weights_reference.get(ore, 0.0)
 		var bottom: float = ore_weights_bottom.get(ore, 0.0)
 		var start: float = ore_min_depth.get(ore, 0.0)
 
 		if depth < start:
 			weights.append(0.0)
 		else:
-			weights.append(get_depth_curve(depth, top, reference, bottom, start))
+			weights.append(get_depth_curve(depth, top, middle, bottom, start))
 
 	return weights
 

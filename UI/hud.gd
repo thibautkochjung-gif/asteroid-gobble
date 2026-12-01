@@ -42,18 +42,23 @@ func _process(delta: float) -> void:
 	if wants_report:
 		status_label.text = _build_status_text()
 	elif is_destroyed:
-		status_label.text = "*** SHIP DESTROYED ***   R: restart"
+		status_label.text = _get_destroyed_text()
 
-	# Prototype shortcut: the HUD restarts the level. A game flow node will own this later.
-	if is_destroyed and Input.is_action_just_pressed(&"restart"):
+	# Test runs (F6) only: in a real run, RunLink takes the player to the loss report. Reloading the
+	# field during its delay would hand out a fresh ship and skip the loss.
+	if is_destroyed and not GameState.is_run_active and Input.is_action_just_pressed(&"restart"):
 		get_tree().reload_current_scene()
+
+
+func _get_destroyed_text() -> String:
+	return "*** SHIP DESTROYED ***" if GameState.is_run_active else "*** SHIP DESTROYED ***   R: restart"
 
 
 func _build_status_text() -> String:
 	var lines := PackedStringArray()
 
 	if ship_damage != null and ship_damage.is_destroyed:
-		lines.append("*** SHIP DESTROYED ***   R: restart")
+		lines.append(_get_destroyed_text())
 		lines.append("")
 
 	if ship_damage != null:
@@ -90,7 +95,7 @@ func _build_status_text() -> String:
 
 	lines.append("")
 	lines.append("Space: hangar door    Esc: rooms, hardpoints, soft points")
-	lines.append("1-4: soft points (tap / hold)    Mouse 4 / Alt: aim    B: balance view")
+	lines.append("1-9: aim soft point, LMB use, RMB cancel (hold: jettison...)    Mouse 4 / Alt: aim    B: balance view")
 
 	if not _messages.is_empty():
 		lines.append("")

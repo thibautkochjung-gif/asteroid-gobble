@@ -22,6 +22,7 @@ const GARROW_SCENE_PATH := "res://UI/Cockpit/cockpit.tscn"
 const MERIDIAN_SCENE_PATH := "res://UI/Cockpit/Meridian/meridian_cockpit.tscn"
 const KESTREL_SCENE_PATH := "res://UI/Cockpit/Kestrel/kestrel_cockpit.tscn"
 const CDS_SCENE_PATH := "res://UI/Cockpit/CDS/cds_cockpit.tscn"
+const HALCYON_SCENE_PATH := "res://UI/Cockpit/Halcyon/halcyon_cockpit.tscn"
 
 @export_group("Ship systems")
 @export var ship: RigidBody2D
@@ -73,6 +74,8 @@ static func scene_for_brand(brand: StringName) -> PackedScene:
 			return load(KESTREL_SCENE_PATH)
 		&"cds":
 			return load(CDS_SCENE_PATH)
+		&"halcyon":
+			return load(HALCYON_SCENE_PATH)
 
 	return load(GARROW_SCENE_PATH)
 
@@ -170,6 +173,8 @@ func _ready() -> void:
 
 	if dispatch != null:
 		dispatch.message.connect(_add_log)
+
+	GameState.factory_message.connect(_add_log) # The station's factories, over the radio
 
 	_last_hull = ship_damage.hull
 	_setup_disturbance()
@@ -471,7 +476,7 @@ func _update_key_hints() -> void:
 		var swing_out := bolter.is_swinging and Input.is_action_pressed(RockBolter.SWING_OUT_ACTION)
 		hints.append({ "key": get_key_text(RockBolter.SWING_IN_ACTION), "text": _label("Nose in"), "lit": swing_in })
 		hints.append({ "key": get_key_text(RockBolter.SWING_OUT_ACTION), "text": _label("Nose out"), "lit": swing_out })
-		hints.append({ "key": get_key_text(soft_points.get_action(i)), "text": _label("Let go"), "lit": false })
+		hints.append({ "key": get_key_text(soft_points.get_action(i)), "text": _label("+ LMB: let go"), "lit": false })
 		_key_hints.title = _label("Rock bolter  swing %+d°" % roundi(bolter.swing))
 		break
 

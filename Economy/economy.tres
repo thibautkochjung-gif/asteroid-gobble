@@ -65,6 +65,15 @@ description = "A decommissioned navy frigate, built around its ram doors. Shut, 
 scene_path = "res://Ship/Hulls/bulwark.tscn"
 price = 85000
 
+[sub_resource type="Resource" id="Hull_lyre"]
+script = ExtResource("5_hull")
+id = &"lyre"
+display_name = "Halcyon Lyre"
+brand = &"halcyon"
+description = "Halcyon's drone ship. Two pairs of cutter drones ride across the horns. Hold the drone key and drag a line over a rock: a pair flies out, one drone at each end, and the beam between them saws the rock in two along that line, the whole way through. Click on ore you can see and the pair cuts round the whole cluster instead, so it comes out in one clean piece. Two mules in the built-in bay bring the pieces home. A precision scanner sits in the long horn and there is one free hardpoint, nothing else to mine with. The cutters wear out as they work and Halcyon charges a lot to rebuild them."
+scene_path = "res://Ship/Hulls/lyre.tscn"
+price = 120000
+
 [sub_resource type="Resource" id="Hull_collier"]
 script = ExtResource("5_hull")
 id = &"collier"
@@ -105,9 +114,13 @@ market_depth = Dictionary[int, float]({
 3: 800.0,
 4: 400.0,
 5: 200.0,
-6: 120.0
+6: 120.0,
+9: 250.0,
+10: 250.0,
+11: 40.0,
+12: 20.0
 })
-hulls = Array[ExtResource("5_hull")]([SubResource("Hull_bucket"), SubResource("Hull_commuter"), SubResource("Hull_crab"), SubResource("Hull_harvester"), SubResource("Hull_sparrowhawk"), SubResource("Hull_harrier"), SubResource("Hull_bulwark"), SubResource("Hull_collier")])
+hulls = Array[ExtResource("5_hull")]([SubResource("Hull_bucket"), SubResource("Hull_commuter"), SubResource("Hull_crab"), SubResource("Hull_harvester"), SubResource("Hull_sparrowhawk"), SubResource("Hull_harrier"), SubResource("Hull_bulwark"), SubResource("Hull_collier"), SubResource("Hull_lyre")])
 room_prices = Dictionary[int, int]({
 0: 4000,
 1: 1500,

@@ -1,3 +1,6 @@
 # Godot 4+ specific ignores
 .godot/
 /android/
+
+# Python caches from the art scripts in _tools/
+__pycache__/

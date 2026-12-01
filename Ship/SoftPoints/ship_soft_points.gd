@@ -2,8 +2,9 @@ class_name ShipSoftPoints
 extends Node2D
 
 # Owns the soft point mounts (the SoftPointMount children) and what's bolted on them.
-# Mount N is used with the input action "soft_point_N" (keys 1-6). Tap and hold are worked out by
-# each module (SoftPoint).
+# Mount N is used with the input action "soft_point_N" (keys 1-9). Press and hold are worked out by
+# each module (SoftPoint). Pressing a key arms its module; this node keeps the one armed module and
+# owns the mouse buttons meanwhile: LMB uses it, RMB disarms it, and the hardpoints don't fire.
 # Other systems go through this node, never through a module type: the thrusters ask it for fuel
 # (drop tanks first), the hardpoints for ammo (ammo boxes first), ShipMass for mass, the HUD and the pause menu for text and layout.
 #
@@ -19,9 +20,15 @@ extends Node2D
 
 signal layout_changed
 signal message(mount_index: int, text: String)
+signal armed_changed # A module was armed or disarmed (armed: the module, or null)
+@warning_ignore("unused_signal") # Emitted by the modules (RockBolter), not by this node
 signal mass_changed # A module's mass jumped (a rock bolted on or let go): ShipMass updates at once, not next frame
 
 const META_KEY: StringName = &"soft_points" # On the ship's body, so props can find this node
+const MOUSE_TAKER: StringName = &"soft_points" # This node's claim on the hardpoints' mouse buttons
+const USE_ACTION: StringName = &"hardpoint_left" # LMB: use the armed module
+const CANCEL_ACTION: StringName = &"hardpoint_right" # RMB: disarm
+const DRONE_ACTION: StringName = &"drone_mode" # While held, the mouse buttons belong to the drones
 
 # Paths + load(), like the hardpoints and the rooms: no preload cycle with the module scripts.
 const SCENE_PATHS := {
@@ -50,6 +57,9 @@ const SCENE_PATHS := {
 
 var mounts: Array[SoftPointMount] = []
 var modules: Array[SoftPoint] = [] # Same index as mounts. null = empty mount
+var armed: SoftPoint = null # The module whose key was pressed last: LMB uses it
+
+var _hardpoints: ShipHardpoints # Found on the ship. Null on hulls without hardpoints
 var ballast_masses: Dictionary = {} # Mount index -> mass of the ballast on it (set from ShipLoadout). Missing: the default
 
 var _last_velocity: Vector2 = Vector2.ZERO # Ship's velocity before the last physics step
@@ -70,6 +80,10 @@ func _ready() -> void:
 
 	modules.resize(mounts.size())
 
+	for child in ship.get_children():
+		if child is ShipHardpoints:
+			_hardpoints = child
+
 	for i in mini(mounts.size(), starting_layout.size()):
 		if starting_layout[i] < 0: # Empty slot (ShipLoadout.EMPTY)
 			continue
@@ -82,6 +96,69 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	_last_velocity = ship.linear_velocity
 	_tick_ignored(delta)
+
+
+func _process(_delta: float) -> void:
+	_read_armed_input()
+
+
+# --- Arming (see SoftPoint, "Input")
+
+
+# Arms this module, disarming any other: only one aim at a time.
+func arm(module: SoftPoint) -> void:
+	if armed == module:
+		return
+
+	var old := armed
+	armed = module
+
+	if is_instance_valid(old):
+		old.queue_redraw()
+
+	module.queue_redraw()
+	_set_mouse_taken(true)
+	armed_changed.emit()
+
+
+func disarm() -> void:
+	if armed == null:
+		return
+
+	var old := armed
+	armed = null
+
+	if is_instance_valid(old):
+		old.queue_redraw()
+
+	_set_mouse_taken(false)
+	armed_changed.emit()
+
+
+# LMB uses the armed module (one shot, then it's disarmed), RMB disarms it.
+# Polled rather than read in _input(): the module guide's demos press actions with Input.action_press().
+func _read_armed_input() -> void:
+	if armed == null:
+		return
+
+	if not is_instance_valid(armed) or armed.ship != ship:
+		disarm()
+		return
+
+	if Input.is_action_pressed(DRONE_ACTION):
+		return
+
+	if Input.is_action_just_pressed(USE_ACTION):
+		var module := armed
+		disarm()
+		module.use_armed()
+	elif Input.is_action_just_pressed(CANCEL_ACTION):
+		disarm()
+
+
+func _set_mouse_taken(is_taken: bool) -> void:
+	if _hardpoints != null:
+		_hardpoints.set_mouse_taken(is_taken, MOUSE_TAKER)
 
 
 # --- Layout

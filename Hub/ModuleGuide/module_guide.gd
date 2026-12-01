@@ -39,6 +39,7 @@ const KEYS := {
 	"right": &"right_thrust",
 	"turn_left": &"left_turn",
 	"turn_right": &"right_turn",
+	"click": &"hardpoint_left", # Uses an armed soft point
 }
 
 const HARDPOINTS := {
@@ -122,27 +123,27 @@ const SOFT_POINTS := {
 	},
 	SoftPoint.Type.ROCK_BOLTER: {
 		"does": "Bolts the ship to a rock with a strut and two cables. Ship and rock become one object.",
-		"use": "Tap {use} next to a rock to bolt on, tap again to let go. {swing_in} and {swing_out} swing the ship around the strut.",
+		"use": "Next to a rock, press {use} then {click} to bolt on. {use} and {click} again to let go. {swing_in} and {swing_out} swing the ship around the strut.",
 		"tip": "Match the rock's speed first ({match}), or the bolts bounce off.",
 	},
 	SoftPoint.Type.BEACON_RACK: {
 		"does": "Drops beacons. They stay where you leave them, show on the map, and you can fly back to them on a later trip.",
-		"use": "Tap {use} to drop one.",
+		"use": "Press {use} (a line shows where it goes), then {click} to drop one.",
 		"tip": "Five at most. Name them so you remember why you came.",
 	},
 	SoftPoint.Type.HARPOON: {
 		"does": "Fires a harpoon on a cable. Reel the catch in, or pull yourself to it.",
-		"use": "Tap {use} to fire. Hold {use} to reel in. Tap again to let go.",
+		"use": "Press {use} to aim, {click} to fire. Hold {use} to reel in. {use} and {click} again to let go.",
 		"tip": "Mounted on a side, a heavy catch also turns the ship.",
 	},
 	SoftPoint.Type.CHARGE_RACK: {
 		"does": "Charges that stick to rock. Each one blows a crater; several in a row cut along the line between them.",
-		"use": "Tap {use} to throw a charge. Hold {use} to set them all off.",
+		"use": "Press {use} to aim, {click} to throw a charge. Hold {use} to set them all off.",
 		"tip": "Throw one into a laser tunnel to blow the rock from the inside.",
 	},
 	SoftPoint.Type.MAGNETIC_CLAMP: {
 		"does": "Two magnet pads that grip a rock. Quicker than the bolter, but weaker.",
-		"use": "With a rock against the pads, tap {use}. Tap again to let go.",
+		"use": "With a rock against the pads, press {use} then {click}. Same again to let go.",
 		"tip": "It only grips rocks with ore inside. If it won't hold, the rock is barren.",
 	},
 	SoftPoint.Type.BALLAST: {
@@ -152,27 +153,27 @@ const SOFT_POINTS := {
 	},
 	SoftPoint.Type.PROBE_RACK: {
 		"does": "Launches survey probes that drift away and reveal the ore in the rocks they pass.",
-		"use": "Tap {use} to launch one.",
+		"use": "Press {use} to aim, {click} to launch one.",
 		"tip": "Pick probes back up: they're recharged and ready again.",
 	},
 	SoftPoint.Type.FLARE_RACK: {
 		"does": "Bright markers that burn for a short time. Six in a rack.",
-		"use": "Tap {use} to fire one.",
+		"use": "Press {use} to aim, {click} to fire one.",
 		"tip": "Mark a rock you want to come back to in the next few minutes.",
 	},
 	SoftPoint.Type.CACHE_BUOY: {
 		"does": "A buoy that holds chunks for you while you fly off.",
-		"use": "Tap {use} to drop it. Back near it, tap {use} to make it let go of its chunks.",
+		"use": "Press {use}, then {click} to drop it. Back near it, {use} and {click} make it let go of its chunks.",
 		"tip": "An empty buoy goes back on the rack when you touch it gently.",
 	},
 	SoftPoint.Type.INGOT_CANISTER: {
 		"does": "A canister for liquid ore from the ingot holds.",
-		"use": "Tap {use}: it fills from the holds and goes overboard. Touch it gently to take it back.",
+		"use": "Press {use}, then {click}: it fills from the holds and goes overboard. Touch it gently to take it back.",
 		"tip": "Ore is heavy. Leave a load next to a beacon and come back for it.",
 	},
 	SoftPoint.Type.ORE_CANISTER: {
 		"does": "A canister for raw cells from the ore bins.",
-		"use": "Tap {use}: it fills from the bins and goes overboard. Touch it gently to take it back.",
+		"use": "Press {use}, then {click}: it fills from the bins and goes overboard. Touch it gently to take it back.",
 		"tip": "The fastest way to lighten a full ship.",
 	},
 	SoftPoint.Type.AMMO_BOX: {
@@ -297,15 +298,15 @@ static func get_entry(kind: int, type: int, slot_index: int, hardpoints_per_ship
 	var entry: Dictionary = {}
 
 	match kind:
-		GameState.Kind.HARDPOINT:
+		ModuleCatalog.Kind.HARDPOINT:
 			entry = HARDPOINTS.get(type, {}).duplicate()
-		GameState.Kind.SOFT_POINT:
+		ModuleCatalog.Kind.SOFT_POINT:
 			entry = SOFT_POINTS.get(type, {}).duplicate()
-		GameState.Kind.ROOM:
+		ModuleCatalog.Kind.ROOM:
 			entry = ROOMS.get(type, {}).duplicate()
-		GameState.Kind.COMPUTER:
+		ModuleCatalog.Kind.COMPUTER:
 			entry = COMPUTERS.get(type, {}).duplicate()
-		GameState.Kind.MAIN_THRUSTER, GameState.Kind.RCS_THRUSTER:
+		ModuleCatalog.Kind.MAIN_THRUSTER, ModuleCatalog.Kind.RCS_THRUSTER:
 			entry = _get_thruster_entry(kind, type)
 
 	var keys := _get_key_texts(kind, slot_index)
@@ -313,7 +314,7 @@ static func get_entry(kind: int, type: int, slot_index: int, hardpoints_per_ship
 	for part in entry:
 		entry[part] = (entry[part] as String).format(keys)
 
-	if kind == GameState.Kind.HARDPOINT and hardpoints_per_ship > 2 and entry.has("use"):
+	if kind == ModuleCatalog.Kind.HARDPOINT and hardpoints_per_ship > 2 and entry.has("use"):
 		entry["use"] += " This slot fires with pair %d: %s switches pairs." % [floori(slot_index / 2.0) + 1, keys["switch"]]
 
 	return entry
@@ -322,7 +323,7 @@ static func get_entry(kind: int, type: int, slot_index: int, hardpoints_per_ship
 static func _get_thruster_entry(kind: int, type: int) -> Dictionary:
 	var model := ThrusterModel.load_type(type)
 	var keys := "{forward}, {back}, {left}, {right}, {turn_left}, {turn_right}"
-	var use := "Your usual flight keys: %s." % keys if kind == GameState.Kind.RCS_THRUSTER else "{forward} to burn."
+	var use := "Your usual flight keys: %s." % keys if kind == ModuleCatalog.Kind.RCS_THRUSTER else "{forward} to burn."
 
 	if type == ThrusterModel.Type.BRAKEMAN:
 		use = "{forward} to burn, {back} turns the jet forward to brake."
@@ -341,10 +342,10 @@ static func _get_key_texts(kind: int, slot_index: int) -> Dictionary:
 		keys[placeholder] = get_key_text(KEYS[placeholder])
 
 	match kind:
-		GameState.Kind.HARDPOINT:
+		ModuleCatalog.Kind.HARDPOINT:
 			var action := ShipHardpoints.LEFT_ACTION if slot_index % 2 == 0 else ShipHardpoints.RIGHT_ACTION
 			keys["use"] = get_key_text(action)
-		GameState.Kind.SOFT_POINT:
+		ModuleCatalog.Kind.SOFT_POINT:
 			keys["use"] = get_key_text(StringName("soft_point_%d" % [slot_index + 1]))
 
 	return keys

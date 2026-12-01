@@ -123,7 +123,7 @@ func _restart() -> void:
 
 	_space.add_child(ship)
 	(ship.get_node("Hardpoints") as ShipHardpoints).set_mouse_taken(true) # Clicks in the hub never fire the demo's weapons
-	_ship_radius = _measure_rooms_radius() if _kind == GameState.Kind.ROOM else _measure_ship_radius()
+	_ship_radius = _measure_rooms_radius() if _kind == ModuleCatalog.Kind.ROOM else _measure_ship_radius()
 
 	_director = DemoDirector.new()
 	_director.name = "Director"

@@ -476,3 +476,38 @@ def gantry(c, ang, r0, r1, du):
 	c.paint(m, P["yel"])
 	m, tu, nv = c.rect_polar(ang, -1.5, 1.5, r1 - 7, r1 - 3, 0)
 	c.paint(m, P["steel_dk"])
+
+
+def foundry(c, ang, r0, length, width, area="factory"):
+	"""Fabrication deck: a furnace hall on a short boom, ore hoppers on its outer face, a flare stack
+	on one side and a conveyor on the other."""
+	half = width / 2
+	hall_end = r0 + length * 0.62
+	boom(c, ang, r0 - 6, r0, 6, P["steel_dk"])
+	# furnace hall, ribbed, with a row of glowing slits
+	m, tu, nv = c.rect_polar(ang, -half, half, r0, hall_end, 0)
+	c.paint(m, P["hull_dk"], area)
+	c.paint(m & (np.mod(tu + half, 4) < 1), P["steel_dk"])
+	slits = m & (nv > r0 + 3) & (nv < r0 + 5) & (np.abs(tu) < half - 2) & (np.mod(tu, 3) < 1.6)
+	c.paint(slits, P["window2"])
+	c.paint(slits & (np.mod(tu, 6) < 1.6), P["red"])
+	c.paint(m & (nv > hall_end - 2), P["steel"])
+	# hoppers: three bins with yellow lips, fed from the hall
+	for k in (-1, 0, 1):
+		hm, htu, hnv = c.rect_polar(ang, k * 7 - 3, k * 7 + 3, hall_end, r0 + length - 1, 0)
+		c.paint(hm, P["rust"] if k else P["primer"], area)
+		c.paint(hm & (hnv > r0 + length - 3), P["yel"])
+		c.paint(hm & (np.mod(hnv, 3) < 0.8), P["yel_dk"])
+	# flare stack on one side, its tip burning
+	sm, stu, snv = c.rect_polar(ang, -half - 4, -half - 1, r0 - 2, r0 + length + 2, 0)
+	c.paint(sm, P["steel"], area)
+	c.paint(sm & (np.mod(snv, 5) < 1), P["steel_dk"])
+	tip, _, _ = c.rect_polar(ang, -half - 5, -half, r0 + length + 2, r0 + length + 4, 0)
+	c.paint(tip, P["red"], area)
+	glow, _, _ = c.rect_polar(ang, -half - 4, -half - 1, r0 + length + 4, r0 + length + 5, 0)
+	c.paint(glow, P["window"], area)
+	# conveyor on the other side, belted with ore
+	cm_, ctu, cnv = c.rect_polar(ang, half + 1, half + 5, r0 - 4, r0 + length - 4, 0)
+	c.paint(cm_, P["pipe_dk"], area)
+	c.paint(cm_ & (np.mod(cnv, 4) < 2) & (np.abs(ctu - half - 3) < 1), P["primer"])
+

@@ -73,8 +73,7 @@ func _draw() -> void:
 		var t := _pulse_age / pulse_time
 		draw_arc(center, radius * t, 0.0, TAU, 48, Color(ore_color, 0.6 * (1.0 - t)), 2.0)
 
-	for node in get_tree().get_nodes_in_group(Asteroid.GROUP):
-		var rock := node as Asteroid
+	for rock in Asteroid.find_near(get_tree(), ship.global_position, world_range * 1.2): # A bit past the rim: static jitters blips
 		var color := ore_color if rock.ore_signal else scope_color
 		_draw_blip(center, rock.global_position, blip_size, color)
 

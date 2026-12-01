@@ -34,6 +34,7 @@ const EMPTY: int = -1
 @export var ammo_missing: int = 0
 @export var beacons_missing: int = 0 # Beacons left in space or not bought back. Bought at undock
 @export var drones_missing: int = 0 # Mules lost or not bought back. Bought at undock
+@export var cutter_wear: Array[float] = [] # Cutter drones (CutterRig, the Lyre): wear of each, 0 to 1. Billed with the hull repair
 @export var canisters_missing: int = 0 # Cache chute canisters sent out or not bought back. Bought at undock
 @export var repair_floor: float = 1.0 # The last run's insurer repairs the hull from this ratio up (see InsurancePlan). 1: nothing covered
 @export var discarded: Array[int] = [CellMaterials.Id.SOFT_ROCK, CellMaterials.Id.TOUGH_ROCK] # CellMaterials.Id the grinder throws out
@@ -116,6 +117,7 @@ func copy() -> ShipLoadout:
 	other.beacons_missing = beacons_missing
 	other.canisters_missing = canisters_missing
 	other.drones_missing = drones_missing
+	other.cutter_wear = cutter_wear.duplicate()
 	other.repair_floor = repair_floor
 	return other
 
@@ -138,6 +140,7 @@ func to_dict() -> Dictionary:
 		"beacons_missing": beacons_missing,
 		"canisters_missing": canisters_missing,
 		"drones_missing": drones_missing,
+		"cutter_wear": cutter_wear,
 		"repair_floor": repair_floor,
 	}
 
@@ -170,6 +173,10 @@ static func from_dict(data: Dictionary) -> ShipLoadout:
 	loadout.beacons_missing = int(data.get("beacons_missing", 0))
 	loadout.canisters_missing = int(data.get("canisters_missing", 0))
 	loadout.drones_missing = int(data.get("drones_missing", 0))
+
+	for value in data.get("cutter_wear", []):
+		loadout.cutter_wear.append(clampf(float(value), 0.0, 1.0))
+
 	loadout.repair_floor = float(data.get("repair_floor", 1.0))
 	return loadout
 

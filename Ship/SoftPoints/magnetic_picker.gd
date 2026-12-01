@@ -78,6 +78,15 @@ func get_gather_point() -> Vector2:
 	return get_tip() + get_outward() * gather_distance
 
 
+# Nothing to aim: the key only gathers (hold).
+func has_tap_action() -> bool:
+	return false
+
+
+func has_hold_action() -> bool:
+	return true
+
+
 func _on_tap() -> void:
 	say("Hold to gather metal")
 

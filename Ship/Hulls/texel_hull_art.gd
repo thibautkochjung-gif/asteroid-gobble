@@ -8,7 +8,6 @@ extends HullArt
 # A hull fills _canvas with _raster, _paint, _shade, _grime, _fill and friends in its _draw(),
 # then calls _flush() once. Anything drawn after _flush() goes on top of the canvas.
 
-@export var intake: Area2D # The hangar's hold. Its rectangle shape is the mouth
 @export var grime_density: float = 150.0 # Texels of paint per grime texel
 
 var _canvas: Dictionary[Vector2i, Color] = {} # Texel -> colour, before _flush()
@@ -18,26 +17,6 @@ var _canvas: Dictionary[Vector2i, Color] = {} # Texel -> colour, before _flush()
 class TexelShape:
 	var mask: Dictionary[Vector2i, bool] = {}
 	var border: Dictionary[Vector2i, bool] = {}
-
-
-# Same answer as Hangar.get_hold_rect(), in the editor too (Hangar isn't a @tool script).
-func _get_hold_rect() -> Rect2:
-	if intake == null:
-		return Rect2()
-
-	for child in intake.get_children():
-		var collision := child as CollisionShape2D
-
-		if collision == null:
-			continue
-
-		var rectangle := collision.shape as RectangleShape2D
-
-		if rectangle != null:
-			var center := intake.position + collision.position
-			return Rect2(center - rectangle.size * 0.5, rectangle.size)
-
-	return Rect2()
 
 
 # --- Texel canvas

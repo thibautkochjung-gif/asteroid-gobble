@@ -104,7 +104,7 @@ func _build_grinder_settings(column: VBoxContainer) -> void:
 	column.add_child(_make_header("Grinder", "Hold · sorts the cells for the ore bins", state))
 	column.add_child(style.make_heading_row("What to keep", "Ticked cells go to the ore bins. The rest is ground to dust and blown out the back."))
 	column.add_child(_make_chips(func(id: int) -> bool: return not grinder.is_discarded(id), _on_grinder_toggled, false))
-	column.add_child(_make_presets([["Ore only", _set_grinder_kept.bind(CellMaterials.ORES)], ["Everything", _set_grinder_kept.bind(range(CellMaterials.ALL.size()))]]))
+	column.add_child(_make_presets([["Ore only", _set_grinder_kept.bind(CellMaterials.ORES)], ["Everything", _set_grinder_kept.bind(range(CellMaterials.CELL_COUNT))]]))
 
 
 func _on_grinder_toggled(is_kept: bool, id: int) -> void:
@@ -122,7 +122,7 @@ func _set_grinder_kept(kept: Array) -> void:
 	var grinder := menu.grinder
 	grinder.discarded_materials.clear()
 
-	for id in CellMaterials.ALL.size():
+	for id in CellMaterials.CELL_COUNT:
 		if not kept.has(id):
 			grinder.discarded_materials.append(id)
 
@@ -322,9 +322,9 @@ func _build_grabber_settings(column: VBoxContainer, grabber: Grabber, slot_index
 	var copy_grinder := Callable()
 
 	if menu.grinder != null:
-		copy_grinder = _set_grabber_wanted.bind(grabber, range(CellMaterials.ALL.size()).filter(func(id: int) -> bool: return not menu.grinder.is_discarded(id)))
+		copy_grinder = _set_grabber_wanted.bind(grabber, range(CellMaterials.CELL_COUNT).filter(func(id: int) -> bool: return not menu.grinder.is_discarded(id)))
 
-	var presets := [["Ore and gems", _set_grabber_wanted.bind(grabber, CellMaterials.ORES + CellMaterials.GEMS)], ["Everything", _set_grabber_wanted.bind(grabber, range(CellMaterials.ALL.size()))]]
+	var presets := [["Ore and gems", _set_grabber_wanted.bind(grabber, CellMaterials.ORES + CellMaterials.GEMS)], ["Everything", _set_grabber_wanted.bind(grabber, range(CellMaterials.CELL_COUNT))]]
 
 	if copy_grinder.is_valid():
 		presets.append(["Same as grinder", copy_grinder])
@@ -339,7 +339,7 @@ func _on_grabber_toggled(is_wanted: bool, id: int, grabber: Grabber) -> void:
 
 
 func _set_grabber_wanted(grabber: Grabber, wanted: Array) -> void:
-	for id in CellMaterials.ALL.size():
+	for id in CellMaterials.CELL_COUNT:
 		grabber.set_skipped(id, not wanted.has(id))
 
 	GameState.set_module_settings(grabber.settings_key, grabber.get_settings())
@@ -370,7 +370,7 @@ func _make_chips(is_ticked: Callable, on_toggled: Callable, with_gems: bool = tr
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 
-	for id in CellMaterials.ALL.size():
+	for id in CellMaterials.CELL_COUNT:
 		if not with_gems and CellMaterials.is_gem(id):
 			continue
 

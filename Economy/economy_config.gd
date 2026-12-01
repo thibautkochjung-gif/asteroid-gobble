@@ -10,7 +10,8 @@ extends Resource
 
 @export_group("Market")
 ## Units of an ore the market absorbs before its price has dropped by price_drop_per_depth.
-## Keys are CellMaterials.Id values: 2 water ice, 3 iron, 4 cobalt, 5 gold, 6 platinum.
+## Keys are CellMaterials.Id values: 2 water ice, 3 iron, 4 cobalt, 5 gold, 6 platinum; factory products
+## 9 sintered block, 10 steel plate, 11 cobalt alloy, 12 platinum catalyst.
 @export var market_depth: Dictionary[int, float] = {}
 @export_range(0.0, 1.0) var price_drop_per_depth: float = 0.5 # Selling one full depth takes this share off the base price
 @export_range(0.0, 1.0) var price_floor: float = 0.4 # Selling never pushes a price below this share of what the market pays
@@ -32,6 +33,7 @@ extends Resource
 @export var ammo_price: float = 3.0 # Credits per round
 @export var beacon_price: float = 60.0 # Credits per beacon, bought at undock like fuel
 @export var drone_price: float = 450.0 # Credits per mule (mule bay), bought at undock like beacons
+@export var cutter_repair_price: float = 9000.0 # Credits to rebuild one fully worn cutter drone (the Lyre's). Charged with the hull repair, never covered by insurance
 @export var canister_price: float = 120.0 # Credits per cache chute canister, bought at undock like beacons
 @export var pickup_fee_multiplier: float = 1.5 # Pickup call fee = the run's drop fee × this
 @export_range(0.0, 1.0) var repair_cost_ratio: float = 0.3 # Repairing a fully broken hull costs this share of its value
@@ -75,6 +77,24 @@ extends Resource
 @export var survey_reward_per_rock: float = 200.0 # × tier
 @export var tow_reward_per_cell: float = 3.0 # Plus 300 × tier
 @export var claim_reward_per_beacon: float = 350.0 # × tier
+
+@export_group("Factories")
+## Station factories (Factories): leased at the fabrication deck, they turn what the player brings
+## back into products, but only while the player is out in the belt. Numbers from the "Factories" and
+## "Recipes" tabs of the Economy balance sheet.
+@export var factory_rank: int = 2 # Guild rank needed to lease the first factory
+@export var first_factory_price: int = 15000
+@export var factory_price_multiplier: float = 1.6 # Each factory costs this many times the one before
+@export var max_factories: int = 6
+@export_range(0.0, 1.0) var recipe_switch_fee_ratio: float = 0.2 # Changing recipe costs this share of the first factory's price
+@export var factory_retool_time: float = 300.0 # s of time in the belt with no output after a recipe change
+@export var staff_wage_per_hour: float = 150.0 # Credits per staff member per hour in the belt, paid at each cycle's start
+@export var factory_recipes: Array[FactoryRecipe] = [
+	preload("res://Economy/Factories/Recipes/sintered_block.tres"),
+	preload("res://Economy/Factories/Recipes/steel_plate.tres"),
+	preload("res://Economy/Factories/Recipes/cobalt_alloy.tres"),
+	preload("res://Economy/Factories/Recipes/platinum_catalyst.tres"),
+]
 
 @export_group("Drops")
 ## The belt the mothership drops players in. Each run draws a new one from its seed (BeltRoute).

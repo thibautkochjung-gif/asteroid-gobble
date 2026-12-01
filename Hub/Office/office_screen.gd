@@ -20,7 +20,7 @@ extends Control
 signal closed
 signal service_opened(tab: OfficePanel.Tab)
 
-const STAGE_SIZE := Vector2(1280.0, 720.0)
+const STAGE_SIZE := HubStyle.STAGE_SIZE
 const ART_SCALE: float = 2.0 # Stage px per image pixel
 const ART_PATH: String = "res://Hub/Art/Office/"
 const SERVICES: Array[StringName] = [&"charts", &"newsletter", &"leads", &"credit"]
@@ -251,9 +251,9 @@ func _build_services() -> void:
 		text.position = Vector2(12.0, 5.0)
 		text.add_theme_constant_override(&"separation", 0)
 		tag.add_child(text)
-		var title := HubStyle.strong(NAMES[id], 20, HubStyle.GOOD)
+		var title := HubStyle.strong(NAMES[id], HubStyle.HEADING_SIZE, HubStyle.GOOD)
 		text.add_child(title)
-		var status := HubStyle.label("", 15, HubStyle.TEXT)
+		var status := HubStyle.label("", HubStyle.BODY_SIZE, HubStyle.TEXT)
 		text.add_child(status)
 
 		_ui[id] = { "highlight": highlight, "title": title, "status": status, "lines": [line, marker] }
@@ -275,16 +275,16 @@ func _build_notes_tag() -> void:
 	text.position = Vector2(12.0, 5.0)
 	text.add_theme_constant_override(&"separation", 0)
 	tag.add_child(text)
-	var title := HubStyle.strong("FIELD NOTES", 20, HubStyle.GOOD)
+	var title := HubStyle.strong("FIELD NOTES", HubStyle.HEADING_SIZE, HubStyle.GOOD)
 	text.add_child(title)
-	_notes_status = HubStyle.label("", 15, HubStyle.TEXT)
+	_notes_status = HubStyle.label("", HubStyle.BODY_SIZE, HubStyle.TEXT)
 	text.add_child(_notes_status)
 	tag.mouse_entered.connect(func() -> void: title.add_theme_color_override(&"font_color", HubStyle.ACCENT))
 	tag.mouse_exited.connect(func() -> void: title.add_theme_color_override(&"font_color", HubStyle.GOOD))
 
 
 func _build_back_button() -> void:
-	var back := HubStyle.button("◂  STATION MAP", 15)
+	var back := HubStyle.button("◂  Station map", HubStyle.BUTTON_SIZE)
 	back.position = Vector2(24.0, 92.0)
 	back.size = Vector2(180.0, 38.0)
 	back.tooltip_text = "Back to the station map (Esc)"

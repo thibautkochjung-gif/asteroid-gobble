@@ -2,7 +2,8 @@ class_name CommsTab
 extends ShipMenuTab
 
 # The mothership: call her (same as the call key), where she is and how long she waits. The run's
-# insurance. And the whole radio log of the run: the cockpit terminal only keeps the last lines.
+# insurance. The station's factories, which work while the player is out. And the whole radio log
+# of the run: the cockpit terminal only keeps the last lines.
 
 func get_title() -> String:
 	return "Comms"
@@ -14,6 +15,7 @@ func refresh() -> void:
 	var left := add_column()
 	_add_mothership(left)
 	_add_insurance(left)
+	_add_factories(left)
 
 	var right := add_column(440.0)
 	_add_log(right)
@@ -121,3 +123,51 @@ func _add_log(column: VBoxContainer) -> void:
 	# Newest at the bottom: scroll down once the label has its height.
 	var bar := scroll.get_v_scroll_bar()
 	bar.changed.connect(func() -> void: scroll.scroll_vertical = int(bar.max_value), CONNECT_ONE_SHOT)
+
+
+# One line per factory: what it makes, how it's doing, and how long the bay feeds it.
+func _add_factories(column: VBoxContainer) -> void:
+	var factories := GameState.factories
+
+	if factories.list.is_empty():
+		return
+
+	var card := add_card(column)
+	var tip := "They work while you're out here, from what's in your bay at the station. The game being paused stops them."
+	card.body.add_child(style.make_heading_row("Station factories", tip))
+
+	if not GameState.is_run_active:
+		card.body.add_child(style.make_label("Test run: the factories don't work.", &"MenuSmall"))
+		return
+
+	for i in factories.list.size():
+		var factory := factories.list[i]
+		var recipe := factories.get_factory_recipe(factory)
+		var state := factories.describe(factory, GameState.storage, GameState.credits, true)
+		var colors := [style.dim, style.accent, style.warn, style.bad]
+		var words := "%d  %s" % [i + 1, recipe.get_display_name() if recipe != null else "Idle"]
+		var value := str(state.text)
+
+		if recipe != null and state.tone != Factories.Tone.BAD:
+			value += " · " + _get_supply_text(recipe)
+
+		card.body.add_child(make_line(words, value, colors[state.tone]))
+
+
+# How long the bay can keep the factories with this recipe going: its scarcest input.
+func _get_supply_text(recipe: FactoryRecipe) -> String:
+	var minutes := INF
+	var scarcest := -1
+
+	for input_id in recipe.inputs:
+		var left := GameState.factories.get_minutes_left(GameState.storage, input_id)
+
+		if left < minutes:
+			minutes = left
+			scarcest = input_id
+
+	if scarcest < 0 or is_inf(minutes):
+		return ""
+
+	return "%s lasts %d min" % [FactoryRecipe.get_input_name(scarcest).to_lower(), floori(minutes)]
+

@@ -159,9 +159,9 @@ func _update_overlay() -> void:
 
 
 func _update_camera() -> void:
-	var camera := get_viewport().get_camera_2d()
+	var camera := get_viewport().get_camera_2d() as ShipCamera
 
-	if camera != null and camera.has_method("set_ambient_trauma"):
+	if camera != null:
 		camera.set_ambient_trauma(_intensity * rumble)
 
 

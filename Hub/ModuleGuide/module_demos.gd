@@ -16,7 +16,7 @@ extends RefCounted
 # The slot the demo uses: the one picked, unless the module can't go there (a hatch room in an
 # inner slot). Then the first slot that takes it, if there is one.
 static func pick_slot(kind: int, slot_index: int, type: int) -> int:
-	if kind != GameState.Kind.ROOM or GameState.can_fit_in_slot(kind, slot_index, type):
+	if kind != ModuleCatalog.Kind.ROOM or GameState.can_fit_in_slot(kind, slot_index, type):
 		return slot_index
 
 	for i in GameState.get_slots(kind).size():
@@ -28,23 +28,23 @@ static func pick_slot(kind: int, slot_index: int, type: int) -> int:
 
 static func fit(loadout: ShipLoadout, kind: int, slot_index: int, type: int) -> void:
 	match kind:
-		GameState.Kind.ROOM:
+		ModuleCatalog.Kind.ROOM:
 			loadout.rooms[slot_index] = type
 			_add_room_helpers(loadout, slot_index, type)
-		GameState.Kind.HARDPOINT:
+		ModuleCatalog.Kind.HARDPOINT:
 			loadout.hardpoints[slot_index] = type
-		GameState.Kind.SOFT_POINT:
+		ModuleCatalog.Kind.SOFT_POINT:
 			loadout.soft_points[slot_index] = type
 
 			if type == SoftPoint.Type.ORE_CANISTER:
 				_ensure_room(loadout, Room.Type.ORE_BIN, -1)
 			elif type == SoftPoint.Type.INGOT_CANISTER:
 				_ensure_room(loadout, Room.Type.INGOT_HOLD, -1)
-		GameState.Kind.COMPUTER:
+		ModuleCatalog.Kind.COMPUTER:
 			loadout.computers[0] = type
-		GameState.Kind.MAIN_THRUSTER:
+		ModuleCatalog.Kind.MAIN_THRUSTER:
 			loadout.main_thrusters[0] = type
-		GameState.Kind.RCS_THRUSTER:
+		ModuleCatalog.Kind.RCS_THRUSTER:
 			loadout.rcs_thrusters[0] = type
 
 			if type == ThrusterModel.Type.KETTLE:
@@ -88,17 +88,17 @@ static func play(d: DemoDirector) -> void:
 	await d.wait(0.4) # Let the ship and the rocks settle in
 
 	match d.kind:
-		GameState.Kind.HARDPOINT:
+		ModuleCatalog.Kind.HARDPOINT:
 			await _play_hardpoint(d)
-		GameState.Kind.SOFT_POINT:
+		ModuleCatalog.Kind.SOFT_POINT:
 			await _play_soft_point(d)
-		GameState.Kind.ROOM:
+		ModuleCatalog.Kind.ROOM:
 			await _play_room(d)
-		GameState.Kind.COMPUTER:
+		ModuleCatalog.Kind.COMPUTER:
 			await _play_computer(d)
-		GameState.Kind.MAIN_THRUSTER:
+		ModuleCatalog.Kind.MAIN_THRUSTER:
 			await _play_main_engine(d)
-		GameState.Kind.RCS_THRUSTER:
+		ModuleCatalog.Kind.RCS_THRUSTER:
 			await _play_rcs(d)
 
 
@@ -108,7 +108,7 @@ static func _key(action: StringName) -> String:
 
 # The key or button that uses the shown module, as the player knows it.
 static func _use_key(d: DemoDirector) -> String:
-	if d.kind == GameState.Kind.HARDPOINT:
+	if d.kind == ModuleCatalog.Kind.HARDPOINT:
 		return _key(d.get_hardpoints().get_trigger_action(d.slot_index))
 
 	return _key(d.get_use_action())
@@ -302,37 +302,37 @@ static func _play_soft_point(d: DemoDirector) -> void:
 
 		SoftPoint.Type.ROCK_BOLTER:
 			await d.spawn_rock_at_gap(at, out, 28.0, 18, 5, false)
-			d.say("Next to a rock, tap %s to bolt on" % key)
+			d.say("Next to a rock, %s then click to bolt on" % key)
 			await d.wait(0.5)
-			await d.tap(use)
+			await d.use_soft_point(use)
 			await d.wait(2.0)
 			d.say("Ship and rock move as one")
 			await d.hold(&"forward_thrust", 1.5)
 			d.say("%s / %s swing around the strut" % [_key(&"bolter_swing_in"), _key(&"bolter_swing_out")])
 			await d.hold(&"bolter_swing_in", 1.5)
-			d.say("Tap %s again to let go" % key)
-			await d.tap(use)
+			d.say("%s and click again to let go" % key)
+			await d.use_soft_point(use)
 			await d.wait(2.5)
 
 		SoftPoint.Type.HARPOON:
 			await d.spawn_rock_at_gap(at, out, 130.0, 16, 9, false)
-			d.say("Tap %s to fire the harpoon" % key)
-			await d.tap(use)
+			d.say("%s to aim, click to fire the harpoon" % key)
+			await d.use_soft_point(use)
 			await d.wait(1.5)
 			d.say("Hold %s to reel in" % key)
 			await d.hold(use, 3.0)
-			d.say("Tap %s to let go" % key)
-			await d.tap(use)
+			d.say("%s and click to let go" % key)
+			await d.use_soft_point(use)
 			await d.wait(2.0)
 
 		SoftPoint.Type.CHARGE_RACK:
 			await d.spawn_rock_at_gap(at, out, 50.0, 22, 4, false)
-			d.say("Tap %s to throw a charge. It sticks" % key)
-			await d.tap(use)
+			d.say("%s to aim, click to throw a charge. It sticks" % key)
+			await d.use_soft_point(use)
 			await d.wait(0.8)
 			await d.hold(&"forward_thrust", 0.5)
 			await d.wait(0.6)
-			await d.tap(use)
+			await d.use_soft_point(use)
 			await d.wait(0.8)
 			await d.hold(&"backward_thrust", 0.5)
 			d.say("Charges in a row cut along the line")
@@ -343,64 +343,64 @@ static func _play_soft_point(d: DemoDirector) -> void:
 
 		SoftPoint.Type.MAGNETIC_CLAMP:
 			await d.spawn_rock_at_gap(at, out, 6.0, 12, 3, true)
-			d.say("Rock against the pads, tap %s" % key)
+			d.say("Rock against the pads, %s then click" % key)
 			await d.wait(0.8)
-			await d.tap(use)
+			await d.use_soft_point(use)
 			await d.wait(1.0)
 			d.say("Only rocks with ore inside: a quick ore check")
 			await d.hold(&"forward_thrust", 1.2)
 			await d.wait(1.0)
-			d.say("Tap %s to let go" % key)
-			await d.tap(use)
+			d.say("%s and click to let go" % key)
+			await d.use_soft_point(use)
 			await d.wait(2.0)
 
 		SoftPoint.Type.PROBE_RACK:
 			for i in 3:
 				d.spawn_rock(at + out * (200.0 + i * 90.0) + Vector2(i * 60.0 - 60.0, 0.0), 10 + i * 3, 20 + i, true)
 
-			d.say("Tap %s to launch a probe" % key)
-			await d.tap(use)
+			d.say("%s to aim, click to launch a probe" % key)
+			await d.use_soft_point(use)
 			d.say("It pings the rocks it drifts past")
 			await d.wait(5.0)
 
 		SoftPoint.Type.FLARE_RACK:
-			d.say("Tap %s to fire a flare" % key)
-			await d.tap(use)
+			d.say("%s to aim, click to fire a flare" % key)
+			await d.use_soft_point(use)
 			await d.wait(1.2)
 			await d.hold(&"right_turn", 0.5)
-			await d.tap(use)
+			await d.use_soft_point(use)
 			d.say("A bright marker, short-lived")
 			await d.wait(3.0)
 
 		SoftPoint.Type.BEACON_RACK:
-			d.say("Tap %s to drop a beacon" % key)
-			await d.tap(use)
+			d.say("%s then click to drop a beacon" % key)
+			await d.use_soft_point(use)
 			await d.wait(1.0)
 			d.say("It stays put and shows on the map")
 			await d.hold(&"forward_thrust", 1.2)
 			await d.wait(2.0)
 
 		SoftPoint.Type.CACHE_BUOY:
-			d.say("Tap %s to drop the buoy" % key)
-			await d.tap(use)
+			d.say("%s then click to drop the buoy" % key)
+			await d.use_soft_point(use)
 			await d.wait(1.0)
 			await d.hold(&"forward_thrust", 1.0)
 			await d.wait(1.0)
-			d.say("Back near it, tap %s to free what it holds" % key)
+			d.say("Back near it, %s and click free what it holds" % key)
 			await d.wait(1.5)
 
 		SoftPoint.Type.ORE_CANISTER, SoftPoint.Type.INGOT_CANISTER:
 			_fill_cargo(d, d.type == SoftPoint.Type.INGOT_CANISTER)
-			d.say("Tap %s: it fills from the hold and goes overboard" % key)
+			d.say("%s then click: it fills from the hold and goes overboard" % key)
 			await d.wait(0.6)
-			await d.tap(use)
+			await d.use_soft_point(use)
 			await d.wait(1.5)
 			d.say("Touch it gently to take it back")
 			await d.wait(2.0)
 
 		_:
-			d.say("Tap %s" % key)
-			await d.tap(use)
+			d.say("%s, then click" % key)
+			await d.use_soft_point(use)
 			await d.wait(3.0)
 
 

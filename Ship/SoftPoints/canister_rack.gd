@@ -4,7 +4,7 @@ extends SoftPoint
 # A canister for cargo, strapped on the hull. Two versions, one scene each:
 # - the ingot canister (cargo = INGOTS) takes liquid ore from the ingot holds, in units;
 # - the ore canister (cargo = ORE) takes raw cells from the ore bins, in cells.
-# - tap: fill the canister with up to `capacity` out of the rooms and throw it overboard.
+# - key, then LMB: fill the canister with up to `capacity` out of the rooms and throw it overboard.
 #   Ore is heavy: it's how to lighten a full ship in a hurry, or to leave a load behind
 #   (next to a beacon) and come back for it.
 # Touch the canister gently to take it back: its contents go back into the rooms, as much as
@@ -48,7 +48,7 @@ func get_controls_text() -> String:
 	if not has_canister:
 		return ""
 
-	return "tap: dump ingots" if cargo == CargoCanister.Cargo.INGOTS else "tap: dump raw ore"
+	return "LMB: dump ingots" if cargo == CargoCanister.Cargo.INGOTS else "LMB: dump raw ore"
 
 
 func restock() -> void:

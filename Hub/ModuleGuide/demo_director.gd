@@ -27,7 +27,7 @@ const MAX_CLEAR_STEPS: int = 30
 var ship: RigidBody2D
 var space: Node2D # Where things fly: the ship's parent
 var viewport: SubViewport
-var kind: int = 0 # GameState.Kind
+var kind: int = 0 # ModuleCatalog.Kind
 var type: int = 0 # The module shown
 var slot_index: int = 0 # Where it's fitted on the demo ship
 var tracked: Array[Node2D] = [] # What the camera keeps in view, with the ship
@@ -106,12 +106,19 @@ func tap(action: StringName) -> void:
 	release(action)
 
 
+# A soft point's use: its key arms it (the aim shows for a moment), then a click (LMB). Await it.
+func use_soft_point(action: StringName) -> void:
+	await tap(action)
+	await wait(0.4)
+	await tap(ShipSoftPoints.USE_ACTION)
+
+
 # The action that uses the shown module: its hardpoint's fire action or its mount's key.
 func get_use_action() -> StringName:
-	if kind == GameState.Kind.HARDPOINT:
+	if kind == ModuleCatalog.Kind.HARDPOINT:
 		return get_hardpoints().get_fire_action(slot_index)
 
-	if kind == GameState.Kind.SOFT_POINT:
+	if kind == ModuleCatalog.Kind.SOFT_POINT:
 		return get_soft_points().get_action(slot_index)
 
 	return &""
@@ -258,14 +265,14 @@ func drop_in_hold(size: Vector2i, material: int, rim: int = CellMaterials.Id.SOF
 	if hangar == null:
 		return null
 
-	var hold := hangar.get_hold_rect()
-	var room := Vector2i((hold.size / CELL_SIZE).floor()) - Vector2i.ONE
+	var hold_rect := hangar.get_hold_rect()
+	var room := Vector2i((hold_rect.size / CELL_SIZE).floor()) - Vector2i.ONE
 	size = size.clamp(Vector2i.ONE, room.max(Vector2i.ONE))
 
 	if size.x < 3 or size.y < 3:
 		rim = material # Too small for a rim: all of it is the material shown
 
-	return spawn_chunk(make_cells(size, material, rim), hold.get_center())
+	return spawn_chunk(make_cells(size, material, rim), hold_rect.get_center())
 
 
 func track(node: Node2D) -> void:
@@ -309,11 +316,11 @@ func get_slot_point() -> Vector2:
 	var node: Node2D = null
 
 	match kind:
-		GameState.Kind.HARDPOINT:
+		ModuleCatalog.Kind.HARDPOINT:
 			node = get_hardpoints().slots[slot_index]
-		GameState.Kind.SOFT_POINT:
+		ModuleCatalog.Kind.SOFT_POINT:
 			node = get_soft_points().mounts[slot_index]
-		GameState.Kind.ROOM:
+		ModuleCatalog.Kind.ROOM:
 			node = get_room()
 
 	return ship.to_local(node.global_position) if node != null else Vector2.ZERO

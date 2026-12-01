@@ -20,8 +20,14 @@ extends RefCounted
 # room, worth more the bigger they are (get_gem_value).
 # - Tanzanite: blue-violet zoisite. The common gem, worth less than ruby.
 # - Ruby: red corundum. Very hard, rare, very valuable. Only deep in the belt.
+# Products (PRODUCTS): not found in asteroids. Station factories make them from what the player brings
+# back (Factories); they're stored and sold like ore. Their .tres files sit with the recipes.
 
-enum Id { SOFT_ROCK, TOUGH_ROCK, WATER_ICE, IRON, COBALT, GOLD, PLATINUM, TANZANITE, RUBY } # New ids go at the end: cells and saves store them as numbers
+enum Id { SOFT_ROCK, TOUGH_ROCK, WATER_ICE, IRON, COBALT, GOLD, PLATINUM, TANZANITE, RUBY, SINTERED_BLOCK, STEEL_PLATE, COBALT_ALLOY, PLATINUM_CATALYST } # New ids go at the end: cells and saves store them as numbers
+
+# Ids below this are what asteroid cells can be made of. The rest are factory products.
+const CELL_COUNT: int = Id.RUBY + 1
+const ROCKS: Array[int] = [Id.SOFT_ROCK, Id.TOUGH_ROCK]
 
 const ORES: Array[int] = [Id.WATER_ICE, Id.IRON, Id.COBALT, Id.GOLD, Id.PLATINUM]
 # The ores an asteroid's ore_type is rolled from: one of them per asteroid. Water ice is apart.
@@ -29,6 +35,9 @@ const VALUABLE_ORES: Array[int] = [Id.IRON, Id.COBALT, Id.GOLD, Id.PLATINUM]
 const GEMS: Array[int] = [Id.TANZANITE, Id.RUBY]
 # What the exchange trades: ores by the unit, gems by the stone.
 const TRADED: Array[int] = [Id.WATER_ICE, Id.IRON, Id.COBALT, Id.GOLD, Id.PLATINUM, Id.TANZANITE, Id.RUBY]
+const PRODUCTS: Array[int] = [Id.SINTERED_BLOCK, Id.STEEL_PLATE, Id.COBALT_ALLOY, Id.PLATINUM_CATALYST]
+# Everything the exchange lists and prices: TRADED, then the factory products.
+const EXCHANGE: Array[int] = [Id.WATER_ICE, Id.IRON, Id.COBALT, Id.GOLD, Id.PLATINUM, Id.TANZANITE, Id.RUBY, Id.SINTERED_BLOCK, Id.STEEL_PLATE, Id.COBALT_ALLOY, Id.PLATINUM_CATALYST]
 
 # Same order as the Id enum.
 const ALL := [
@@ -41,6 +50,10 @@ const ALL := [
 	preload("res://Asteroids/Materials/platinum.tres"),
 	preload("res://Asteroids/Materials/tanzanite.tres"),
 	preload("res://Asteroids/Materials/ruby.tres"),
+	preload("res://Economy/Factories/Products/sintered_block.tres"),
+	preload("res://Economy/Factories/Products/steel_plate.tres"),
+	preload("res://Economy/Factories/Products/cobalt_alloy.tres"),
+	preload("res://Economy/Factories/Products/platinum_catalyst.tres"),
 ]
 
 # What buried ore looks like until it has been seen.
@@ -61,6 +74,14 @@ static func is_valuable_ore(id: int) -> bool:
 
 static func is_gem(id: int) -> bool:
 	return get_material(id).is_gem
+
+
+static func is_product(id: int) -> bool:
+	return id >= CELL_COUNT
+
+
+static func is_rock(id: int) -> bool:
+	return ROCKS.has(id)
 
 
 # Ore and gems look like tough rock while buried: the player only sees them once revealed.

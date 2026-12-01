@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="CellMaterial" format=3]
+
+[ext_resource type="Script" path="res://Asteroids/Materials/cell_material.gd" id="1_mat"]
+
+[resource]
+script = ExtResource("1_mat")
+display_name = "Sintered block"
+color = Color(0.58, 0.53, 0.46, 1)
+value = 45.0

@@ -12,15 +12,15 @@ extends RefCounted
 const MARGIN: float = 12.0 # px kept clear between the control and the area's edges
 
 
-# Shrinks `control` uniformly (never enlarges it) so it fits inside an area of `area_size`, minus
-# the margins. Returns the size it's shown at.
-static func shrink_to_fit(control: Control, area_size: Vector2) -> Vector2:
+# Shrinks `control` uniformly (never past `base_scale`) so it fits inside an area of `area_size`,
+# minus the margins. Returns the size it's shown at.
+static func shrink_to_fit(control: Control, area_size: Vector2, base_scale: float = 1.0) -> Vector2:
 	var inner := area_size - Vector2(MARGIN, MARGIN) * 2.0
 
 	if control.size.x <= 0.0 or control.size.y <= 0.0:
 		return control.size
 
-	var ratio := minf(1.0, minf(inner.x / control.size.x, inner.y / control.size.y))
+	var ratio := minf(base_scale, minf(inner.x / control.size.x, inner.y / control.size.y))
 	control.scale = Vector2(ratio, ratio)
 	return control.size * ratio
 
@@ -35,6 +35,6 @@ static func place_inside(control: Control, area: Rect2, wanted: Vector2) -> void
 
 # For a control that a CenterContainer keeps centred: only the scale changes, around the
 # control's centre, so the container's placement stays right.
-static func shrink_centered(control: Control, area_size: Vector2) -> void:
+static func shrink_centered(control: Control, area_size: Vector2, base_scale: float = 1.0) -> void:
 	control.pivot_offset = control.size * 0.5
-	shrink_to_fit(control, area_size)
+	shrink_to_fit(control, area_size, base_scale)

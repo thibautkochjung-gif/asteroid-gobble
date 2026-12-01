@@ -61,7 +61,8 @@ var active_pair: int = 0
 var module_settings: Dictionary = {} # Settings key -> the weapon's settings. Set by ShipLoadout.apply()
 
 var _held_slots: Array[int] = [-1, -1] # Slot pressed by LMB, by RMB. -1 = none
-var _is_mouse_taken: bool = false # Drone mode (DroneControl) has the mouse buttons: nothing fires
+var _is_mouse_taken: bool = false # Something else has the mouse buttons (drone mode, an armed soft point): nothing fires
+var _mouse_takers: Dictionary[StringName, bool] = {} # Who has them. Each one gives them back on its own
 var _blocked_slots: Dictionary[int, bool] = {} # Slots that can't fire: something sits in front of them (the Bulwark's shut ram doors)
 
 
@@ -180,11 +181,17 @@ func is_slot_blocked(slot_index: int) -> bool:
 	return _blocked_slots.has(slot_index)
 
 
-# While true, LMB and RMB don't fire: something else (drone mode) uses them.
-func set_mouse_taken(is_taken: bool) -> void:
-	_is_mouse_taken = is_taken
-
+# While anyone holds them, LMB and RMB don't fire: something else uses them (drone mode, an armed
+# soft point). Each taker gives them back under its own name, so one can't free them for another.
+func set_mouse_taken(is_taken: bool, taker: StringName = &"drones") -> void:
 	if is_taken:
+		_mouse_takers[taker] = true
+	else:
+		_mouse_takers.erase(taker)
+
+	_is_mouse_taken = not _mouse_takers.is_empty()
+
+	if _is_mouse_taken:
 		_release_held()
 
 

@@ -9,8 +9,9 @@ extends AnimatableBody2D
 #
 # Docking: the player flies over their empty slot slowly enough (max_dock_speed, the rock bolter's
 # rule). Rotation doesn't count. The decks don't collide (ships sit on top of them), so the slot
-# can be reached from any side. The parked ships, the locomotive, the drawbars and the deflector
-# ring do collide. Slot lights: green = slow enough, amber = too fast.
+# can be reached from any side. The drawbars (the beams between the cars, and to the locomotive)
+# don't collide either: a ship coming from the wrong side crosses over them. The parked ships, the
+# locomotive and the deflector ring do collide. Slot lights: green = slow enough, amber = too fast.
 #
 # Space: +x = the direction of travel. The locomotive's back is at x = 0, the cars trail behind.
 # Rocks: when the train appears, rocks over it or right around it (clear_margin) are moved out
@@ -27,13 +28,16 @@ extends AnimatableBody2D
 #   despawn_delay seconds in a row. Until then a pickup train still takes the player: the driver
 #   waits for the one running late.
 # - DOCKING: the player is aboard and gets pulled into their slot.
+# - WARPING: lashed down, the train jumps back to the hub (MothershipWarp), the player aboard.
 
 signal player_left_bay # Drop-off done
+signal docking_started # The player came in slowly enough: the pull into the slot begins
 signal docked # The player is aboard and lashed down
+signal warped_out # The jump is over, the screen is black: time for the hub
 signal departed # Gone from the world, right before queue_free()
 signal message(text: String) # For the cockpit terminal
 
-enum State { CARRYING, WAITING, LEAVING, DOCKING }
+enum State { CARRYING, WAITING, LEAVING, DOCKING, WARPING }
 
 const GROUP: StringName = &"motherships"
 const SPAWN_MARGIN: float = 3500.0 # px. For spawning: a train centred this close to the screen could show
@@ -80,6 +84,9 @@ var player_slot: Dictionary = {}
 var is_player_secured: bool = false # Docked and lashed down. MothershipArt draws the lashings then
 var slot_light: Color = Color.TRANSPARENT # Read by MothershipLights
 var extent := Rect2() # The whole train, local
+var warp_speed: float = 0.0 # px/s, on top of cruise_velocity, along the heading. Set by MothershipWarp
+var warp_glow: float = 0.0 # 0..1, the drive spooling up. MothershipLights flares the engines with it
+var warp_trail: float = 0.0 # px covered since the jump. MothershipLights draws the streak behind
 
 var _dock_from: Transform2D # The ship in its slot's space when docking started
 var _dock_angle: float = 0.0 # Along the slot (0 or PI) or across it (crosswise hulls): whichever of the two is closer to how the ship came in
@@ -193,9 +200,11 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	global_position += cruise_velocity * delta
+	global_position += (cruise_velocity + Vector2.from_angle(global_rotation) * warp_speed) * delta
 	_too_fast_cooldown = maxf(_too_fast_cooldown - delta, 0.0)
-	_push_rocks(delta)
+
+	if state != State.WARPING:
+		_push_rocks(delta)
 
 	match state:
 		State.CARRYING:
@@ -213,7 +222,7 @@ func _physics_process(delta: float) -> void:
 
 			if state == State.LEAVING:
 				_count_off_screen(delta)
-		State.DOCKING:
+		State.DOCKING, State.WARPING:
 			_pull_ship(delta)
 
 
@@ -345,6 +354,7 @@ func _start_docking() -> void:
 	ship.freeze_mode = RigidBody2D.FREEZE_MODE_KINEMATIC
 	ship.freeze = true
 	message.emit("Slot %02d: docking" % player_slot.number)
+	docking_started.emit()
 
 
 # Eases the ship into the middle of its slot, in the slot's space, so it rides along.
@@ -362,6 +372,18 @@ func _pull_ship(delta: float) -> void:
 		slot_light = Color.TRANSPARENT
 		_art.queue_redraw()
 		docked.emit()
+		_start_warp()
+
+
+# No collisions at warp speed: the train would shove every rock on its way.
+func _start_warp() -> void:
+	state = State.WARPING
+	collision_layer = 0
+	collision_mask = 0
+	_field.set_deferred(&"monitoring", false)
+	var warp := MothershipWarp.new()
+	warp.finished.connect(warped_out.emit)
+	add_child(warp)
 
 
 # --- Deflector
@@ -438,13 +460,7 @@ func _add_collisions() -> void:
 			DEFLECTOR_CENTER + Vector2.from_angle(a1) * (DEFLECTOR_RADIUS + 14.0), DEFLECTOR_CENTER + Vector2.from_angle(a1) * (DEFLECTOR_RADIUS - 12.0),
 		]))
 
-	# Drawbars and parked ships
-	for i in cars.size():
-		var car := cars[i]
-		var ahead_x := 0.0 if i == 0 else float(cars[i - 1].x0)
-		var x1: float = car.x1
-		_add_rect(Rect2(x1 - 10.0, -16, ahead_x - x1 + 20.0, 32))
-
+	# Parked ships. The drawbars have no collision: ships cross over them to reach their slot
 	for slot in slots:
 		if slot.is_player:
 			continue

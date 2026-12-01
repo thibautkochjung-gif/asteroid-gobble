@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="CellMaterial" format=3]
+
+[ext_resource type="Script" path="res://Asteroids/Materials/cell_material.gd" id="1_mat"]
+
+[resource]
+script = ExtResource("1_mat")
+display_name = "Cobalt alloy"
+color = Color(0.33, 0.47, 0.78, 1)
+value = 280.0

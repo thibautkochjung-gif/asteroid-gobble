@@ -65,6 +65,11 @@ func get_status_text() -> String:
 	return "%d / %d rounds" % [rounds, capacity]
 
 
+# Nothing to aim: the key only jettisons (hold).
+func has_tap_action() -> bool:
+	return false
+
+
 func _on_tap() -> void:
 	say("Ammo box: hold the key to jettison it")
 
