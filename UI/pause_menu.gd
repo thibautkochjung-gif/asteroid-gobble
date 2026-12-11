@@ -7,18 +7,25 @@ extends CanvasLayer
 # The game behind fades: pause_backdrop.gdshader blurs, darkens and desaturates the frozen frame.
 # Pages: the main one (resume, settings, controls, quit), Settings (Audio, Display, Accessibility
 # tabs) and Controls (rebinding, Keybinds). Escape steps back a page, then resumes.
-# In the field, a strip shows where the run stands. Quitting a run, to the station or to the
-# desktop, costs nothing but the cargo aboard (RunLink.abandon()). A test run (F6) quits without
-# touching the save.
+# In the field, a strip shows where the run stands. There's no saving in space: quitting a run
+# (to the station, the main menu or the desktop) asks first, then cancels it (GameState.cancel_run()):
+# the player is back as they were before undocking, fees refunded, everything from the run lost.
+# A test run (F6) quits without touching the save.
+# At the station, the game saves on its own: the quit buttons say "Save & quit" and save first,
+# with no confirmation since nothing is lost.
+# Closing the window (title bar, Alt+F4) goes through here too (_notification): at the station it
+# saves and quits, in a run it opens this menu on the desktop confirmation.
 # Debug builds only: a small DEV button in the field opens the developer menu (res://_dev/dev_menu.gd,
 # loaded by path so release exports can leave it out: see addons/dev_tools_export).
+# On the main menu, Escape doesn't open it: the menu's Settings button calls open_from_title(),
+# which shows the same pages with Back instead of Resume and the quit buttons.
 # Autoload: PauseMenu (this scene, after Settings). Everything is built in code.
 
 enum Page { MAIN, SETTINGS, CONTROLS, DEV }
 
 const PANEL_WIDTH: float = HubStyle.DIALOG_WIDTH
 const LIST_HEIGHT: float = 360.0 # px of the controls list before it scrolls
-const SETTINGS_HEIGHT: float = 276.0 # px: the longest settings tab (Accessibility, 6 rows)
+const SETTINGS_HEIGHT: float = 322.0 # px: the longest settings tab (Accessibility, 7 rows)
 const FADE_TIME: float = 0.18 # s, real time
 const ROW_HEIGHT: float = 34.0
 const BINDING_WIDTH: float = 128.0
@@ -29,7 +36,9 @@ const DEV_MENU_PATH: String = "res://_dev/dev_menu.gd"
 
 var _page: Page = Page.MAIN
 var _settings_tab: int = 0
-var _confirming: StringName = &"" # &"hub" or &"desktop" while a quit waits for confirmation
+var _confirming: StringName = &"" # &"hub", &"title" or &"desktop" while a quit waits for confirmation
+var _from_title: bool = false # Opened by the main menu: settings only
+var _was_paused: bool = false # The tree was already paused when the menu opened (the window was closed over a menu)
 var _confirming_reset: bool = false
 var _listening_action: StringName = &"" # Set while the player rebinds a key
 var _listening_slot: int = 0
@@ -58,6 +67,8 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_fit_panel)
 	get_tree().scene_changed.connect(_on_scene_changed)
 	Settings.keybinds_changed.connect(_on_keybinds_changed)
+	Feedback.form_closed.connect(_on_feedback_closed)
+	get_tree().set_auto_accept_quit(false) # _notification decides
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -66,7 +77,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if visible:
 		_step_back()
-	elif not get_tree().paused:
+	elif not get_tree().paused and not _is_on_title():
 		open()
 	else:
 		return
@@ -99,10 +110,55 @@ func _input(event: InputEvent) -> void:
 			_bind(binding)
 
 
-func open() -> void:
+# The window's close button, Alt+F4.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_on_close_requested()
+
+
+func _on_close_requested() -> void:
+	var run_link := _get_run_link()
+
+	if run_link == null or not GameState.is_run_active:
+		if run_link == null and not _is_on_title():
+			GameState.save_game()
+
+		get_tree().quit()
+		return
+
+	if run_link.is_ending():
+		return # Docking or lost: the station is a few seconds away. Closing there saves
+
+	if not visible:
+		open()
+
 	_page = Page.MAIN
+	_ask_quit(&"desktop")
+
+
+func open() -> void:
+	_from_title = false
+	_open()
+
+
+func open_from_title() -> void:
+	_from_title = true
+	_open()
+
+
+func _is_on_title() -> bool:
+	var scene := get_tree().current_scene
+	return scene != null and scene.scene_file_path == GameState.TITLE_SCENE
+
+
+func _open() -> void:
+	Feedback.remember_screen() # The game as it is, before the menu covers it
+	Feedback.log_event("paused")
+	_page = Page.MAIN
+	_panel.set_title("OPTIONS" if _from_title else "PAUSED")
 	_confirming = &""
 	_stop_listening(false)
+	_was_paused = get_tree().paused
 	get_tree().paused = true
 	visible = true
 	_owns_oversampling = get_viewport().oversampling_override == 0.0
@@ -113,8 +169,10 @@ func open() -> void:
 
 func close() -> void:
 	_stop_listening(false)
+	Feedback.forget_screen()
 	visible = false
-	get_tree().paused = false
+	get_tree().paused = _was_paused
+	_was_paused = false
 
 	if _owns_oversampling:
 		get_viewport().oversampling_override = 0.0
@@ -151,6 +209,12 @@ func _on_scene_changed() -> void:
 
 	if visible:
 		close()
+
+
+# The focus goes back to the menu's buttons.
+func _on_feedback_closed() -> void:
+	if visible:
+		_rebuild()
 
 
 func _on_keybinds_changed() -> void:
@@ -270,6 +334,10 @@ func _build_main() -> void:
 	buttons.add_theme_constant_override(&"separation", 8)
 	_content.add_child(buttons)
 
+	if _from_title:
+		_build_title_main(buttons)
+		return
+
 	var resume := HubStyle.primary("Resume")
 	resume.pressed.connect(close)
 	buttons.add_child(resume)
@@ -285,8 +353,14 @@ func _build_main() -> void:
 	controls.pressed.connect(_show_page.bind(Page.CONTROLS))
 	buttons.add_child(controls)
 
+	buttons.add_child(_make_feedback_button())
+
 	buttons.add_child(HubStyle.rule(HubStyle.RULE))
 	var can_quit := run_link == null or not run_link.is_ending()
+	var at_station := run_link == null
+	var note := HubStyle.label(_get_save_note(run_link), HubStyle.SMALL_SIZE, HubStyle.MUTED)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	buttons.add_child(note)
 
 	if run_link != null:
 		var to_hub := HubStyle.danger("Quit to hub", HubStyle.BUTTON_SIZE)
@@ -295,11 +369,53 @@ func _build_main() -> void:
 		to_hub.pressed.connect(_ask_quit.bind(&"hub"))
 		buttons.add_child(to_hub)
 
-	var to_desktop := HubStyle.danger("Quit to desktop", HubStyle.BUTTON_SIZE)
+	var to_title := HubStyle.danger("Save & quit to main menu" if at_station else "Quit to main menu", HubStyle.BUTTON_SIZE)
+	to_title.custom_minimum_size.y = ROW_HEIGHT
+	to_title.disabled = not can_quit
+	to_title.pressed.connect(_ask_quit.bind(&"title"))
+	buttons.add_child(to_title)
+
+	var to_desktop := HubStyle.danger("Save & quit to desktop" if at_station else "Quit to desktop", HubStyle.BUTTON_SIZE)
 	to_desktop.custom_minimum_size.y = ROW_HEIGHT
 	to_desktop.disabled = not can_quit
 	to_desktop.pressed.connect(_ask_quit.bind(&"desktop"))
 	buttons.add_child(to_desktop)
+
+
+func _make_feedback_button() -> Button:
+	var key := Keybinds.get_action_text(&"feedback")
+	var result := HubStyle.button("Send feedback (%s)" % key if key != "?" else "Send feedback", HubStyle.BUTTON_SIZE)
+	result.custom_minimum_size.y = ROW_HEIGHT
+	result.pressed.connect(Feedback.open_form)
+	return result
+
+
+func _get_save_note(run_link: RunLink) -> String:
+	if run_link == null:
+		return "The game saves automatically at the station."
+
+	if not GameState.is_run_active:
+		return "Test run: nothing is saved."
+
+	return "No saving in space. Quitting cancels this run."
+
+
+# From the main menu: the settings pages, and Back.
+func _build_title_main(buttons: VBoxContainer) -> void:
+	for page: Page in [Page.SETTINGS, Page.CONTROLS]:
+		var button := HubStyle.button("Settings" if page == Page.SETTINGS else "Controls", HubStyle.BUTTON_SIZE)
+		button.custom_minimum_size.y = ROW_HEIGHT
+		button.pressed.connect(_show_page.bind(page))
+		buttons.add_child(button)
+
+		if page == Page.SETTINGS:
+			button.grab_focus.call_deferred()
+
+	buttons.add_child(HubStyle.rule(HubStyle.RULE))
+	var back := HubStyle.button("Back", HubStyle.BUTTON_SIZE)
+	back.custom_minimum_size.y = ROW_HEIGHT
+	back.pressed.connect(close)
+	buttons.add_child(back)
 
 
 # Fuel, hull and cargo, as they stand.
@@ -332,20 +448,28 @@ func _add_figure(parent: Container, caption_text: String, value: String, color: 
 	parent.add_child(pair)
 
 
+# At the station there's nothing to lose: no confirmation, it saves and quits.
 func _ask_quit(where: StringName) -> void:
+	if _get_run_link() == null:
+		_quit(where)
+		return
+
 	_confirming = where
 	_rebuild()
 
 
 func _build_confirmation(run_link: RunLink) -> void:
 	var is_run := run_link != null and GameState.is_run_active
-	var question := "Back to the station?" if _confirming == &"hub" else "Quit the game?"
+	var questions := { &"hub": "Back to the station?", &"title": "Back to the main menu?", &"desktop": "Quit the game?" }
+	var question: String = questions[_confirming]
 	var detail := ""
 
 	if is_run:
 		var units := roundi(run_link.get_ore_units())
-		detail = "The run ends here. Nothing to pay, but the cargo aboard is lost"
-		detail += " (%d u)." % units if units > 0 else "."
+		detail = "You can't save in space. If you leave now, this run is cancelled: you'll be back at the station as you were before undocking, with the undock fees refunded."
+		detail += " Everything from this run is lost: the cargo aboard"
+		detail += " (%d u)" % units if units > 0 else ""
+		detail += ", beacons placed and contract progress."
 	elif run_link != null:
 		detail = "Test run: nothing is saved."
 
@@ -366,7 +490,8 @@ func _build_confirmation(run_link: RunLink) -> void:
 	stay.pressed.connect(_step_back)
 	row.add_child(stay)
 
-	var quit := HubStyle.danger("Quit to hub" if _confirming == &"hub" else "Quit to desktop", HubStyle.BUTTON_SIZE)
+	var labels := { &"hub": "Quit to hub", &"title": "Quit to main menu", &"desktop": "Quit to desktop" }
+	var quit := HubStyle.danger(labels[_confirming], HubStyle.BUTTON_SIZE)
 	quit.custom_minimum_size = Vector2(160.0, ROW_HEIGHT)
 	quit.pressed.connect(_quit.bind(_confirming))
 	row.add_child(quit)
@@ -375,17 +500,21 @@ func _build_confirmation(run_link: RunLink) -> void:
 
 func _quit(where: StringName) -> void:
 	var run_link := _get_run_link()
+	_was_paused = false # The scene goes: whatever paused it under the menu goes with it
 	close()
 
 	if run_link != null and GameState.is_run_active:
-		run_link.abandon() # Saves, then heads for the station
-	elif run_link != null and where == &"hub":
-		get_tree().change_scene_to_file(GameState.HUB_SCENE)
+		GameState.cancel_run() # Back to before the undock, as saved then
 	elif run_link == null:
 		GameState.save_game()
 
-	if where == &"desktop":
-		get_tree().quit()
+	match where:
+		&"hub":
+			get_tree().change_scene_to_file(GameState.HUB_SCENE)
+		&"title":
+			get_tree().change_scene_to_file(GameState.TITLE_SCENE)
+		&"desktop":
+			get_tree().quit()
 
 
 # --- Developer page (debug builds only)
@@ -442,6 +571,7 @@ func _build_settings() -> void:
 			_add_choice_row(list, "Reduce flashing", "Cockpit lights stop flickering on hits. Alerts glow instead of blinking.", &"reduce_flashing", ["Off", "On"], [false, true])
 			_add_choice_row(list, "Colour filter", "Shifts colours so ores stay easy to tell apart.", &"color_filter", ["Off", "Protan", "Deutan", "Tritan"], [Settings.ColorFilter.OFF, Settings.ColorFilter.PROTANOPIA, Settings.ColorFilter.DEUTERANOPIA, Settings.ColorFilter.TRITANOPIA], ["", "Protanopia: red-weak", "Deuteranopia: green-weak", "Tritanopia: blue-weak"])
 			_add_choice_row(list, "Game speed", "Slows the whole game in the field. The station runs at normal speed.", &"game_speed", ["100%", "85%", "70%", "50%"], [1.0, 0.85, 0.7, 0.5])
+			_add_choice_row(list, "Tips", "One-off tips from dispatch in the field, and a short card the first time you open each part of the station.", &"tips", ["On", "Off"], [true, false])
 
 	_add_back_footer()
 

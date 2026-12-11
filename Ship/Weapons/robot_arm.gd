@@ -119,6 +119,24 @@ func _exit_tree() -> void:
 	_hitbox_owners.clear()
 
 
+# Lengthens both links so the tip reaches `reach` px from the shoulder. Never shortens the arm.
+# Call before setup(): the hitbox is sized from the links there. The deflector prow uses it to
+# reach across a big hull's bow.
+func set_reach(reach: float) -> void:
+	if reach <= max_reach:
+		return
+
+	var factor := (reach - _head_length) / maxf(max_reach - _head_length, 1.0)
+	upper_arm.scale.x *= factor
+	forearm.scale.x *= factor
+	_upper_length = _get_link_length(upper_arm)
+	_forearm_length = _get_link_length(forearm)
+	rest_tip_distance *= factor
+	max_reach = reach
+	tip_distance = rest_tip_distance
+	_update_pose_nodes()
+
+
 # Called by the weapon once it knows its ship (after its own _ready).
 func setup(ship: RigidBody2D) -> void:
 	_ship = ship
@@ -126,14 +144,21 @@ func setup(ship: RigidBody2D) -> void:
 	if _ship == null:
 		return
 
-	var shoulder := _ship.to_local(global_position)
+	# A wreck body (an NPC's hull, see NpcPilot) has its origin at a corner of its cells: measure
+	# from its centre instead.
+	var center := Vector2.ZERO
+
+	if _ship.has_method(&"get_local_center"):
+		center = _ship.call(&"get_local_center")
+
+	var shoulder := _ship.to_local(global_position) - center
 	_side = 1.0 if shoulder.y > 0.0 else -1.0
 	_elbow_sign = _side
 
 	# Pointing straight at the ship's centre is the one direction the arm never swings through.
 	# Straight sideways (the old rule) broke for shoulders far out on a wide hull: a goal just
 	# behind "straight inward" sent the arm all the way round the back, over the hull.
-	var away_from_ship := global_position - _ship.global_position
+	var away_from_ship := global_position - _ship.to_global(center)
 	_outward_angle = _side * PI * 0.5
 
 	if shoulder.length() > 1.0:
@@ -378,7 +403,13 @@ func can_hold(local_angle: float, distance: float, wanted_head_angle: float) -> 
 # Looking along real lines (instead of at each asteroid's closest point) finds any reachable part
 # of an asteroid, even when its closest point is hidden behind the hull.
 # Returns { "asteroid", "angle", "distance" }, or an empty dictionary.
-func find_reachable(candidates: Array[Asteroid], search_length: float, directions: int, turn_cost: float) -> Dictionary:
+# hit_bonus (optional): (asteroid, cell) -> px taken off the score of a spot whose first cell is
+# that one. The drill uses it to prefer seen ore and the rock around it.
+# out_of_reach_penalty (optional): px added to a spot past max_reach (the search goes a little
+# further, so the arm can swing toward a rock the ship is coming up to). Such a spot also gets no
+# positive hit_bonus: ore the bit can't touch never wins over rock it can (the drill used to stretch
+# toward it and do nothing).
+func find_reachable(candidates: Array[Asteroid], search_length: float, directions: int, turn_cost: float, hit_bonus: Callable = Callable(), out_of_reach_penalty: float = 0.0) -> Dictionary:
 	var best := {}
 	var best_score := INF
 
@@ -397,6 +428,14 @@ func find_reachable(candidates: Array[Asteroid], search_length: float, direction
 
 			var distance: float = hits[0]["distance"]
 			var score := distance + absf(wrapf(scan_angle - angle, -PI, PI)) * turn_cost
+			var is_out_of_reach := distance > max_reach
+
+			if is_out_of_reach:
+				score += out_of_reach_penalty
+
+			if hit_bonus.is_valid():
+				var bonus: float = hit_bonus.call(asteroid, hits[0]["cell"])
+				score -= minf(bonus, 0.0) if is_out_of_reach else bonus
 
 			if score >= best_score or not can_reach(scan_angle, distance):
 				continue
@@ -409,6 +448,28 @@ func find_reachable(candidates: Array[Asteroid], search_length: float, direction
 
 func get_rest_angle() -> float:
 	return _side * deg_to_rad(rest_outward_degrees)
+
+
+# Puts the arm in this pose at once, hull or not, with the elbow on that side (+1 or -1). For
+# weapons that fold the arm their own way (the deflector prow's jackknife). Cancels any search.
+func set_pose(new_angle: float, new_tip_distance: float, new_head_angle: float, elbow_sign: float) -> void:
+	angle = new_angle
+	tip_distance = new_tip_distance
+	head_angle = new_head_angle
+	_elbow_sign = elbow_sign
+	_flip_pending = false
+	_is_folding = false
+	_move_key = []
+	_update_pose_nodes()
+
+
+# Length of one link (both are the same length on the arms that fold themselves).
+func get_link_length() -> float:
+	return _upper_length
+
+
+func get_head_length() -> float:
+	return _head_length
 
 
 # Folded in the rest pose, wrist in line: the weapon can skip the arm's work until it needs it again.

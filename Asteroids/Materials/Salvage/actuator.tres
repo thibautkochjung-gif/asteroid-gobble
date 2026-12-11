@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="CellMaterial" format=3]
+
+[ext_resource type="Script" path="res://Asteroids/Materials/cell_material.gd" id="1_mat"]
+
+[resource]
+script = ExtResource("1_mat")
+display_name = "Actuators"
+color = Color(0.95, 0.43, 0.13, 1)
+hardness = 3.0
+is_ore = true
+value = 100.0
+dark_chance = 0.2
+light_chance = 0.15
+is_salvage = true
+parts_metals = Dictionary[int, float]({4: 0.6, 3: 0.4})

@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://bjxs1j072a18m"
+path="res://.godot/imported/space_charge_blast_contact_b.wav-e7585bcb9e99fa923c90af8bcfc54ed5.sample"
+
+[deps]
+
+source_file="res://Claude outputs/sfx_lance_charges_v2/space_charge_blast_contact_b.wav"
+dest_files=["res://.godot/imported/space_charge_blast_contact_b.wav-e7585bcb9e99fa923c90af8bcfc54ed5.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

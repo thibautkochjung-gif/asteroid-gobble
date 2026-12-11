@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Ship/Weapons/Siphon/siphon_harpoon.gd" id="1_script"]
+
+[node name="SiphonHarpoon" type="Node2D"]
+z_index = 1
+script = ExtResource("1_script")
+aim_arc_degrees = 20.0
+
+[node name="Muzzle" type="Marker2D" parent="."]
+position = Vector2(20, 0)
+
+[node name="Preview" type="Line2D" parent="Muzzle"]
+begin_cap_mode = 2
+end_cap_mode = 2
+antialiased = true

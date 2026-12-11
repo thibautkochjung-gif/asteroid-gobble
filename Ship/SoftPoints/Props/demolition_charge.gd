@@ -23,7 +23,7 @@ enum State { FLYING, STUCK, LOOSE }
 
 var state: State = State.FLYING
 var anchor: BodyAnchor
-var order: int = 0 # Set by the rack: throw order, for the det-cord
+var order: int = 0 # Set by the rack: throw order, which orders the cut line through the charges
 
 var _armed_age: float = 0.0 # s since it stuck. Drives the pulse
 var _has_stuck: bool = false # Once fallen off, a charge doesn't stick again

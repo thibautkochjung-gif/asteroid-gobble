@@ -308,7 +308,7 @@ func _crack(rock: Asteroid, point: Vector2, speed: float) -> void:
 		for broken in part:
 			rock.damage.erase(broken) # The chunk starts whole
 
-		rock.detach_cells(part, velocity)
+		rock.detach_cells(part, velocity, true)
 		Fx.spawn_vaporize(dust, out_of_rock, dust_color, velocity)
 
 

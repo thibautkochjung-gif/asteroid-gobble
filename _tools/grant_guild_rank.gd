@@ -8,7 +8,7 @@ const BACKUP_PATH: String = "user://save_before_rank.json"
 
 
 func _ready() -> void:
-	DirAccess.copy_absolute(ProjectSettings.globalize_path(GameState.SAVE_PATH), ProjectSettings.globalize_path(BACKUP_PATH))
+	DirAccess.copy_absolute(ProjectSettings.globalize_path(GameState.get_save_path()), ProjectSettings.globalize_path(BACKUP_PATH))
 	var needed := GameState.ECONOMY.rank_contracts[GameState.ECONOMY.factory_rank]
 	GameState.guild.completed_count = maxi(GameState.guild.completed_count, needed)
 	GameState.save_game()

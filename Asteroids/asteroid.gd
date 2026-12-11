@@ -11,8 +11,8 @@ extends RigidBody2D
 # even without ore cells: its rock carries traces of that ore, which the smelter recovers.
 # ore_type is always a valuable ore. Water ice is the exception to "one ore per rock": about a
 # quarter of all rocks hold small veins of it, whatever their ore_type (AsteroidBlueprint).
-# Ice is seen and revealed like ore, but the ore count, the heat map and scan_found_ore only
-# follow the valuable ore: ice alone doesn't make a rock worth mining.
+# Ice is seen and revealed like ore, but the ore count and the heat map only follow the valuable
+# ore: ice alone doesn't make a rock worth mining. The scanners don't name it either.
 # Ore can only be seen within visible_depth layers of open space (the "band"). Deeper ore is drawn
 # as tough rock until cuts bring open space close enough. Once seen, it stays seen, in chunks too.
 # The cells deeper than the band are the core: drawn darker, as a fog of war.
@@ -23,7 +23,18 @@ extends RigidBody2D
 # damage for damage_memory_time after its last hit, so a tool that slips off and comes back
 # picks up where it left off. Chunks keep the damage of the cells they take.
 #
+# Gas pockets: some rocks hold hollows full of gas (CellMaterials.GASES), drawn as tough rock until a
+# scanner or a probe finds them. A pocket is a group of gas cells touching by a side. As long as it's
+# sealed, a gas straw or a siphon can drain it (drain_pocket). Once open space touches one of its cells
+# (a cut, a split, a cell destroyed), it's breached: its cells go at once, and what they held vents
+# into space from the hole (GasField.vent), where the hangar can scoop it (HangarGas). A pocket under
+# a single cell of rock hisses (gas_fizz): the player and the straws can tell it's there.
+#
 # Drawing lives in AsteroidLook and asteroid.gdshader. This script only tells them what changed.
+#
+# Wrecks are asteroids too (WreckSalvage): same cells, same tools, same physics. `salvage` holds
+# what makes them wrecks (which part each cell belongs to, the hull's paint). Chunks of a wreck
+# share it, since they keep their parent's cell coordinates.
 #
 # Generation lives in AsteroidBlueprint, seeded by generation_seed: the same seed always gives
 # the same rock. The AsteroidField builds blueprints on worker threads and hands them over
@@ -37,11 +48,13 @@ signal shapes_rebuilt # After every rebuild of the collision rectangles (a cut, 
 
 const GROUP: StringName = &"asteroids"
 const HEAT_GROUP: StringName = &"heat_scanned" # Rocks with heat_cells. ScanOverlay draws them
+const APPRAISED_GROUP: StringName = &"appraised_wrecks" # Wrecks and their pieces an appraisal scanner went over (WreckSalvage.appraised). AppraisalOverlay draws them
 const NEIGHBOURS: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
 const ROW_KEY_OFFSET: int = 1 << 20 # Cell coordinates stay well within ±a million
 const ROW_KEY_STRIDE: int = 1 << 22
 const OVERLAP_PROBES: Array[Vector2] = [Vector2(0.5, 0.5), Vector2(0.2, 0.2), Vector2(0.8, 0.2), Vector2(0.2, 0.8), Vector2(0.8, 0.8)] # Points tested in each cell, in cell units (overlaps_cells_of)
 const CLEAR_CHECK_INTERVAL: float = 0.2 # s between overlap checks while waiting to collide again
+const GAS_PER_CELL: float = 1.0 # Units of gas a full pocket cell holds
 
 @export var cell_size: float = 4.0
 @export var radius_in_cells: int = 24
@@ -62,6 +75,7 @@ const CLEAR_CHECK_INTERVAL: float = 0.2 # s between overlap checks while waiting
 @export var min_ore_clusters: int = 2
 @export var max_ore_clusters: int = 4
 @export var visible_depth: int = 5 # Layers of cells, counted from open space, in which ore can be seen
+@export_range(0.0, 1.0) var gas_chance: float = 0.027 # Hand-placed rocks: chance of gas pockets. Field rocks get theirs from the field
 
 @export_group("Look")
 @export var min_elongation: float = 1.0 # Length / width of the generated shape
@@ -80,7 +94,7 @@ var revealed_ore: Dictionary[Vector2i, bool] = {} # Ore cells the player has see
 var glowing_gems: Dictionary[Vector2i, bool] = {} # Buried gem cells lit up by a cut nearby (OreTraits.glows). Chunks keep them
 var heat_cells: Dictionary[Vector2i, bool] = {} # Ore cells a basic scanner picked up: shown as a blurry heat map (ScanOverlay), not exactly
 var scanned_cells: Dictionary[Vector2i, bool] = {} # Cells a scanner's sweep has crossed, ore or not. Chunks keep them
-var scan_found_ore: bool = false # A scanner's sweep has crossed an ore cell of this rock
+var scan_found_ore: bool = false # A scanner has found valuable ore or a gem in this rock (is_scan_find): crossed a cell, or covered the whole rock
 var ore_type: int = CellMaterials.Id.IRON # Rolled at generation, inherited by chunks
 var look_seed: int = 0 # Flecks, facets and cracks. Inherited by chunks
 var inherited_look: AsteroidLook # Set by the parent before add_child() when this is a chunk
@@ -89,9 +103,15 @@ var generation_seed: int = 0 # 0 = random. Set it for a rock that comes out the 
 var blueprint: AsteroidBlueprint # Set before add_child() by the AsteroidField: already built, on a thread
 var field_id: int = -1 # Set by the AsteroidField: which planned rock this is. -1 = hand placed or a chunk
 var charted: bool = false # The player has seen it (on screen once): it shows on the map. Chunks inherit it
+var gas_left: Dictionary[Vector2i, float] = {} # Gas cells partly drained: units left. A gas cell not listed is full (GAS_PER_CELL). Chunks keep it
+var gas_fizz: Dictionary[Vector2i, bool] = {} # Gas cells under a single cell of rock: they hiss (GasField). Chunks keep them
+var scan_found_gas: bool = false # A scanner's sweep has crossed a gas cell of this rock
 var ore_signal: bool = false # A sounding room's pulse picked up ore in it (SoundingRoom). The radar shows it apart
 var was_cut: bool = false # True once a cell left this body. The AsteroidField keeps cut rocks loaded
+var is_giant: bool = false # A field's giant: built with a heart (AsteroidBlueprint.heart_kind). Survey contracts count them. Chunks never are
 var space_parent: Node # Where cut-off chunks go. Null = this body's parent. Set while the body rides on something (bolted to a ship by a RockBolter, held by a CacheBuoy): chunks go to space, not into the ship
+var salvage: WreckSalvage # A wreck or a piece of one. Null for a rock. Chunks share their parent's
+var is_live: bool = false # A lit wreck, still whole: losing a plasma cell may make it pop (WreckSalvage). Chunks are never live
 var draw_offset: Vector2 = Vector2.ZERO: # Visual only (px): the physics body doesn't move. The Grinder shakes the chunk it works on with it
 	set(value):
 		if value == draw_offset:
@@ -111,15 +131,22 @@ var _removed: Array[Vector2i] = [] # Cells gone since the last _apply_cell_chang
 var _cell_sum := Vector2.ZERO # Sum of the cell centres, in cell units. Kept up to date: the centre without a loop
 var _bound_center := Vector2.ZERO # Cell units. The centre _bound_radius was measured from. Fixed: cells only go away
 var _ore_count: int = 0 # Valuable ore cells left (ore_type), seen or not
+var _stray_ore_count: int = 0 # Valuable ore cells of another type than ore_type (rare). For the scanners
 var _ice_count: int = 0 # Water ice cells left, seen or not
 var _gem_count: int = 0 # Gem cells left, seen or not
 var _bound_radius: float = 0.0 # px, from the centre to the farthest cell at creation. Cells only go away, so it stays an upper bound
 var _glow_cells: Array[Vector2i] = [] # Buried cells of glowing gems, not lit yet. Can hold cells gone since: checked when used
+var _gas_count: int = 0 # Gas cells left, seen or not
+var _lost_gas: Dictionary[Vector2i, Vector2] = {} # Gas cells destroyed since the last pass -> (gas id, units). Vented at the end of it
+var _is_moving_cells: bool = false # _cut_out() moves cells to a chunk: they aren't lost
 var _tell_gem: int = -1 # A gem in this rock whose dust shows on the drill (OreTraits.has_dust_tell). -1: none
 
 
 func _ready() -> void:
 	add_to_group(GROUP)
+
+	if salvage != null and salvage.appraised:
+		add_to_group(APPRAISED_GROUP)
 
 	if not heat_cells.is_empty():
 		add_to_group(HEAT_GROUP) # A chunk of a heat-scanned rock
@@ -139,10 +166,14 @@ func _ready() -> void:
 	material = _look.material
 
 	refresh_counts()
+	_forget_gone_finds() # A saved flag can outlive its find
 	_apply_shapes()
 	_update_mass()
 	queue_redraw()
 	set_process(not damage.is_empty()) # Only runs while some cell remembers damage
+
+	if _gas_count > 0:
+		_check_gas_after_setup()
 
 
 # A blueprint from this asteroid's exports. Rolls the ore here, from generation_seed.
@@ -157,6 +188,9 @@ func make_blueprint() -> AsteroidBlueprint:
 	if force_valuable or rolls.randf() < valuable_chance:
 		plan.ore_ratio = rolls.randf_range(min_ore_ratio, max_ore_ratio)
 
+	plan.gas_chance = gas_chance
+	plan.helium_share = 0.25
+	plan.vitriol_share = 0.15
 	plan.radius_in_cells = radius_in_cells
 	plan.shape_roughness = shape_roughness
 	plan.min_elongation = min_elongation
@@ -178,8 +212,10 @@ func make_blueprint() -> AsteroidBlueprint:
 func refresh_counts() -> void:
 	_cell_sum = Vector2.ZERO
 	_ore_count = 0
+	_stray_ore_count = 0
 	_ice_count = 0
 	_gem_count = 0
+	_gas_count = 0
 	_glow_cells.clear()
 	_tell_gem = -1
 
@@ -189,8 +225,12 @@ func refresh_counts() -> void:
 
 		if id == ore_type:
 			_ore_count += 1
+		elif CellMaterials.is_valuable_ore(id):
+			_stray_ore_count += 1
 		elif id == CellMaterials.Id.WATER_ICE:
 			_ice_count += 1
+		elif CellMaterials.is_gas(id):
+			_gas_count += 1
 		elif CellMaterials.is_gem(id):
 			_gem_count += 1
 
@@ -220,6 +260,7 @@ func _take_blueprint() -> void:
 	_band = blueprint.band
 	_look = blueprint.look
 	_rects = blueprint.rects
+	is_giant = blueprint.heart_kind != AsteroidBlueprint.Heart.NONE
 	blueprint = null # Done with it
 
 
@@ -229,11 +270,12 @@ func _set_up_from_cells() -> void:
 	var newly_revealed: Array[Vector2i] = []
 
 	for cell in _band:
-		if CellMaterials.is_hidden_when_buried(cells[cell]) and not revealed_ore.has(cell):
+		if CellMaterials.shows_in_band(cells[cell]) and not revealed_ore.has(cell):
 			revealed_ore[cell] = true
 			newly_revealed.append(cell)
 
 	_look = AsteroidLook.new(cells.keys(), look_seed)
+	_look.wreck = salvage
 
 	if inherited_look == null:
 		_look.paint_all(cells, revealed_ore, [], crater_floor_shade, crater_rim_shade)
@@ -269,13 +311,16 @@ func remove_cell(cell: Vector2i) -> void:
 	if not cells.has(cell):
 		return
 
+	var lost_id: int = cells[cell]
 	_erase_cell(cell)
 
 	if cells.is_empty():
+		_vent_lost_gas()
 		queue_free()
 		return
 
 	_request_changes()
+	_check_volatile(cell, lost_id)
 
 
 # True once the player changed this rock: cut, or crossed by a scanner. The AsteroidField keeps
@@ -334,6 +379,36 @@ func has_ice_cells() -> bool:
 	return _ice_count > 0
 
 
+# What a scanner picks up: valuable ore (ore_type, or the odd cell of another) and gems. Not ice.
+func is_scan_find(id: int) -> bool:
+	return CellMaterials.is_valuable_ore(id) or CellMaterials.is_gem(id)
+
+
+# True if this body still holds anything a scanner picks up (is_scan_find), seen or not.
+func has_scan_finds() -> bool:
+	return has_ore_cells() or _stray_ore_count > 0 or has_gem_cells()
+
+
+# The valuable ores still in this body, seen or not: ore_type first if it's there, then any other
+# (a rock can carry a few cells of a second ore). For the scanners.
+func get_valuable_ore_types() -> Array[int]:
+	var found: Array[int] = []
+
+	if has_ore_cells():
+		found.append(ore_type)
+
+	if _stray_ore_count <= 0:
+		return found
+
+	for cell in cells:
+		var id: int = cells[cell]
+
+		if CellMaterials.is_valuable_ore(id) and not found.has(id):
+			found.append(id)
+
+	return found
+
+
 # True if this body holds gem cells, seen or not. A chunk with a gem in it goes to a specimen room
 # whole: the grinder, the smelter and the ore bins won't take it.
 func has_gem_cells() -> bool:
@@ -388,6 +463,23 @@ func get_gem_stones(only_revealed: bool = false) -> Array[Vector2i]:
 		stones.append(Vector2i(gem, size))
 
 	return stones
+
+
+# Every kind of gem still in this body, seen or not, in CellMaterials.GEMS order.
+func get_gem_types() -> Array[int]:
+	var found: Array[int] = []
+
+	if not has_gem_cells():
+		return found
+
+	for cell in cells:
+		var id: int = cells[cell]
+
+		if CellMaterials.is_gem(id) and not found.has(id):
+			found.append(id)
+
+	found.sort()
+	return found
 
 
 # The gem most of its gem cells are made of. -1 without gems.
@@ -496,8 +588,10 @@ func mark_scanned(cell_list: Array[Vector2i]) -> void:
 
 		scanned_cells[cell] = true
 
-		if cells[cell] == ore_type or CellMaterials.is_gem(cells[cell]):
+		if is_scan_find(cells[cell]):
 			scan_found_ore = true
+		elif CellMaterials.is_gas(cells[cell]):
+			scan_found_gas = true
 
 
 # Share of the cells a scanner's sweep has crossed, 0..1.
@@ -515,7 +609,7 @@ func add_heat(cell_list: Array[Vector2i]) -> int:
 
 	for cell in cell_list:
 		var id: int = cells.get(cell, -1)
-		var is_hidden_find := id == ore_type or id >= 0 and CellMaterials.is_gem(id) # Ore or gems
+		var is_hidden_find := id == ore_type or id >= 0 and (CellMaterials.is_gem(id) or CellMaterials.is_gas(id)) # Ore, gems or gas
 
 		if not is_hidden_find or revealed_ore.has(cell) or heat_cells.has(cell):
 			continue
@@ -539,6 +633,7 @@ func split_along(crack: Array[Vector2i]) -> Array[Asteroid]:
 			_erase_cell(cell)
 
 	if cells.is_empty():
+		_vent_lost_gas()
 		queue_free()
 		return []
 
@@ -863,7 +958,9 @@ func get_cells_near(center: Vector2i, radius: float) -> Array[Vector2i]:
 # Up to `count` cells connected to `start` by a side, grown in random directions. Includes start.
 # prefer_soft: the growth favours soft cells (weight 1 / hardness²), so breaks follow the soft
 # seams and tough patches tend to stay attached.
-func grow_part(start: Vector2i, count: int, prefer_soft: bool = false) -> Array[Vector2i]:
+# gem_weight (with prefer_soft): above 0, gem cells get this weight instead, whatever their
+# hardness. The drill passes a high one: its bites take gems with them, a stone whole if it fits.
+func grow_part(start: Vector2i, count: int, prefer_soft: bool = false, gem_weight: float = 0.0) -> Array[Vector2i]:
 	var part: Array[Vector2i] = []
 
 	if not cells.has(start):
@@ -873,7 +970,7 @@ func grow_part(start: Vector2i, count: int, prefer_soft: bool = false) -> Array[
 	var frontier: Array[Vector2i] = [start]
 
 	while part.size() < count and not frontier.is_empty():
-		var index := _pick_soft_index(frontier) if prefer_soft else _rng.randi_range(0, frontier.size() - 1)
+		var index := _pick_soft_index(frontier, gem_weight) if prefer_soft else _rng.randi_range(0, frontier.size() - 1)
 		var cell: Vector2i = frontier.pop_at(index)
 		part.append(cell)
 
@@ -890,9 +987,21 @@ func grow_part(start: Vector2i, count: int, prefer_soft: bool = false) -> Array[
 # Cuts `part` out of this asteroid and throws it as a new chunk at `velocity`.
 # If `part` is the whole asteroid, the asteroid itself takes the velocity.
 # Returns the new chunk, or null if no chunk was made.
-func detach_cells(part: Array[Vector2i], velocity: Vector2) -> Asteroid:
+# mangles: a tool tore the part off (drill, projectile, charges): salvage in it may be wrecked on
+# the way (WreckSalvage.mangle). A clean cut (grinder, splitter) passes false.
+func detach_cells(part: Array[Vector2i], velocity: Vector2, mangles: bool = false) -> Asteroid:
 	if part.is_empty():
 		return null
+
+	var volatile_cells: Array[Vector2i] = []
+
+	if mangles and salvage != null:
+		salvage.mangle(self, part)
+
+		if is_live:
+			for cell in part:
+				if CellMaterials.get_material(cells[cell]).is_volatile:
+					volatile_cells.append(cell)
 
 	if part.size() >= cells.size():
 		linear_velocity = velocity
@@ -904,7 +1013,26 @@ func detach_cells(part: Array[Vector2i], velocity: Vector2) -> Asteroid:
 
 	# Same deferred pass as remove_cell(): split what the cut disconnected, rebuild shapes and mass.
 	_request_changes()
+
+	for cell in volatile_cells:
+		_check_volatile(cell, CellMaterials.Id.PLASMA_CELL)
+
 	return chunk
+
+
+# Changes what a cell is made of, and how it looks. For salvage wrecked by a tool (WreckSalvage.mangle).
+func set_cell_material(cell: Vector2i, material_id: int) -> void:
+	if not cells.has(cell) or cells[cell] == material_id:
+		return
+
+	cells[cell] = material_id
+	_look.repaint([cell], cells, revealed_ore, glowing_gems)
+
+
+# A lit wreck just lost a cell: a plasma cell may pop.
+func _check_volatile(cell: Vector2i, lost_id: int) -> void:
+	if is_live and salvage != null and CellMaterials.get_material(lost_id).is_volatile:
+		salvage.on_volatile_lost(self, cell)
 
 
 # Cuts this body into two halves with the same number of cells (give or take one), across its
@@ -968,11 +1096,16 @@ func _get_long_axis() -> Vector2:
 	return Vector2.from_angle(0.5 * atan2(2.0 * sxy, sxx - syy))
 
 
-# Index of a random candidate, soft ones much more likely (weight 1 / hardness²).
-func _pick_soft_index(candidates: Array[Vector2i]) -> int:
+# Index of a random candidate, soft ones much more likely (weight 1 / hardness²). gem_weight: see
+# grow_part().
+func _pick_soft_index(candidates: Array[Vector2i], gem_weight: float = 0.0) -> int:
 	var weights := PackedFloat32Array()
 
 	for cell in candidates:
+		if gem_weight > 0.0 and CellMaterials.is_gem(cells[cell]):
+			weights.append(gem_weight)
+			continue
+
 		var hardness := get_hardness(cell)
 		weights.append(1.0 / (hardness * hardness))
 
@@ -989,15 +1122,32 @@ func _apply_cell_changes() -> Array[Asteroid]:
 	_changes_pending = false
 
 	if cells.is_empty():
+		_vent_lost_gas()
 		_removed.clear()
 		return []
 
+	if _gas_count > 0:
+		_breach_pockets_by(0) # Before the split: an opened pocket's cells go too
+
+	if cells.is_empty():
+		_vent_lost_gas()
+		_removed.clear()
+		queue_free()
+		return []
+
+	var split_from := _removed.size()
 	var broken_off := _split_disconnected_parts() # Adds the cells of broken-off parts to _removed
+
+	if _gas_count > 0:
+		_breach_pockets_by(split_from) # Crumbs too small to be chunks are gone: what they touched is open
+		_find_thin_walls()
+
+	_vent_lost_gas()
 	var newly_banded := _grow_band()
 	var newly_revealed: Array[Vector2i] = []
 
 	for cell in newly_banded:
-		if CellMaterials.is_hidden_when_buried(cells[cell]) and not revealed_ore.has(cell):
+		if CellMaterials.shows_in_band(cells[cell]) and not revealed_ore.has(cell):
 			revealed_ore[cell] = true
 			glowing_gems.erase(cell) # Seen now: it shines like a gem instead
 			newly_revealed.append(cell)
@@ -1009,7 +1159,18 @@ func _apply_cell_changes() -> Array[Asteroid]:
 	_apply_shapes()
 	_update_mass()
 	_removed.clear()
+	_forget_gone_finds()
 	return broken_off
+
+
+# The scanners' finds stop counting once nothing of them is left in this body (mined out, cut off
+# with a chunk, pocket drained): a basic scanner must never hint at something that isn't there.
+func _forget_gone_finds() -> void:
+	if not has_scan_finds():
+		scan_found_ore = false
+
+	if not has_gas_cells():
+		scan_found_gas = false
 
 
 # A cut (_removed) within GLOW_RANGE cells of a buried glowing gem lights it up, and all the other
@@ -1421,15 +1582,26 @@ func _cut_out(part: Array[Vector2i]) -> Asteroid:
 		if scanned_cells.has(cell):
 			chunk.scanned_cells[cell] = true
 
-			if cells[cell] == ore_type:
+			if is_scan_find(cells[cell]):
 				chunk.scan_found_ore = true
+			elif CellMaterials.is_gas(cells[cell]):
+				chunk.scan_found_gas = true
 
 		if damage.has(cell):
 			chunk.damage[cell] = damage[cell]
 			chunk._damage_memory_left[cell] = _damage_memory_left[cell]
 
+		if gas_left.has(cell):
+			chunk.gas_left[cell] = gas_left[cell]
+
+		if gas_fizz.has(cell):
+			chunk.gas_fizz[cell] = true
+
 	chunk.charted = charted
+	chunk.salvage = salvage # Never live: a piece cut off a lit wreck is safe
+	_is_moving_cells = true
 	_erase_cells(part)
+	_is_moving_cells = false
 	space.add_child(chunk)
 	return chunk
 
@@ -1444,10 +1616,20 @@ func _erase_cells(part: Array[Vector2i]) -> void:
 func _erase_cell(cell: Vector2i) -> void:
 	if cells[cell] == ore_type:
 		_ore_count -= 1
+	elif CellMaterials.is_valuable_ore(cells[cell]):
+		_stray_ore_count -= 1
 	elif cells[cell] == CellMaterials.Id.WATER_ICE:
 		_ice_count -= 1
 	elif CellMaterials.is_gem(cells[cell]):
 		_gem_count -= 1
+	elif CellMaterials.is_gas(cells[cell]):
+		_gas_count -= 1
+
+		if not _is_moving_cells:
+			_lost_gas[cell] = Vector2(cells[cell], get_gas_in_cell(cell))
+
+		gas_left.erase(cell)
+		gas_fizz.erase(cell)
 
 	_cell_sum -= Vector2(cell) + Vector2(0.5, 0.5)
 	cells.erase(cell)
@@ -1501,3 +1683,284 @@ static func _sort_in_rows(cell_list: Array) -> Array[Vector2i]:
 		sorted[j] = Vector2i(key % ROW_KEY_STRIDE - ROW_KEY_OFFSET, key / ROW_KEY_STRIDE - ROW_KEY_OFFSET)
 
 	return sorted
+
+
+# --- Gas pockets (see the header and CellMaterials.GASES)
+
+
+func has_gas_cells() -> bool:
+	return _gas_count > 0
+
+
+# Units of gas a pocket cell still holds.
+func get_gas_in_cell(cell: Vector2i) -> float:
+	return gas_left.get(cell, GAS_PER_CELL)
+
+
+# Every pocket in this body: groups of gas cells of the same gas, touching by a side.
+func get_gas_pockets() -> Array[Array]:
+	var pockets: Array[Array] = []
+
+	if _gas_count <= 0:
+		return pockets
+
+	var seen: Dictionary[Vector2i, bool] = {}
+
+	for cell in cells:
+		if seen.has(cell) or not CellMaterials.is_gas(cells[cell]):
+			continue
+
+		var pocket := get_pocket_at(cell)
+
+		for pocket_cell in pocket:
+			seen[pocket_cell] = true
+
+		pockets.append(pocket)
+
+	return pockets
+
+
+# The pocket this gas cell belongs to. Empty if the cell holds no gas.
+func get_pocket_at(start: Vector2i) -> Array[Vector2i]:
+	var pocket: Array[Vector2i] = []
+
+	if not cells.has(start) or not CellMaterials.is_gas(cells[start]):
+		return pocket
+
+	var gas: int = cells[start]
+	var reached: Dictionary[Vector2i, bool] = { start: true }
+	pocket.append(start)
+	var i := 0
+
+	while i < pocket.size():
+		for offset in NEIGHBOURS:
+			var neighbour := pocket[i] + offset
+
+			if not reached.has(neighbour) and cells.get(neighbour, -1) == gas:
+				reached[neighbour] = true
+				pocket.append(neighbour)
+
+		i += 1
+
+	return pocket
+
+
+func get_pocket_units(pocket: Array) -> float:
+	var units := 0.0
+
+	for cell: Vector2i in pocket:
+		if cells.has(cell):
+			units += get_gas_in_cell(cell)
+
+	return units
+
+
+# The pocket's gas (CellMaterials.Id), -1 if it's gone.
+func get_pocket_gas(pocket: Array) -> int:
+	for cell: Vector2i in pocket:
+		if cells.has(cell):
+			return cells[cell]
+
+	return -1
+
+
+# The player knows of it: a scanner saw it (heat or revealed), a probe revealed it, or it hisses.
+func is_pocket_known(pocket: Array) -> bool:
+	for cell: Vector2i in pocket:
+		if revealed_ore.has(cell) or heat_cells.has(cell) or gas_fizz.has(cell):
+			return true
+
+	return false
+
+
+func get_known_pockets() -> Array[Array]:
+	var known: Array[Array] = []
+
+	for pocket in get_gas_pockets():
+		if is_pocket_known(pocket):
+			known.append(pocket)
+
+	return known
+
+
+# Gas cells the player has seen (precision scanner, probe), by gas: units. For the precision readout.
+func get_revealed_gas() -> Dictionary[int, float]:
+	var found: Dictionary[int, float] = {}
+
+	if _gas_count <= 0:
+		return found
+
+	for cell in revealed_ore:
+		var id: int = cells.get(cell, -1)
+
+		if id >= 0 and CellMaterials.is_gas(id):
+			found[id] = found.get(id, 0.0) + get_gas_in_cell(cell)
+
+	return found
+
+
+# Takes up to `units` out of a sealed pocket (a straw, a siphon). The pocket stays sealed: an empty
+# pocket's cells go quietly, leaving a hollow. Returns the units taken.
+func drain_pocket(pocket: Array, units: float) -> float:
+	var taken := 0.0
+
+	for cell: Vector2i in pocket:
+		if taken >= units:
+			break
+
+		if not cells.has(cell):
+			continue
+
+		var left := get_gas_in_cell(cell)
+		var take := minf(left, units - taken)
+		gas_left[cell] = left - take
+		taken += take
+
+	if get_pocket_units(pocket) <= 0.001:
+		_is_moving_cells = true # Empty: nothing is lost
+
+		for cell: Vector2i in pocket:
+			if cells.has(cell):
+				_erase_cell(cell)
+
+		_is_moving_cells = false
+
+		if cells.is_empty():
+			queue_free()
+		else:
+			_request_changes()
+
+	return taken
+
+
+# Opens every pocket at once, venting where each one sits. For a chunk brought into the hold: the
+# hold's machinery can't handle a rock with gas inside, so the pockets pop and the gas fills the hold.
+func breach_all_gas() -> void:
+	for pocket in get_gas_pockets():
+		_vent_pocket(pocket, pocket[0])
+
+	if cells.is_empty():
+		queue_free()
+	else:
+		_request_changes()
+
+
+# Pockets with a cell next to a cell gone since `from_index` in _removed are open now: they vent.
+func _breach_pockets_by(from_index: int) -> void:
+	var end := _removed.size()
+
+	for i in range(from_index, end):
+		var hole := _removed[i]
+
+		for offset in NEIGHBOURS:
+			var neighbour := hole + offset
+
+			if cells.has(neighbour) and CellMaterials.is_gas(cells[neighbour]):
+				_vent_pocket(get_pocket_at(neighbour), hole)
+
+
+# Gas cells with only one rock cell between them and a hole just made: they start hissing.
+func _find_thin_walls() -> void:
+	var found := false
+
+	for hole in _removed:
+		for offset in NEIGHBOURS:
+			var wall := hole + offset
+
+			if not cells.has(wall) or CellMaterials.is_gas(cells[wall]):
+				continue
+
+			for offset_2 in NEIGHBOURS:
+				var behind := wall + offset_2
+
+				if cells.has(behind) and CellMaterials.is_gas(cells[behind]) and not gas_fizz.has(behind):
+					gas_fizz[behind] = true
+					found = true
+
+	if found:
+		GasField.get_for(self).watch_fizz(self)
+
+
+# A chunk starts with its parent's cells: gas cells on its edge are open, those one cell in hiss.
+func _check_gas_after_setup() -> void:
+	var opened := false
+
+	for cell in cells.keys():
+		if not cells.has(cell) or not CellMaterials.is_gas(cells[cell]):
+			continue
+
+		for offset in NEIGHBOURS:
+			var neighbour: Vector2i = cell + offset
+
+			if not cells.has(neighbour):
+				_vent_pocket(get_pocket_at(cell), neighbour)
+				opened = true
+				break
+
+	if opened:
+		if cells.is_empty():
+			queue_free()
+			return
+
+		_request_changes()
+
+	for cell in cells:
+		if not CellMaterials.is_gas(cells[cell]):
+			continue
+
+		for offset in NEIGHBOURS:
+			var wall: Vector2i = cell + offset
+
+			if cells.has(wall) and _touches_space(wall):
+				gas_fizz[cell] = true
+
+	if not gas_fizz.is_empty():
+		GasField.get_for(self).watch_fizz(self)
+
+
+func _touches_space(cell: Vector2i) -> bool:
+	for offset in NEIGHBOURS:
+		if not cells.has(cell + offset):
+			return true
+
+	return false
+
+
+# The pocket's cells go at once, and what they held vents from the hole.
+func _vent_pocket(pocket: Array, hole: Vector2i) -> void:
+	if pocket.is_empty():
+		return
+
+	var gas := get_pocket_gas(pocket)
+	var units := get_pocket_units(pocket)
+	_is_moving_cells = true # Vented here, not lost
+
+	for cell: Vector2i in pocket:
+		if cells.has(cell):
+			_erase_cell(cell)
+
+	_is_moving_cells = false
+
+	if _lost_gas.has(hole): # The hole was a cell of this pocket
+		units += _lost_gas[hole].y
+		_lost_gas.erase(hole)
+
+	if gas >= 0 and units > 0.0:
+		GasField.get_for(self).vent(self, hole, gas, units)
+
+
+# Gas cells destroyed outright, whose pocket wasn't vented with them (a one-cell pocket, the last
+# cell of a body): what they held escapes where they were.
+func _vent_lost_gas() -> void:
+	if _lost_gas.is_empty():
+		return
+
+	var field := GasField.get_for(self)
+
+	for cell in _lost_gas:
+		var lost := _lost_gas[cell]
+
+		if lost.y > 0.0:
+			field.vent(self, cell, int(lost.x), lost.y)
+
+	_lost_gas.clear()

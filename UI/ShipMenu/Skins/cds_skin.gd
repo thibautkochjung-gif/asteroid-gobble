@@ -10,7 +10,7 @@ const BODY_FONT_PATH := "res://UI/Fonts/ibm_plex_mono_regular.ttf"
 const BOLD_FONT_PATH := "res://UI/Fonts/ibm_plex_mono_bold.ttf"
 
 const BODY_SIZE: int = 14
-const SMALL_SIZE: int = 12
+const SMALL_SIZE: int = 13
 const HEADING_SIZE: int = 14
 const TITLE_SIZE: int = 22
 
@@ -87,7 +87,7 @@ func _paint_swatch(image: Image, color: Color) -> void:
 
 func _build_theme() -> Theme:
 	var theme := Theme.new()
-	var body: Font = load(BODY_FONT_PATH)
+	var body: Font = UiFonts.sturdy(load(BODY_FONT_PATH))
 	var bold: Font = load(BOLD_FONT_PATH)
 	var heading: Font = load(HEADING_FONT_PATH)
 	theme.default_font = body

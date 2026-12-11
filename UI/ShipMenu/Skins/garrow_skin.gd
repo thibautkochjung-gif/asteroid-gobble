@@ -11,7 +11,7 @@ const SCREEN_BOLD_FONT_PATH := "res://UI/Fonts/ibm_plex_mono_bold.ttf"
 const KEY_FONT_PATH := "res://UI/Fonts/tektur_medium.ttf"
 
 const BODY_SIZE: int = 14
-const SMALL_SIZE: int = 12
+const SMALL_SIZE: int = 13
 const HEADING_SIZE: int = 14
 const TITLE_SIZE: int = 20
 const KEY_SIZE: int = 15
@@ -83,7 +83,7 @@ func _paint_swatch(image: Image, color: Color) -> void:
 
 func _build_theme() -> Theme:
 	var theme := Theme.new()
-	var screen: Font = load(SCREEN_FONT_PATH)
+	var screen: Font = UiFonts.sturdy(load(SCREEN_FONT_PATH))
 	var bold: Font = load(SCREEN_BOLD_FONT_PATH)
 	var key: Font = load(KEY_FONT_PATH)
 	theme.default_font = screen

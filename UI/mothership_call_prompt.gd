@@ -4,6 +4,7 @@ extends CanvasLayer
 # Asked when the call key is pressed (MothershipDispatch), so a stray press doesn't cost a pickup
 # fee. The game is paused while it's open.
 # Enter or the call key again: call. Escape: no call.
+# With is_recovery (dry tanks), it offers the recovery tug instead: dearer, and the cargo is lost.
 # Fill the variables before add_child(). Built in code, in the flown hull's menu skin (MenuSkin),
 # like the beacon prompt.
 
@@ -14,6 +15,7 @@ const WIDTH: float = 440.0
 const DIM_COLOR := Color(0.0, 0.0, 0.0, 0.55)
 
 var fee: int = 0
+var is_recovery: bool = false
 var wait_time: float = 0.0 # s the mothership waits before it leaves
 var call_action: StringName = &"call_mothership"
 
@@ -78,16 +80,24 @@ func _build() -> void:
 
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 14)
-	header.add_child(style.make_label(style.shout("Call pickup"), &"MenuTitle"))
+	header.add_child(style.make_label(style.shout("Call recovery" if is_recovery else "Call pickup"), &"MenuTitle"))
 	header.add_child(style.make_spacer())
 	header.add_child(style.make_lamp(style.warn, "Paused"))
 	column.add_child(header)
 
 	var card := MenuCard.new()
 	column.add_child(card)
-	var tip := "She turns up already moving, away from you or across your path, and waits %d minutes. Miss her and you pay again." % roundi(wait_time / 60.0)
-	card.body.add_child(style.make_heading_row("Call the mothership?", tip))
-	card.body.add_child(style.make_row(style.make_label("Pickup fee"), style.make_label(MenuSkin.format_credits(fee), &"MenuValue", style.accent)))
+
+	if is_recovery:
+		var recovery_tip := "A tug hauls the ship back to the mothership. The salvage crew keeps everything aboard, on top of the fee."
+		card.body.add_child(style.make_heading_row("Tanks dry. Call the recovery tug?", recovery_tip))
+		card.body.add_child(style.make_row(style.make_label("Recovery fee"), style.make_label(MenuSkin.format_credits(fee), &"MenuValue", style.accent)))
+		card.body.add_child(style.make_row(style.make_label("Cargo"), style.make_label("Lost", &"MenuValue", style.bad)))
+	else:
+		var tip := "She turns up already moving, away from you or across your path, and waits %d minutes. Miss her and you pay again." % roundi(wait_time / 60.0)
+		card.body.add_child(style.make_heading_row("Call the mothership?", tip))
+		card.body.add_child(style.make_row(style.make_label("Pickup fee"), style.make_label(MenuSkin.format_credits(fee), &"MenuValue", style.accent)))
+
 	card.body.add_child(style.make_row(style.make_label("Credits", &"MenuSmall"), style.make_label(MenuSkin.format_credits(GameState.credits), &"MenuSmall")))
 
 	var buttons := HBoxContainer.new()
@@ -101,7 +111,7 @@ func _build() -> void:
 	buttons.add_child(style.make_spacer())
 	var call_button := Button.new()
 	call_button.theme_type_variation = &"MenuBig"
-	call_button.text = style.shout("Call the mothership")
+	call_button.text = style.shout("Call the recovery tug" if is_recovery else "Call the mothership")
 	call_button.focus_mode = Control.FOCUS_NONE
 	call_button.pressed.connect(_confirm)
 	buttons.add_child(call_button)

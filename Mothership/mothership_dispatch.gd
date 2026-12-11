@@ -18,12 +18,17 @@ extends Node
 # where the ship was at the call, intercept_time seconds later. It doesn't follow the ship.
 #
 # Each call emits fee_charged: RunLink passes the fee on to GameState. fees_paid keeps the total.
+#
+# Recovery: when the tanks are dry (is_stranded, set by RunLink), the call key offers the recovery
+# tug instead: recovery_fee_multiplier pickup fees, and everything aboard is lost. It always asks
+# first. RunLink ends the run on recovery_requested.
 
 signal message(text: String) # For the cockpit terminal
 signal docking_started # The pull into the slot begins: whatever the ship tows must be secured now
 signal returned_to_hub # Docked: the run is over. The jump plays next
 signal warp_finished # The jump is over, the screen is black: RunLink goes to the station
 signal fee_charged(amount: int)
+signal recovery_requested # The recovery tug is paid for: RunLink ends the run, cargo lost
 
 const MOTHERSHIP_SCENE: PackedScene = preload("res://Mothership/mothership.tscn")
 
@@ -31,6 +36,7 @@ const MOTHERSHIP_SCENE: PackedScene = preload("res://Mothership/mothership.tscn"
 @export var ship_damage: ShipDamage # Optional: no pickup for a wreck
 @export var call_action: StringName = &"call_mothership"
 @export var call_fee: int = 500 # Credits per call
+@export var recovery_fee_multiplier: float = 2.0 # The recovery tug costs this many pickup fees
 @export var confirm_call: bool = true # The call key opens a confirmation first. The ship menu's button calls right away
 @export var speed: float = 80.0 # px/s
 @export var drop_off_heading: float = -90.0 # Degrees. Where the mothership travels at the drop-off. -90 = up the screen
@@ -54,6 +60,7 @@ const MOTHERSHIP_SCENE: PackedScene = preload("res://Mothership/mothership.tscn"
 
 var fees_paid: int = 0
 var is_home: bool = false
+var is_stranded: bool = false # Set by RunLink: the tanks are dry, the call key offers the recovery tug
 var has_drop_off_target: bool = false # Set by RunLink for a beacon drop
 var drop_off_target := Vector2.ZERO # Global position of the beacon
 var has_drop_off_point: bool = false
@@ -61,6 +68,7 @@ var drop_off_point := Vector2.ZERO # Global position where the clamps let the sh
 
 var _pickup: Mothership
 var _prompt: MothershipCallPrompt
+var _is_recovering: bool = false
 
 
 func _ready() -> void:
@@ -76,19 +84,29 @@ func _process(_delta: float) -> void:
 
 # The call key asks first (MothershipCallPrompt). When there's nothing to call, call_pickup()
 # tells the terminal why instead.
+# Dry tanks: the recovery tug, always with the prompt, even if a pickup is already on its way.
 func _on_call_key() -> void:
+	if can_call_recovery():
+		_open_prompt(true)
+		return
+
 	if not confirm_call or not can_call():
 		call_pickup()
 		return
 
+	_open_prompt(false)
+
+
+func _open_prompt(is_recovery: bool) -> void:
 	if is_instance_valid(_prompt):
 		return
 
 	_prompt = MothershipCallPrompt.new()
-	_prompt.fee = call_fee
+	_prompt.is_recovery = is_recovery
+	_prompt.fee = get_recovery_fee() if is_recovery else call_fee
 	_prompt.wait_time = wait_time
 	_prompt.call_action = call_action
-	_prompt.confirmed.connect(call_pickup)
+	_prompt.confirmed.connect(call_recovery if is_recovery else call_pickup)
 	add_child(_prompt)
 
 
@@ -124,7 +142,7 @@ func get_pickup() -> Mothership:
 
 
 func can_call() -> bool:
-	if is_home or ship.freeze or get_pickup() != null:
+	if is_home or _is_recovering or ship.freeze or get_pickup() != null:
 		return false
 
 	return ship_damage == null or not ship_damage.is_destroyed
@@ -132,7 +150,7 @@ func can_call() -> bool:
 
 # The call_action key, or the ship menu's button.
 func call_pickup() -> void:
-	if is_home or ship.freeze:
+	if is_home or _is_recovering or ship.freeze:
 		return
 
 	if ship_damage != null and ship_damage.is_destroyed:
@@ -156,6 +174,34 @@ func call_pickup() -> void:
 
 	var distance := ship.global_position.distance_to(_pickup.get_marker_position())
 	message.emit("Dispatch: pickup -%d cr. Slot %02d, %d km out" % [call_fee, _pickup.player_slot.number, roundi(distance / 1000.0)])
+
+	if intercept:
+		message.emit("Dispatch: old fleet IFF code accepted. The train is routed to pass right by you")
+
+
+func get_recovery_fee() -> int:
+	return roundi(call_fee * recovery_fee_multiplier)
+
+
+func can_call_recovery() -> bool:
+	if not is_stranded or is_home or _is_recovering or ship.freeze:
+		return false
+
+	return ship_damage == null or not ship_damage.is_destroyed
+
+
+# The prompt's button, or the ship menu's. The tug hauls the ship home, the salvage crew keeps
+# everything aboard.
+func call_recovery() -> void:
+	if not can_call_recovery():
+		return
+
+	_is_recovering = true
+	var fee := get_recovery_fee()
+	fees_paid += fee
+	fee_charged.emit(fee)
+	message.emit("Dispatch: recovery tug -%d cr. The salvage crew keeps the cargo" % fee)
+	recovery_requested.emit()
 
 
 # Where the pickup appears and where it heads. Takes the first spot off screen, or the last tried.

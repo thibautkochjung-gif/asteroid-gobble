@@ -163,12 +163,38 @@ func _push_mouse() -> void:
 
 
 # A rock at a point of the ship's space (x ahead, y to the right). Same seed, same rock.
-func spawn_rock(ship_point: Vector2, radius_in_cells: int, rock_seed: int = 7, has_ore: bool = true) -> Asteroid:
+# has_gas: it holds gas pockets, already scanned (they show, and the straws know them).
+func spawn_rock(ship_point: Vector2, radius_in_cells: int, rock_seed: int = 7, has_ore: bool = true, has_gas: bool = false) -> Asteroid:
 	var rock: Asteroid = ROCK_SCENE.instantiate()
 	rock.radius_in_cells = radius_in_cells
 	rock.generation_seed = rock_seed
 	rock.force_valuable = has_ore
 	rock.valuable_chance = 1.0 if has_ore else 0.0
+	rock.gas_chance = 1.0 if has_gas else 0.0
+	rock.position = ship.to_global(ship_point)
+	space.add_child(rock)
+	rock.linear_velocity = ship.linear_velocity
+
+	if has_gas:
+		var all: Array[Vector2i] = []
+		all.assign(rock.cells.keys())
+		rock.mark_scanned(all)
+		rock.reveal_ore_cells(all)
+
+	track(rock)
+	return rock
+
+
+# A rock with a gem in it (a ruby), at a point of the ship's space. For the gem detector.
+func spawn_gem_rock(ship_point: Vector2, radius_in_cells: int, rock_seed: int = 7) -> Asteroid:
+	var rock: Asteroid = ROCK_SCENE.instantiate()
+	rock.radius_in_cells = radius_in_cells
+	rock.generation_seed = rock_seed
+	rock.valuable_chance = 0.0
+	rock.blueprint = rock.make_blueprint()
+	rock.blueprint.gem_chance = 1.0
+	rock.blueprint.ruby_share = 1.0
+	rock.blueprint.build()
 	rock.position = ship.to_global(ship_point)
 	space.add_child(rock)
 	rock.linear_velocity = ship.linear_velocity
@@ -179,9 +205,9 @@ func spawn_rock(ship_point: Vector2, radius_in_cells: int, rock_seed: int = 7, h
 # A rock whose surface is `gap` px from a point of the ship's space, along `direction` (ship space).
 # Rocks are lumpy: the gap is measured on the rock as it came out, then the rock is moved to fit.
 # Await it: it waits for the physics to check the rock is clear of the hull.
-func spawn_rock_at_gap(ship_point: Vector2, direction: Vector2, gap: float, radius_in_cells: int, rock_seed: int = 7, has_ore: bool = true) -> Asteroid:
+func spawn_rock_at_gap(ship_point: Vector2, direction: Vector2, gap: float, radius_in_cells: int, rock_seed: int = 7, has_ore: bool = true, has_gas: bool = false) -> Asteroid:
 	direction = direction.normalized()
-	var rock := spawn_rock(ship_point + direction * (gap + radius_in_cells * CELL_SIZE), radius_in_cells, rock_seed, has_ore)
+	var rock := spawn_rock(ship_point + direction * (gap + radius_in_cells * CELL_SIZE), radius_in_cells, rock_seed, has_ore, has_gas)
 	var from := ship.to_global(ship_point)
 	var outward := ship.global_transform.basis_xform(direction)
 

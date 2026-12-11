@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="CellMaterial" format=3]
+
+[ext_resource type="Script" path="res://Asteroids/Materials/cell_material.gd" id="1_mat"]
+
+[resource]
+script = ExtResource("1_mat")
+display_name = "Helium-3"
+color = Color(0.86, 0.9, 0.95, 1)
+hardness = 1.0
+value = 45.0
+dark_chance = 0.0
+light_chance = 0.4
+is_gas = true
+is_toxic = false
+gas_color = Color(0.95, 0.97, 1, 1)

@@ -5,9 +5,11 @@ extends TexelHullArt
 # Draws the Halcyon Lyre: a violet stern pod and two curling horns of different lengths, like the
 # arms of a lyre. The cutter pairs dock across the horns (CutterRig draws the drones and the dim
 # string between each pair; this script draws their cradles).
-# - The pod: violet lacquer, champagne seams, the mouth at its front between the horns.
+# - The pod: violet lacquer, champagne seams, the mouth at its front between the horns. A shoulder
+#   on each side of the mouth holds a room; the horns grow out of the shoulders.
 # - The horns: darker lacquer, a champagne pinstripe on the outer edge, champagne collars. The long
-#   one (port) carries the cockpit's glass bead at its root and the precision scanner in its curl.
+#   one (port) carries the precision scanner in its curl. The cockpit's glass bead sits on the
+#   back of the pod.
 # - Stern: one big bell and one small one, off the axis (the centre of mass sits between them so
 #   the thrust is balanced).
 # The rooms draw themselves on top (the built-in mule bay, the ore bins). No grime: Halcyon ships
@@ -21,31 +23,35 @@ const ROSE := Color("e9a07c")
 
 @export var hardpoints: Node2D # Each hardpoint gets a mount plate
 @export var main_engines: Array[Node2D] = [] # Each one gets a bell from the stern
-@export var engine_half_widths: PackedVector2Array = PackedVector2Array([Vector2(6, 10), Vector2(3, 4.5)]) # Per main engine: (at the hull, at the exit)
+@export var engine_half_widths: PackedVector2Array = PackedVector2Array([Vector2(8, 13), Vector2(4, 6)]) # Per main engine: (at the hull, at the exit)
 @export var cutter_rig: Node2D # Its Marker2D children are the cutter docks: each gets a cradle
 
 @export_group("Outline")
 @export var body_points: PackedVector2Array = PackedVector2Array([
-	Vector2(-150, -14), Vector2(-136, -27), Vector2(-108, -33), Vector2(-70, -31),
-	Vector2(-44, -27), Vector2(-33, -20), Vector2(-33, 21), Vector2(-44, 28),
-	Vector2(-92, 31), Vector2(-132, 25), Vector2(-150, 12), Vector2(-150, -14),
+	Vector2(-212, -16), Vector2(-200, -34), Vector2(-160, -42), Vector2(-132, -46),
+	Vector2(-124, -74), Vector2(-104, -88), Vector2(-62, -88), Vector2(-44, -78),
+	Vector2(-40, -56), Vector2(-43, -27), Vector2(-43, 27), Vector2(-40, 56),
+	Vector2(-44, 78), Vector2(-62, 88), Vector2(-104, 88), Vector2(-124, 74),
+	Vector2(-132, 46), Vector2(-160, 42), Vector2(-200, 34), Vector2(-212, 16),
+	Vector2(-212, -16),
 ])
+# The horn tips curl in, but leave a gap wider than the mouth: chunks (and mules) get through.
 @export var port_horn_points: PackedVector2Array = PackedVector2Array([
-	Vector2(-64, -20), Vector2(-24, -40), Vector2(30, -52), Vector2(80, -54),
-	Vector2(120, -48), Vector2(142, -36), Vector2(146, -24), Vector2(138, -17),
+	Vector2(-80, -70), Vector2(-30, -84), Vector2(40, -92), Vector2(104, -90),
+	Vector2(154, -78), Vector2(184, -58), Vector2(192, -40), Vector2(178, -33),
 ])
 @export var starboard_horn_points: PackedVector2Array = PackedVector2Array([
-	Vector2(-64, 20), Vector2(-20, 36), Vector2(30, 42), Vector2(72, 40),
-	Vector2(100, 32), Vector2(106, 22), Vector2(99, 16),
+	Vector2(-80, 70), Vector2(-30, 82), Vector2(40, 88), Vector2(98, 82),
+	Vector2(134, 66), Vector2(142, 48), Vector2(128, 36),
 ])
-@export var port_horn_width: Vector2 = Vector2(11, 5) # Half widths at the root and at the tip
-@export var starboard_horn_width: Vector2 = Vector2(10, 4.5)
-@export var seams_x: PackedFloat32Array = PackedFloat32Array([-132.0, -90.0])
-@export var engine_mount_x: float = -146.0
+@export var port_horn_width: Vector2 = Vector2(14, 6.5) # Half widths at the root and at the tip
+@export var starboard_horn_width: Vector2 = Vector2(13, 6)
+@export var seams_x: PackedFloat32Array = PackedFloat32Array([-178.0, -128.0])
+@export var engine_mount_x: float = -206.0
 
 @export_group("Parts")
-@export var bead_center: Vector2 = Vector2(-30, -37) # The cockpit
-@export var bead_radius: float = 10.0
+@export var bead_center: Vector2 = Vector2(-150, -40) # The cockpit
+@export var bead_radius: float = 13.0
 @export var mount_length: float = 10.0 # Hardpoint mount plates, behind the hardpoint
 @export var mount_half_height: float = 4.0
 
@@ -135,7 +141,7 @@ func _draw_body() -> void:
 	_shade(shape)
 
 	# Champagne pinstripe along the back of the pod
-	_line(Vector2(-132, -26), Vector2(-74, -29), CHAMPAGNE)
+	_line(Vector2(-196, -30), Vector2(-138, -40), CHAMPAGNE)
 
 
 func _get_body_paint(at: Vector2, current: Color) -> Color:
@@ -159,7 +165,7 @@ func _draw_mouth() -> void:
 	_fill(Rect2(hold.position, Vector2(frame.end.x - hold.position.x, hold.size.y)), engine_inside_color)
 
 
-# The cockpit: a glass bead in a champagne ring, at the root of the long horn.
+# The cockpit: a glass bead in a champagne ring, on the back of the pod.
 func _draw_bead() -> void:
 	_raster(_circle(bead_center, bead_radius + 2.0), CHAMPAGNE)
 	_raster(_circle(bead_center, bead_radius), glass_dark_color)

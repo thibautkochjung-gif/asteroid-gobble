@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://d1ymeah7igoex"
+path="res://.godot/imported/compare_lance_fire_a_to_f.wav-c089a7a7bb99ee9a34e42d08a5a44086.sample"
+
+[deps]
+
+source_file="res://Claude outputs/sfx_lance_charges_v4/compare_lance_fire_a_to_f.wav"
+dest_files=["res://.godot/imported/compare_lance_fire_a_to_f.wav-c089a7a7bb99ee9a34e42d08a5a44086.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

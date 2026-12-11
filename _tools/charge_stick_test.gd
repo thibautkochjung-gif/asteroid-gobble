@@ -65,7 +65,7 @@ func _throw_case(label: String, gap: float, spin: float, side_speed: float, weld
 		for node in get_tree().get_nodes_in_group(Asteroid.GROUP):
 			before[node] = true
 
-		rack._on_hold_started()
+		rack.detonate() # Straight to the blast: the hold adds the signal beep first
 
 		for wait: float in [0.05, 0.3, 1.0]:
 			await _seconds(wait)

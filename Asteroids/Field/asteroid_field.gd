@@ -23,10 +23,30 @@ extends Node2D
 # them would make) and kept in _sounded, so a second pulse over the same sectors costs nothing.
 # A pulse over sectors still being planned is finished when their plans come in.
 #
+# Wrecks (WreckSalvage): about one run in three (wreck_chance), the field holds a wreck, somewhere
+# between wreck_min_distance and wreck_max_distance from the drop-off spot. Where, which hull and how
+# rich all come from the seeds and the depth: deeper wrecks are bigger hulls with more in them.
+# It's built when the view comes near (or a sounding pulse reaches it), on a clear spot, and then
+# stays loaded like a chunk. A field saved with beacons remembers that its wreck was built.
+#
+# Before the drop (DropLoader): the game is paused while this node keeps running, with a bigger
+# spawn budget (is_loading), until get_load_state() says every rock around the view is in.
+#
+# A rock never pops into sight. A fast ship (Dec. 2026: a light ship burning hard) could outrun the
+# streaming: sectors were only asked for within load_margin, and finished rocks queued first in,
+# first out, so the ones ahead waited behind the ones already left behind. Now:
+# - the area asked for stretches ahead along the view's motion (load_lead_time s of travel);
+# - the rocks waiting to spawn go nearest to the view first;
+# - a finished rock that would appear inside the view (plus spawn_view_margin) waits until the view
+#   has moved off its spot. Behind the loading screen nobody is watching: no waiting there.
+#
 # The map (MapTab) asks get_chart() for the rocks the player has seen. A rock is charted once it has
 # been inside the camera's view; `survey` remembers the charted field rocks while they're unloaded.
 
 const GROUP: StringName = &"asteroid_field"
+const TIP_MARKER_RANGE_KM: float = 8.0 # A bought tip gets a waypoint when its spot is this close to the drop point
+const TIP_MARKER_ARRIVED: float = 400.0 # px. A tip with no rocks (false, or a wreck's) loses its waypoint once the ship is this close
+const TIP_ROCKS_NEAR: float = 1800.0 # px. This close to a tip's nearest rock, every rock it mentioned gets a bracket
 
 @export var profile: AsteroidFieldProfile
 @export var asteroid_scene: PackedScene = preload("res://Asteroids/asteroid.tscn")
@@ -34,7 +54,11 @@ const GROUP: StringName = &"asteroid_field"
 @export var load_margin: float = 2048.0 # px around the camera's view (at the current zoom). Sectors there get planned and built
 @export var unload_margin: float = 4096.0 # Sectors farther than this from the view are freed. Larger than load_margin: no flicker at the border
 @export var spawn_budget_ms: float = 3.0 # Main thread time spent adding rocks, per frame
+@export var loading_budget_ms: float = 14.0 # Same, behind the loading screen (is_loading)
 @export var awake_margin: float = 1200.0 # px around the view. Field rocks farther out are parked
+@export var load_lead_time: float = 4.0 # s of the view's motion the loading area reaches ahead
+@export var max_view_speed: float = 4000.0 # px/s. A jump of the camera (respawn) isn't taken as speed
+@export var spawn_view_margin: float = 96.0 # px around the view where a rock isn't allowed to appear
 @export var park_check_interval: float = 0.25 # s between two passes over the rocks
 @export var debug_draw: bool = false # Outlines the loaded sectors, shaded by density
 
@@ -45,6 +69,12 @@ const GROUP: StringName = &"asteroid_field"
 @export var run_seed: int = 1 # Seeds the belt's richness (and, in the hub, the mothership route)
 @export var drop_km := Vector2(40.0, 0.0) # The belt point (km) at this node's origin. x = depth
 
+@export_group("Wrecks")
+@export_range(0.0, 1.0) var wreck_chance: float = 0.34 # Chance this field holds a wreck
+@export var wreck_min_distance: float = 2500.0 # px from the drop-off spot
+@export var wreck_max_distance: float = 9000.0
+@export var wreck_clear_radius: float = 260.0 # px kept free of rocks around it
+
 @export_group("Start")
 @export var clear_center := Vector2.ZERO # No rock spawns within clear_radius of this point: the drop-off spot
 @export var clear_radius: float = 700.0
@@ -52,8 +82,10 @@ const GROUP: StringName = &"asteroid_field"
 @export var starter_cluster_offset := Vector2(1700.0, 400.0) # From clear_center
 
 var survey := FieldSurvey.new() # Field rocks the player has seen, for the map
+var is_loading: bool = false # Set by DropLoader: spawn faster, nobody is watching
 var saved: FieldChanges # Set before _ready() (RunLink) to restore a field the player already changed
 var leads: Array[ProspectorLead] = [] # Set before _ready() (RunLink): real tips the player bought. Each puts its find at its spot
+var tip_markers: Array[ProspectorLead] = [] # Set by RunLink: every usable tip, real or not, for the waypoints (get_tip_markers)
 
 var _sectors: Dictionary[Vector2i, SectorState] = {}
 var _builds: Array[BuildJob] = [] # Blueprints being built on worker threads
@@ -68,6 +100,12 @@ var _park_timer: float = 0.0
 var _sounded: Dictionary[Vector2i, Array] = {} # Sector -> its specs (Array[AsteroidSectorPlanner.Spec]), planned for a sounding pulse
 var _sounding: Dictionary[Vector2i, SoundingJob] = {} # Sectors being planned for a pulse
 var _late_signals: int = 0 # Ore signals found when a pulse's sectors came in: reported by the next pulse
+var _wreck_plans: Array[Dictionary] = [] # { at: Vector2 (local), hull: StringName, seed: int, depth: float, key: String }. Not built yet
+var _wrecks_built: Array[String] = [] # Keys of the wrecks built here: "field", or "lead <id>"
+var _view_velocity := Vector2.ZERO # px/s, smoothed. How fast the view moves over the field
+var _last_view_center := Vector2.INF # INF: no view yet
+var _is_spawn_order_stale: bool = false # New rocks joined _to_spawn: sort it again
+var _tip_rocks: Dictionary[int, Array] = {} # Lead id -> the planned rocks holding what the tip mentioned (Array[AsteroidSectorPlanner.Spec]). See _get_tip_rocks()
 
 
 class SectorState:
@@ -110,6 +148,9 @@ func _ready() -> void:
 
 	# The tips' spots are in belt km: the field's origin is drop_km.
 	for lead in leads:
+		if lead.is_wreck_tip():
+			continue # Planned with the field's own wreck (_plan_wrecks)
+
 		var lead_pin := AsteroidSectorPlanner.PinnedFormation.new()
 		lead_pin.formation = lead.make_formation()
 		lead_pin.center = (lead.km - drop_km) * BeltSettings.PX_PER_KM
@@ -119,6 +160,7 @@ func _ready() -> void:
 		_pinned.append(lead_pin)
 
 	_debug_planner = _make_planner()
+	_plan_wrecks()
 
 	if saved != null:
 		_restore(saved)
@@ -134,12 +176,15 @@ func _process(delta: float) -> void:
 	if view.size == Vector2.ZERO:
 		return
 
-	_load_sectors_around(view)
+	_track_view_motion(view, delta)
+	var reach := _get_load_area(view)
+	_build_wreck_near(reach)
+	_load_sectors_around(view, reach)
 	_unload_sectors_away_from(view)
 	_collect_plans(view)
 	_collect_soundings()
 	_collect_builds()
-	_spawn_some()
+	_spawn_some(view)
 
 	_park_timer -= delta
 
@@ -187,9 +232,40 @@ func get_stats() -> Dictionary:
 	}
 
 
+# How far the field is from holding every rock around the view, for DropLoader.
+# sectors: sectors in reach of the view; planned: those whose rocks are known; pending: rocks of
+# theirs still being built or waiting to spawn. Loaded once planned == sectors and pending == 0.
+func get_load_state() -> Dictionary:
+	var view := _get_view_rect()
+	var wanted: Array[Vector2i] = []
+
+	if profile != null and view.size != Vector2.ZERO:
+		wanted = _get_sectors_in(view.grow(load_margin))
+
+	var planned := 0
+
+	for sector in wanted:
+		if _sectors.has(sector) and _sectors[sector].plan_task == -1:
+			planned += 1
+
+	var pending := _to_spawn.size()
+
+	for job in _builds:
+		if job.spec != null and not job.state.dropped:
+			pending += 1
+
+	return { "sectors": wanted.size(), "planned": planned, "pending": pending, "rocks": _live.size(), "has_view": view.size != Vector2.ZERO or profile == null }
+
+
+func is_loaded() -> bool:
+	var state := get_load_state()
+	return state.has_view and state.planned == state.sectors and state.pending == 0
+
+
 # What the player changed here, for FieldChanges. Rocks only: props are saved by BeaconKeeper.
 func collect_changes() -> FieldChanges:
 	var changes := FieldChanges.new()
+	changes.wrecks_built.assign(_wrecks_built)
 	changes.gone.assign(_gone.keys())
 	changes.survey = survey.to_array()
 
@@ -213,6 +289,11 @@ func collect_changes() -> FieldChanges:
 # _live, so its sector won't build it again.
 func _restore(changes: FieldChanges) -> void:
 	survey.load_array(changes.survey)
+
+	for key in changes.wrecks_built:
+		_wrecks_built.append(key)
+
+	_wreck_plans = _wreck_plans.filter(func(plan: Dictionary) -> bool: return not _wrecks_built.has(plan.key))
 
 	for id in changes.gone:
 		_gone[id] = true
@@ -266,6 +347,34 @@ func _get_view_rect() -> Rect2:
 	return Rect2(center - size * 0.5, size)
 
 
+# Smoothed speed of the view over the field. Paused (and behind the loading screen) delta is 0 or
+# the camera doesn't move: the speed fades to 0.
+func _track_view_motion(view: Rect2, delta: float) -> void:
+	var center := view.get_center()
+
+	if delta > 0.0 and _last_view_center != Vector2.INF:
+		var velocity := (center - _last_view_center) / delta
+
+		if velocity.length() > max_view_speed:
+			velocity = Vector2.ZERO # A jump, not a flight
+
+		_view_velocity = _view_velocity.lerp(velocity, 1.0 - exp(-4.0 * delta))
+
+	_last_view_center = center
+
+
+# The area whose sectors get loaded: load_margin around the view, stretched ahead along its motion.
+func _get_load_area(view: Rect2) -> Rect2:
+	var area := view.grow(load_margin)
+
+	if is_loading:
+		return area
+
+	var ahead := area
+	ahead.position += _view_velocity * load_lead_time
+	return area.merge(ahead)
+
+
 func _get_sectors_in(area: Rect2) -> Array[Vector2i]:
 	var found: Array[Vector2i] = []
 	var first := Vector2i((area.position / profile.sector_size).floor())
@@ -278,11 +387,11 @@ func _get_sectors_in(area: Rect2) -> Array[Vector2i]:
 	return found
 
 
-# Starts planning the sectors around the view that aren't loaded yet, nearest first.
-func _load_sectors_around(view: Rect2) -> void:
+# Starts planning the sectors in reach (_get_load_area) that aren't loaded yet, nearest to the view first.
+func _load_sectors_around(view: Rect2, reach: Rect2) -> void:
 	var missing: Array[Vector2i] = []
 
-	for sector in _get_sectors_in(view.grow(load_margin)):
+	for sector in _get_sectors_in(reach):
 		if not _sectors.has(sector):
 			missing.append(sector)
 
@@ -358,14 +467,23 @@ func _make_blueprint(spec: AsteroidSectorPlanner.Spec) -> AsteroidBlueprint:
 	plan.radius_in_cells = spec.radius_in_cells
 	plan.ore_type = spec.ore_type
 	plan.ore_ratio = spec.ore_ratio
+	plan.pebble_ore_cells = spec.pebble_ore_cells
 	plan.ore_reference_radius = profile.ore_reference_radius
 	plan.ore_cluster_growth = profile.ore_cluster_growth
 	plan.ore_share_growth = profile.ore_share_growth
 	plan.max_ore_share = profile.max_ore_share
 	plan.gem_chance = spec.gem_chance
+	plan.ice_chance = spec.ice_chance
 	plan.gem_size_scale = spec.gem_size_scale
 	plan.ruby_share = spec.ruby_share
+	plan.gas_chance = spec.gas_chance
+	plan.gas_size_scale = spec.gas_size_scale
+	plan.helium_share = spec.helium_share
+	plan.vitriol_share = spec.vitriol_share
 	plan.fleck_type = spec.fleck_type
+	plan.heart_kind = spec.heart_kind
+	plan.heart_material = spec.heart_material
+	plan.heart_size_scale = spec.heart_size_scale
 	return plan
 
 
@@ -381,22 +499,59 @@ func _collect_builds() -> void:
 
 		if job.spec != null and not job.state.dropped:
 			_to_spawn.append(job)
+			_is_spawn_order_stale = true
 
 	_builds = still_building
 
 
-# Adds finished rocks until the frame's budget is spent. Textures and shapes: ~0.1 ms for a
-# pebble, ~30 ms for a giant, so a giant may take a frame on its own.
-func _spawn_some() -> void:
+# Adds finished rocks until the frame's budget is spent, nearest to the view first. Textures and
+# shapes: ~0.1 ms for a pebble, ~30 ms for a giant, so a giant may take a frame on its own.
+# A rock that would appear in sight stays in the queue (not while loading: nobody is watching).
+func _spawn_some(view: Rect2) -> void:
 	var start := Time.get_ticks_usec()
+	var budget := loading_budget_ms if is_loading else spawn_budget_ms
+	var sight := view.grow(spawn_view_margin)
 
-	while not _to_spawn.is_empty() and Time.get_ticks_usec() - start < spawn_budget_ms * 1000.0:
+	if _is_spawn_order_stale:
+		_is_spawn_order_stale = false
+		var center := view.get_center()
+		_to_spawn.sort_custom(func(a: BuildJob, b: BuildJob) -> bool: return a.spec.position.distance_squared_to(center) < b.spec.position.distance_squared_to(center))
+
+	var held: Array[BuildJob] = []
+
+	while not _to_spawn.is_empty() and Time.get_ticks_usec() - start < budget * 1000.0:
 		var job: BuildJob = _to_spawn.pop_front()
 
 		if job.state.dropped or _live.has(job.spec.id) or _gone.has(job.spec.id):
 			continue
 
+		if not is_loading and _is_in_sight(job.spec, sight) or _is_under_train(job.spec):
+			held.append(job)
+			continue
+
 		_spawn(job)
+
+	if not held.is_empty():
+		held.append_array(_to_spawn) # Still the nearest: first in line once the view moves on
+		_to_spawn = held
+
+
+# A rock that would appear over a mothership, or right next to it, waits for the train to pass:
+# it would get stuck between the cars, and the train's path is clear anyway (its deflector).
+func _is_under_train(spec: AsteroidSectorPlanner.Spec) -> bool:
+	var radius := maxf(spec.bound, spec.radius_in_cells * _cell_size)
+
+	for train in get_tree().get_nodes_in_group(Mothership.GROUP):
+		if (train as Mothership).is_over_train(to_global(spec.position), radius):
+			return true
+
+	return false
+
+
+func _is_in_sight(spec: AsteroidSectorPlanner.Spec, sight: Rect2) -> bool:
+	var radius := maxf(spec.bound, spec.radius_in_cells * _cell_size)
+	var nearest := spec.position.clamp(sight.position, sight.end)
+	return nearest.distance_squared_to(spec.position) <= radius * radius
 
 
 func _spawn(job: BuildJob) -> void:
@@ -416,10 +571,6 @@ func _spawn(job: BuildJob) -> void:
 	_live[spec.id] = rock
 	job.state.rocks.append(rock)
 	rock.can_sleep = false # Its drift and spin are below the sleep thresholds: asleep, it would stop for good
-
-	# A rock that streams in over a mothership would get stuck between its cars
-	for train in get_tree().get_nodes_in_group(Mothership.GROUP):
-		(train as Mothership).clear_rock(rock)
 
 
 # Freezes the field rocks far outside the view and wakes up the ones it comes near.
@@ -448,6 +599,22 @@ func _park_far_rocks(view: Rect2) -> void:
 		elif not is_near and not _parked.has(rock) and not rock.freeze:
 			_parked[rock] = Vector3(rock.linear_velocity.x, rock.linear_velocity.y, rock.angular_velocity)
 			rock.freeze = true
+
+
+# True if this field parked the rock: frozen because it's far outside the view.
+func is_parked(rock: Asteroid) -> bool:
+	return _parked.has(rock)
+
+
+# The rocks this field has parked: frozen, far outside the view. Freed ones left out.
+func get_parked_rocks() -> Array[Asteroid]:
+	var rocks: Array[Asteroid] = []
+
+	for key in _parked:
+		if is_instance_valid(key):
+			rocks.append(key as Asteroid)
+
+	return rocks
 
 
 # Parked chunks aren't tracked by _on_rock_left: drop the ones that were freed. One taken out of
@@ -496,6 +663,14 @@ func sound(global_center: Vector2, reach: float) -> int:
 		return 0
 
 	var center := to_local(global_center)
+
+	for plan in _wreck_plans.duplicate():
+		if center.distance_to(plan.at) <= reach:
+			var wreck := _build_wreck(plan)
+
+			if wreck != null:
+				wreck.charted = true # The pulse found it: it shows on the map and the radar
+
 	var found := _sound_loaded(center, reach) + _late_signals
 	_late_signals = 0
 	var area := Rect2(center - Vector2.ONE * reach, Vector2.ONE * reach * 2.0)
@@ -554,7 +729,9 @@ func _sound_specs(specs: Array, center: Vector2, reach: float) -> int:
 		if spec.position.distance_to(center) > reach + spec.bound:
 			continue
 
-		var has_find: bool = spec.ore_ratio > 0.0 or AsteroidBlueprint.rolls_gem(spec.generation_seed, spec.gem_chance)
+		# A giant's ore or gem heart is a find too. Gas isn't: a pulse doesn't pick up gas
+		var has_heart_find := spec.heart_kind == AsteroidBlueprint.Heart.ORE or spec.heart_kind == AsteroidBlueprint.Heart.GEM
+		var has_find: bool = spec.ore_ratio > 0.0 or spec.pebble_ore_cells > 0 or has_heart_find or AsteroidBlueprint.rolls_gem(spec.generation_seed, spec.gem_chance)
 
 		if survey.add_sounded(spec.id, spec.position, spec.bound, has_find):
 			found += 1
@@ -597,6 +774,67 @@ func _collect_soundings() -> void:
 # The free spot nearest `global_point` where a body of `radius` px touches no rock, loaded or not
 # (planned sectors count), and no prop. Tries rings around the point; gives the point back if
 # nothing is free nearby.
+# --- Wrecks
+
+
+# Rolls this field's own wreck, from the seeds (same field, same wreck), and adds one for each real
+# wreck tip the player bought (ProspectorLead), at the tip's spot.
+func _plan_wrecks() -> void:
+	var rolls := RandomNumberGenerator.new()
+	rolls.seed = hash(Vector3i(world_seed, run_seed, 4051))
+	var depth := 0.3
+
+	if belt != null:
+		depth = clampf(drop_km.x / belt.depth_km, 0.0, 1.0)
+
+	if rolls.randf() < wreck_chance and Edition.has_feature(Edition.Feature.WRECKS):
+		var hull := WreckSalvage.pick_hull(depth, rolls)
+		var at := clear_center + Vector2.from_angle(rolls.randf_range(-PI, PI)) * rolls.randf_range(wreck_min_distance, wreck_max_distance)
+
+		if hull != &"":
+			_wreck_plans.append({ "at": at, "hull": hull, "seed": rolls.randi(), "depth": depth, "key": "field" })
+
+	for lead in leads:
+		if not lead.is_wreck_tip():
+			continue
+
+		var lead_depth := depth
+
+		if belt != null:
+			lead_depth = clampf(lead.get_depth() / belt.depth_km, 0.0, 1.0)
+
+		var lead_at := (lead.km - drop_km) * BeltSettings.PX_PER_KM
+		_wreck_plans.append({ "at": lead_at, "hull": lead.wreck_hull, "seed": hash(Vector2i(lead.id, 977)), "depth": lead_depth, "key": "lead %d" % lead.id })
+
+
+func _build_wreck_near(area: Rect2) -> void:
+	for plan in _wreck_plans.duplicate():
+		if area.has_point(plan.at):
+			_build_wreck(plan)
+
+
+func _build_wreck(plan: Dictionary) -> Asteroid:
+	_wreck_plans.erase(plan)
+	_wrecks_built.append(plan.key)
+	var spot := to_local(find_clear_spot(to_global(plan.at), wreck_clear_radius))
+	var wreck := WreckSalvage.spawn(self, spot, plan.hull, plan.seed, plan.depth)
+
+	if wreck != null:
+		wreck.can_sleep = false
+
+	return wreck
+
+
+# Where the wrecks not built yet are, in global space. For tests.
+func get_wreck_plan_positions() -> Array[Vector2]:
+	var points: Array[Vector2] = []
+
+	for plan in _wreck_plans:
+		points.append(to_global(plan.at))
+
+	return points
+
+
 func find_clear_spot(global_point: Vector2, radius: float) -> Vector2:
 	var center := to_local(global_point)
 	var step := maxf(radius * 4.0, 40.0)
@@ -653,6 +891,127 @@ func _get_specs_now(sector: Vector2i) -> Array:
 		_sounded[sector] = _debug_planner.plan_sector(sector) # A few ms, once per sector
 
 	return _sounded[sector]
+
+
+# Waypoints to the bought tips near this field (MapMarkers): [{ "at": global position, "text": label,
+# "quiet": true for a bracket with no label and no edge arrow }].
+# A real ore or gem tip points at the rocks it mentioned (_get_tip_rocks): one waypoint to the
+# nearest from afar, a bracket on each once the ship is close. A rock drops out once it's gone or
+# holds none of the find any more; the tip's waypoint goes when they all have.
+# A false tip, or a wreck's, points at the tip's spot, so the marker gives nothing away from afar.
+func get_tip_markers(ship_position: Vector2) -> Array[Dictionary]:
+	var markers: Array[Dictionary] = []
+
+	for lead in tip_markers:
+		if lead.km.distance_to(drop_km) > TIP_MARKER_RANGE_KM:
+			continue
+
+		var find_name := "WRECK" if lead.is_wreck_tip() else CellMaterials.get_material(lead.get_find()).display_name.to_upper()
+		var label := "TIP: %s" % find_name
+		var rocks := _get_tip_rocks(lead)
+
+		if rocks.is_empty():
+			var at := to_global((lead.km - drop_km) * BeltSettings.PX_PER_KM)
+
+			if ship_position.distance_to(at) >= TIP_MARKER_ARRIVED:
+				markers.append({ "at": at, "text": label })
+
+			continue
+
+		var spots := _get_tip_rock_spots(lead, rocks)
+
+		if spots.is_empty():
+			continue # All mined out
+
+		var nearest := spots[0]
+
+		for spot in spots:
+			if ship_position.distance_squared_to(spot) < ship_position.distance_squared_to(nearest):
+				nearest = spot
+
+		markers.append({ "at": nearest, "text": label })
+
+		if ship_position.distance_to(nearest) > TIP_ROCKS_NEAR:
+			continue
+
+		for spot in spots:
+			if spot != nearest:
+				markers.append({ "at": spot, "text": label, "quiet": true })
+
+	return markers
+
+
+# The rocks a real ore or gem tip mentioned, as planned: the giant for a giant tip, every rock for
+# big rocks, the ore-bearing ones for small rocks. Only those the sectors kept (a rock crowded out
+# by another formation is never made). Empty for a false tip or a wreck's. Worked out once per tip.
+func _get_tip_rocks(lead: ProspectorLead) -> Array:
+	if _tip_rocks.has(lead.id):
+		return _tip_rocks[lead.id]
+
+	var found: Array[AsteroidSectorPlanner.Spec] = []
+
+	for i in _pinned.size():
+		var pin := _pinned[i]
+
+		if pin.key_id != lead.id or lead.is_wreck_tip():
+			continue
+
+		var planned := _debug_planner.plan_pin(i)
+
+		for j in planned.size():
+			var spec := planned[j]
+			var is_core := j == 0 and pin.formation.has_core()
+
+			if _is_tip_rock(spec, lead, is_core) and _is_planned(spec):
+				found.append(spec)
+
+	_tip_rocks[lead.id] = found
+	return found
+
+
+func _is_tip_rock(spec: AsteroidSectorPlanner.Spec, lead: ProspectorLead, is_core: bool) -> bool:
+	match lead.size:
+		ProspectorLead.Size.GIANT:
+			return is_core
+		ProspectorLead.Size.BIG_ROCKS:
+			return true
+
+	return spec.ore_ratio > 0.0 and lead.ores.has(spec.ore_type)
+
+
+# Whether the sector this rock sits in kept it.
+func _is_planned(spec: AsteroidSectorPlanner.Spec) -> bool:
+	for other: AsteroidSectorPlanner.Spec in _get_specs_now(_debug_planner.get_sector(spec.position)):
+		if other.id == spec.id:
+			return true
+
+	return false
+
+
+# Where the tip's rocks are now (global): a loaded rock where it has drifted to, an unloaded one
+# where it will appear. Leaves out the gone ones and the loaded ones with none of the find left.
+func _get_tip_rock_spots(lead: ProspectorLead, rocks: Array) -> Array[Vector2]:
+	var spots: Array[Vector2] = []
+
+	for spec: AsteroidSectorPlanner.Spec in rocks:
+		if _gone.has(spec.id):
+			continue
+
+		var rock: Asteroid = _live.get(spec.id)
+
+		if rock == null:
+			spots.append(to_global(spec.position))
+		elif is_instance_valid(rock) and _holds_tip_find(rock, lead):
+			spots.append(rock.get_global_center())
+
+	return spots
+
+
+func _holds_tip_find(rock: Asteroid, lead: ProspectorLead) -> bool:
+	if lead.is_gem_tip():
+		return rock.has_gem_cells()
+
+	return rock.has_ore_cells() and lead.ores.has(rock.ore_type)
 
 
 static func find(tree: SceneTree) -> AsteroidField:

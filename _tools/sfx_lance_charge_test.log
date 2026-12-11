@@ -1,0 +1,27 @@
+waited 28.7 s for the drop loader, paused now: false
+== Takes
+  PASS 200 charge blasts in a row: never the same take twice
+
+== Breaching lance
+  PASS the launcher has its 4 firing takes
+  PASS a firing take plays
+  rock valid true, cells 2837, centre (-0.520268, -404.3899), ship (-2.0, -4.0), lance at (-0.0, -350.0) (age 0.22)
+  PASS the lance stuck in the rock
+  PASS one hit sound where it stuck
+  PASS the cockpit fuse is ticking
+  PASS one blast sound (found 1)
+  PASS every outside sound freed itself after playing
+
+== Demolition charges
+  PASS nothing planted: no beep
+  charge at (-116.9674, -912.3848), stuck true
+  charge at (111.2598, -913.3414), stuck true
+  rock valid true, centre (-6.06429, -912.4517)
+  PASS 2 charges planted
+  PASS the hold beeps
+  PASS the charges wait for the beep
+  PASS no blast during the beep
+  PASS the charges went off after the beep
+  PASS 2 charges, one blast sound (found 1)
+
+DONE: 15 checks passed, 0 failed

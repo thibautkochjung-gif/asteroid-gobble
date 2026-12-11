@@ -108,6 +108,7 @@ const DATA := {
 		"size": Size.ANY, "depth": Depth.ANY, "partner": CellMaterials.Id.COBALT, "place": Place.NONE, "seam": SOFT, "spall": false,
 		"twins": true, "dust_tell": true,
 		"notes": [
+			{ "kind": "PRICE", "at": 0, "title": "Bigger is better", "text": "A tanzanite sells by the stone, and the price per cell doubles about every 8 cells. Bring stones home whole, in a specimen room, a net or bolted to the hull. The grinder turns them into grit worth a fraction of that." },
 			{ "kind": "SIZE", "at": 30, "title": "Away from giants", "text": "Tanzanite is found in rocks of most sizes. Deep in the belt, a stone in a giant is more likely a ruby." },
 			{ "kind": "TWINS", "at": 60, "title": "Twin stones", "text": "A rock with one tanzanite often has a second, smaller stone a few cells away. Found one? Keep cutting around it." },
 			{ "kind": "AFFINITY", "at": 80, "title": "Near cobalt", "text": "Rocks that carry cobalt hold tanzanite more often.", "link": CellMaterials.Id.COBALT },
@@ -119,6 +120,7 @@ const DATA := {
 		"size": Size.BIG, "depth": Depth.ANY, "partner": CellMaterials.Id.PLATINUM, "place": Place.NONE, "seam": TOUGH, "spall": false,
 		"glow": true, "star": true, "dark_host": true,
 		"notes": [
+			{ "kind": "PRICE", "at": 0, "title": "Bigger is better", "text": "A ruby sells by the stone, and the price per cell doubles about every 6 cells. Bring stones home whole, in a specimen room, a net or bolted to the hull. The grinder turns them into grit worth a fraction of that." },
 			{ "kind": "SIZE", "at": 15, "title": "Giants", "text": "Rubies are far more likely in rocks over about 500 px across. Smaller rocks rarely have one." },
 			{ "kind": "DARK ROCK", "at": 25, "title": "Dark rocks", "text": "A rock with a ruby inside has far more basalt than usual. A dark giant is worth a cut." },
 			{ "kind": "SEAMS", "at": 40, "title": "Tough rock", "text": "A ruby grows into tough rock. Cut wide around it." },

@@ -41,9 +41,9 @@ const TYPE_PATHS := {
 @export var mass_per_kilothrust: float = 0.0 # Mass added (or taken off, below 0) per 1 000 of the stock nozzle's thrust
 
 @export_group("Special")
-@export var hot_exhaust: bool = true # Main engines only: the plume pushes and slowly burns what's behind (Thruster.apply_exhaust)
+@export var hot_exhaust: bool = true # The plume pushes what it hits and tears up rock (Thruster.apply_exhaust). RCS nozzles at Thruster.RCS_SHARE
 @export var exhaust_push_ratio: float = 0.15 # Push on a body in the plume, as a share of the nozzle's thrust, at the nozzle
-@export var exhaust_burn_rate: float = 0.2 # Cells of hardness 1 burnt per second at full thrust, at the nozzle
+@export var exhaust_burn_rate: float = 0.2 # Cells of hardness 1 torn off per second at full thrust, at the nozzle (times Thruster.EXHAUST_BURN_SCALE)
 @export_range(0.0, 45.0) var gimbal_degrees: float = 0.0 # Main engines only: the nozzle swivels this far to help turns
 @export_range(0.0, 1.0) var reverse_ratio: float = 0.0 # Main engines only: backward push, as a share of the forward one
 @export var burns_ice: bool = false # Runs on water ice from the ore bins, on fuel when there's none

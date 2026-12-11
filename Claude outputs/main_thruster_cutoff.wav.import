@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://cicbflt5d6y8j"
+path="res://.godot/imported/main_thruster_cutoff.wav-42c5a6b0a268eda95bec0ea722b1b789.sample"
+
+[deps]
+
+source_file="res://Claude outputs/main_thruster_cutoff.wav"
+dest_files=["res://.godot/imported/main_thruster_cutoff.wav-42c5a6b0a268eda95bec0ea722b1b789.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

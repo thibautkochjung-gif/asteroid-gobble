@@ -12,10 +12,14 @@ import json
 import os
 import math
 import numpy as np
-from px import Canvas, save
+from px import Canvas, save, W, H
 
-c = Canvas()
-OX, OY = 330, 128
+# office.png is drawn wider than the stage, PAD image px on each side, so wide windows see more of
+# the station around the room instead of flat bars (OfficeScreen centres it). Everything else
+# (window, strip, highlights, click areas, office.json) is cropped back to the 640x360 stage.
+PAD = 160
+c = Canvas(W + 2 * PAD, H)
+OX, OY = 330 + PAD, 128
 RX, RY, WH = 230, 200, 112
 
 
@@ -55,10 +59,10 @@ def floor_q(x0, y0, x1, y1, col, z=0, **kw):
 
 
 # ---- backdrop: station structure beyond the cutaway
-c.rect(0, 0, 640, 360, "#121115")
-for i in range(-400, 700, 34):
-	c.line([(i, 0), (i + 360, 180)], "#17161a")
-	c.line([(i + 360, 0), (i, 180)], "#17161a")
+c.rect(0, 0, W + 2 * PAD, H, "#121115")
+for i in range(-400 - 34 * 10, 700 + 34 * 10, 34):
+	c.line([(i + PAD, 0), (i + PAD + 360, 180)], "#17161a")
+	c.line([(i + PAD + 360, 0), (i + PAD, 180)], "#17161a")
 rng = np.random.default_rng(3)
 SLAB = 22
 BX0 = 0             # the outer hull runs along x = 0
@@ -93,9 +97,15 @@ for x in range(BX0 + 20, FX1, 60):
 ext = c.mask(pts=[P(0, CY0 - 400, WH + 400), P(0, FY1 + 50, WH + 400), P(0, FY1 + 50, -SLAB), P(-900, FY1 + 50, -SLAB), P(-900, CY0 - 400, WH + 400)])
 c.paint(ext, "#08070d", unlit=True)
 for _ in range(120):
-	x, y_ = rng.integers(0, 640), rng.integers(0, 360)
+	x, y_ = rng.integers(0, W) + PAD, rng.integers(0, H)
 	if ext[y_, x]:
 		c.px(x, y_, "#c9bfae" if rng.random() < 0.7 else "#7fb3cc", emis="#202028")
+# more stars in the padding, on their own seed so the ones above stay where they were
+pad_rng = np.random.default_rng(31)
+for _ in range(60):
+	x, y_ = pad_rng.integers(0, W + 2 * PAD), pad_rng.integers(0, H)
+	if (x < PAD or x >= W + PAD) and ext[y_, x]:
+		c.px(x, y_, "#c9bfae" if pad_rng.random() < 0.7 else "#7fb3cc", emis="#202028")
 # outer hull skin, seen edge-on along x = 0, with ribs
 c.poly([P(-14, CY0, WH + 10), P(-14, FY1, WH + 10), P(-14, FY1, -SLAB), P(-14, CY0, -SLAB)], "#2b2925", face=0.6)
 for y in range(CY0, FY1, 30):
@@ -465,7 +475,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 os.makedirs(os.path.join(HERE, "out"), exist_ok=True)
 save(img, os.path.join(HERE, "out", "office_preview.png"), 2)
 
-# ---- exports for the game (Hub/Art/Office): 640x360, drawn at 2 stage px per pixel
+# ---- exports for the game (Hub/Art/Office): drawn at 2 stage px per pixel. office.png keeps the
+# padding (W + 2 * PAD wide); the other layers are cropped to the 640x360 stage.
 from PIL import Image
 OUT = os.path.join(HERE, "godot_art")
 os.makedirs(OUT, exist_ok=True)
@@ -475,6 +486,15 @@ glass = c.groups["window"]
 base = np.dstack([rgb, alpha])
 base[glass, 3] = 0
 Image.fromarray(base, "RGBA").save(f"{OUT}/office.png", optimize=True)
+
+
+def crop(a):
+	return np.ascontiguousarray(a[:, PAD:PAD + W])
+
+
+rgb, base, glass = crop(rgb), crop(base), crop(glass)
+for name in list(c.groups):
+	c.groups[name] = crop(c.groups[name])
 space = np.zeros_like(base)
 space[glass, :3] = rgb[glass]
 space[glass, 3] = 255
@@ -513,7 +533,7 @@ for name in ("charts", "newsletter", "leads", "credit"):
 
 
 def st(p):
-	return [round(p[0] * 2, 1), round(p[1] * 2, 1)]
+	return [round((p[0] - PAD) * 2, 1), round(p[1] * 2, 1)]
 
 
 meta = {

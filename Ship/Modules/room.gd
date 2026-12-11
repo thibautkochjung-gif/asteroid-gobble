@@ -7,12 +7,16 @@ extends Node2D
 # paths, and one room scene fits any slot. Each room type works out its capacity from its size.
 # Rooms draw themselves in code, on a grid of 2 px texels to match the pixel art:
 # first the shell (walls, floor), then what's inside (_draw_contents, overridden by each type).
+# Condition (ShipLoadout.conditions): a worn room salvaged from a wreck does less. Capacities and
+# work speeds that come from the room's size (get_area_texels) shrink with get_performance(), and
+# the ore bin, the ammo store and the smelters scale their own numbers the same way. Under
+# PartHealth.BROKEN_RATIO the room does nothing. Rooms aren't damaged during a run.
 
 signal contents_changed
 @warning_ignore("unused_signal") # Emitted by the room types, not by this base class
 signal message(text: String) # For the cockpit terminal (ShipRooms relays it)
 
-enum Type { SMELTER, INGOT_HOLD, FUEL_TANK, AMMO, ORE_BIN, FLASH_SMELTER, RECLAIM_SMELTER, GYRO, FAB_SHOP, ICE_STILL, SOUNDING, REPAIR, SPECIMEN, CACHE_CHUTE, MULE_BAY } # New types go at the end: scenes store them as numbers
+enum Type { SMELTER, INGOT_HOLD, FUEL_TANK, AMMO, ORE_BIN, FLASH_SMELTER, RECLAIM_SMELTER, GYRO, FAB_SHOP, ICE_STILL, SOUNDING, REPAIR, SPECIMEN, CACHE_CHUTE, MULE_BAY, GAS_BLADDER } # New types go at the end: scenes store them as numbers
 
 const TYPE_NAMES := {
 	Type.SMELTER: "Smelter",
@@ -30,6 +34,7 @@ const TYPE_NAMES := {
 	Type.SPECIMEN: "Specimen room",
 	Type.CACHE_CHUTE: "Cache chute",
 	Type.MULE_BAY: "Mule bay",
+	Type.GAS_BLADDER: "Gas bladder",
 }
 # Rooms with a hatch to the outside: only for a slot with an opening (RoomSlot.opening)
 const NEEDS_OPENING: Array[Type] = [Type.CACHE_CHUTE, Type.MULE_BAY]
@@ -49,6 +54,8 @@ var size: Vector2 = Vector2(34, 48) # Set by ShipRooms before add_child(). In px
 var opening_direction := Vector2.ZERO # Set by ShipRooms: toward the outside of the hull (RoomSlot.get_opening_direction). ZERO: none
 var settings_key: String = "" # Set by ShipRooms: where the ship menu saves this room's settings (ShipLoadout.module_settings)
 var is_on: bool = true # Rooms with a switch (has_switch) can be turned off in the ship menu. Saved in the settings
+var condition: float = 1.0 # Set by ShipRooms before add_child(), from ShipLoadout.conditions
+var is_vitrine: bool = false # Set by ShipRooms from RoomSlot.vitrine: a glass case on the outside of the hull. Rooms that care draw it (SpecimenRoom)
 
 
 func _ready() -> void:
@@ -73,9 +80,14 @@ func get_inner_rect() -> Rect2:
 	return get_room_rect().grow(-TEXEL)
 
 
-# Capacities scale with this.
+# Capacities scale with this. A worn room counts as smaller (get_performance).
 func get_area_texels() -> float:
-	return size.x * size.y / (TEXEL * TEXEL)
+	return size.x * size.y / (TEXEL * TEXEL) * get_performance()
+
+
+# The room's condition, as an output share: nothing under PartHealth.BROKEN_RATIO.
+func get_performance() -> float:
+	return 0.0 if condition < PartHealth.BROKEN_RATIO else condition
 
 
 # 0..1. Each room type overrides it.

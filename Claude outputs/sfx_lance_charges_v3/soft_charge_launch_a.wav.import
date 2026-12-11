@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://g5ha2srtxfai"
+path="res://.godot/imported/soft_charge_launch_a.wav-871a1dabee9512fce877c98e6af555b5.sample"
+
+[deps]
+
+source_file="res://Claude outputs/sfx_lance_charges_v3/soft_charge_launch_a.wav"
+dest_files=["res://.godot/imported/soft_charge_launch_a.wav-871a1dabee9512fce877c98e6af555b5.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

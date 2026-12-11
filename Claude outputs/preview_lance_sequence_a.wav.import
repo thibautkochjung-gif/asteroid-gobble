@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://c7mcoehw708so"
+path="res://.godot/imported/preview_lance_sequence_a.wav-a1c233aee9d026d2f00b3654cfaae943.sample"
+
+[deps]
+
+source_file="res://Claude outputs/preview_lance_sequence_a.wav"
+dest_files=["res://.godot/imported/preview_lance_sequence_a.wav-a1c233aee9d026d2f00b3654cfaae943.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

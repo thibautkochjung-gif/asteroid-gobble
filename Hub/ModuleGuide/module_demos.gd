@@ -14,9 +14,9 @@ extends RefCounted
 
 
 # The slot the demo uses: the one picked, unless the module can't go there (a hatch room in an
-# inner slot). Then the first slot that takes it, if there is one.
+# inner slot, a prow away from the bow). Then the first slot that takes it, if there is one.
 static func pick_slot(kind: int, slot_index: int, type: int) -> int:
-	if kind != ModuleCatalog.Kind.ROOM or GameState.can_fit_in_slot(kind, slot_index, type):
+	if GameState.can_fit_in_slot(kind, slot_index, type):
 		return slot_index
 
 	for i in GameState.get_slots(kind).size():
@@ -33,6 +33,9 @@ static func fit(loadout: ShipLoadout, kind: int, slot_index: int, type: int) -> 
 			_add_room_helpers(loadout, slot_index, type)
 		ModuleCatalog.Kind.HARDPOINT:
 			loadout.hardpoints[slot_index] = type
+
+			if type in [HardpointWeapon.Type.GAS_STRAW, HardpointWeapon.Type.PUMP_STRAW, HardpointWeapon.Type.SIPHON_HARPOON, HardpointWeapon.Type.TAPROOT_SIPHON]:
+				_ensure_room(loadout, Room.Type.GAS_BLADDER, -1)
 		ModuleCatalog.Kind.SOFT_POINT:
 			loadout.soft_points[slot_index] = type
 
@@ -42,6 +45,9 @@ static func fit(loadout: ShipLoadout, kind: int, slot_index: int, type: int) -> 
 				_ensure_room(loadout, Room.Type.INGOT_HOLD, -1)
 		ModuleCatalog.Kind.COMPUTER:
 			loadout.computers[0] = type
+		ModuleCatalog.Kind.GRINDER:
+			loadout.grinders[0] = type
+			_ensure_room(loadout, Room.Type.ORE_BIN, -1)
 		ModuleCatalog.Kind.MAIN_THRUSTER:
 			loadout.main_thrusters[0] = type
 		ModuleCatalog.Kind.RCS_THRUSTER:
@@ -87,6 +93,9 @@ static func _has_smelter(loadout: ShipLoadout) -> bool:
 static func play(d: DemoDirector) -> void:
 	await d.wait(0.4) # Let the ship and the rocks settle in
 
+	if d.kind != ModuleCatalog.Kind.ROOM:
+		_fill_smelter_tanks(d) # The room demos show the tank filling up
+
 	match d.kind:
 		ModuleCatalog.Kind.HARDPOINT:
 			await _play_hardpoint(d)
@@ -96,6 +105,8 @@ static func play(d: DemoDirector) -> void:
 			await _play_room(d)
 		ModuleCatalog.Kind.COMPUTER:
 			await _play_computer(d)
+		ModuleCatalog.Kind.GRINDER:
+			await _play_grinder(d)
 		ModuleCatalog.Kind.MAIN_THRUSTER:
 			await _play_main_engine(d)
 		ModuleCatalog.Kind.RCS_THRUSTER:
@@ -247,22 +258,56 @@ static func _play_hardpoint(d: DemoDirector) -> void:
 			d.say("It digs in, then breaks the rock up")
 			await d.wait(5.0)
 
-		HardpointWeapon.Type.DEFLECTOR_PROW:
-			d.say("Press %s to deploy the prow" % button)
+		HardpointWeapon.Type.GAS_STRAW, HardpointWeapon.Type.PUMP_STRAW:
+			var rock := await d.spawn_rock_at_gap(ahead, Vector2.RIGHT, 30.0, 30, 7, false, true)
+			d.say("Press %s: the arm finds the shallowest known pocket" % button)
+			await d.tap(fire)
+			await d.wait(3.0)
+			d.say("The needle bores in, and the rock is held to the nozzle")
+			await d.wait(7.0)
+			d.say("Press %s again to stop" % button)
 			await d.tap(fire)
 			await d.wait(2.0)
-			var rock := d.spawn_rock(Vector2(ahead.x + 360.0, ahead.y + 10.0), 12, 11, false)
-			rock.linear_velocity = d.ship.global_transform.x * -90.0
-			d.say("Rocks glance off it: no damage")
-			await d.wait(5.0)
-			d.say("Stow it to load the hold")
-			await d.tap(fire)
+
+		HardpointWeapon.Type.APPRAISAL_SCANNER:
+			var wreck := _spawn_demo_wreck(d, Vector2(ahead.x + 220.0, ahead.y))
+
+			if wreck != null:
+				d.aim_at(wreck)
+
+			d.say("Hold %s: the line reads the wreck" % button)
+			await d.hold(fire, 2.5)
+			d.say("Each module outlined by condition. Black: cells missing")
+			await d.wait(3.5)
+
+		HardpointWeapon.Type.PARTING_BEAM:
+			var wreck := _spawn_demo_wreck(d, Vector2(ahead.x + 150.0, ahead.y))
+
+			if wreck != null:
+				d.aim_at(wreck)
+
+			d.say("Hold %s on a module. Red cells block its way out" % button)
+			await d.hold(fire, 5.0)
 			await d.wait(2.0)
 
 		_:
 			d.say("Press %s" % button)
 			await d.hold(fire, 2.0)
 			await d.wait(2.0)
+
+
+# A small wreck for the salvage demos, still in front of the ship. Null if no template is baked.
+static func _spawn_demo_wreck(d: DemoDirector, ship_point: Vector2) -> Asteroid:
+	var spot := d.ship.to_global(ship_point)
+	var wreck := WreckSalvage.spawn(d.space, spot, &"bucket", 11, 0.3)
+
+	if wreck == null:
+		return null
+
+	wreck.global_position += spot - wreck.get_global_center()
+	wreck.linear_velocity = d.ship.linear_velocity
+	wreck.angular_velocity = 0.0
+	return wreck
 
 
 static func _open_doors(d: DemoDirector) -> void:
@@ -325,6 +370,18 @@ static func _play_soft_point(d: DemoDirector) -> void:
 			await d.use_soft_point(use)
 			await d.wait(2.0)
 
+		SoftPoint.Type.DEFLECTOR_PROW:
+			d.say("Tap %s: the arm unfolds the prow in front of the bow" % key)
+			await d.tap(use)
+			await d.wait(2.5)
+			var rock := d.spawn_rock(Vector2(380.0, 10.0), 12, 11, false)
+			rock.linear_velocity = d.ship.global_transform.x * -90.0
+			d.say("Rocks glance off it: no damage")
+			await d.wait(5.0)
+			d.say("Tap %s again: it folds flat along the hull" % key)
+			await d.tap(use)
+			await d.wait(2.5)
+
 		SoftPoint.Type.CHARGE_RACK:
 			await d.spawn_rock_at_gap(at, out, 50.0, 22, 4, false)
 			d.say("%s to aim, click to throw a charge. It sticks" % key)
@@ -335,7 +392,7 @@ static func _play_soft_point(d: DemoDirector) -> void:
 			await d.use_soft_point(use)
 			await d.wait(0.8)
 			await d.hold(&"backward_thrust", 0.5)
-			d.say("Charges in a row cut along the line")
+			d.say("Two charges on one rock draw the cut line")
 			await d.wait(1.0)
 			d.say("Hold %s to set them off" % key)
 			await d.hold(use, 0.8)
@@ -362,6 +419,17 @@ static func _play_soft_point(d: DemoDirector) -> void:
 			await d.use_soft_point(use)
 			d.say("It pings the rocks it drifts past")
 			await d.wait(5.0)
+
+		SoftPoint.Type.FACET_FINDER:
+			d.spawn_gem_rock(Vector2(420.0, -260.0), 14, 31)
+			d.say("A rock up ahead holds a gem: listen")
+			await d.wait(4.0)
+			d.say("Closer, it beeps faster")
+			await d.hold(&"forward_thrust", 1.5)
+			await d.wait(3.0)
+			d.say("Tap %s to switch it off" % key)
+			await d.tap(use)
+			await d.wait(2.0)
 
 		SoftPoint.Type.FLARE_RACK:
 			d.say("%s to aim, click to fire a flare" % key)
@@ -419,11 +487,30 @@ static func _fill_cargo(d: DemoDirector, is_ingots: bool) -> void:
 # --- Rooms
 
 
+# Water for every smelter aboard: without it, nothing in a demo would ever melt.
+static func _fill_smelter_tanks(d: DemoDirector) -> void:
+	var rooms := d.get_rooms()
+
+	if rooms == null:
+		return
+
+	for room in rooms.rooms:
+		if room is SmelterRoom:
+			(room as SmelterRoom).fill_water()
+
+
 static func _play_room(d: DemoDirector) -> void:
 	var room := d.get_room()
 
 	match d.type:
 		Room.Type.SMELTER, Room.Type.FLASH_SMELTER, Room.Type.RECLAIM_SMELTER, Room.Type.INGOT_HOLD:
+			if d.type == Room.Type.INGOT_HOLD:
+				_fill_smelter_tanks(d)
+			else:
+				d.say("Ice fills the water tank. The furnace needs it")
+				d.drop_in_hold(Vector2i(2, 2), CellMaterials.Id.WATER_ICE)
+				await d.wait(2.0)
+
 			d.say("Chunks in the hold go to the smelter")
 			d.drop_in_hold(Vector2i(5, 5), CellMaterials.Id.COBALT)
 			await d.wait(3.0)
@@ -514,6 +601,21 @@ static func _damage_parts(d: DemoDirector) -> void:
 # --- Computers
 
 
+static func _play_grinder(d: DemoDirector) -> void:
+	d.say("Chunks too big for the rooms get cut and milled")
+	d.drop_in_hold(Vector2i(6, 5), CellMaterials.Id.COBALT)
+	await d.wait(4.0)
+
+	if d.type == GrinderModel.Type.TEARDOWN_DRUM or d.type == GrinderModel.Type.TWIN_DRUM:
+		d.say("Wreck salvage and gems lose less in the drum")
+	elif d.type == GrinderModel.Type.FINES_RECLAIMER:
+		d.say("More ore comes out than went in")
+	else:
+		d.say("Cells go to the ore bin")
+
+	await d.wait(6.0)
+
+
 static func _play_computer(d: DemoDirector) -> void:
 	var stop := &"kill_momentum"
 	var match_key := &"match_velocity"
@@ -591,7 +693,7 @@ static func _play_main_engine(d: DemoDirector) -> void:
 			await d.wait(2.5)
 
 
-# A small rock behind the ship: hot exhaust pushes and scorches it.
+# A small rock behind the ship: hot exhaust pushes it and tears it up.
 static func _spawn_exhaust_target(d: DemoDirector) -> void:
 	if d.type == ThrusterModel.Type.ION:
 		return

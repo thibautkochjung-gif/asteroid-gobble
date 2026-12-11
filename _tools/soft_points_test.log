@@ -1,0 +1,18 @@
+start: mass 25.2, centre of mass (10.92687, 0.0)
+
+== Layout
+  mount 1 Left fore: empty
+  mount 2 Right fore: empty
+  FAIL 4 mounts
+  FAIL soft point mass counted (ship 25.2)
+
+== Drop tank
+  drop tank 60.0 -> 60.0, rooms 199.2 -> 199.2
+  FAIL drop tank burned first
+  [msg 2] Drop tank jettisoned
+  PASS jettisoned as a prop
+  mass 25.2 -> 25.2
+  FAIL ship lighter after jettison
+  FAIL drop tank recovered by touching it
+
+== Harpoon

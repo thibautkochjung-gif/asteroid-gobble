@@ -4,7 +4,8 @@ extends Node
 # Collision damage: the hull's points, and wear on the parts close to each impact.
 #
 # Impacts: the ship's body reports its contacts (contact_monitor). A body that touches the ship now
-# but didn't on the last frame is one impact. Contacts on the arm tools' shapes don't count, and
+# but didn't on the last frame is one impact. Contacts on the arm tools' shapes don't count, nor do
+# chunks wholly inside the hold (cargo, _is_cargo), and
 # contacts on a shield's shapes (DeflectorProw) go to its absorb_impact() instead. A body that stays in contact (resting, scraping,
 # being pushed) does no more damage.
 #
@@ -22,7 +23,10 @@ extends Node
 # with the ship's starting mass. E grows with the square of the speed: a hit at a tenth of
 # lethal_speed takes 1/100 of the hull. A loaded ship carries more energy, so it takes more.
 #
-# Parts: anything under the ship with get_part_health() (see PartHealth). Their damage grows with
+# Parts: impacts and blasts no longer damage them (dec. 2026): a module's wear is its condition,
+# brought in from a wreck and repaired at the mechanic (ShipLoadout.conditions). _damage_parts and
+# the parts' share of take_blast are kept off by parts_take_damage, should that come back.
+# What follows is how it worked: anything under the ship with get_part_health() (see PartHealth). Their damage grows with
 # the square root of E (so, like the impact speed), not with E: on an energy scale, a part that
 # survives 4-5 slow bumps would also survive 2 medium ones easily. A standard part (toughness 1) is
 # destroyed by one head-on hit at part_break_speed. Parts away from the contact point get less:
@@ -35,6 +39,8 @@ extends Node
 signal hull_changed
 signal destroyed
 
+const GROUP: StringName = &"ship_damage" # Every ShipDamage in flight: blasts that aren't hits find the ships through it
+
 @export var ship: RigidBody2D
 @export var lethal_speed: float = 566.0 # px/s. One head-on hit at this speed destroys the hull. Hull points grow with its square (was 400, before that 283: each x1.41 halves hull damage)
 @export var part_break_speed: float = 360.0 # px/s. One head-on hit at this speed destroys a standard part (was 180, before that 90: each x2 halves part damage)
@@ -45,10 +51,12 @@ signal destroyed
 @export var record_radius: float = 320.0 # px. Bodies closer than this get their velocity recorded
 @export var shake_strength: float = 0.75 # Camera trauma for a lethal hit (1 = max). Grows with the impact speed
 @export var log_impacts: bool = true # Prints each hit to the Output panel, for tuning
+@export var parts_take_damage: bool = false # Off: impacts and blasts only hurt the hull (see the header)
 
 var max_hull: float
 var hull: float
 var is_destroyed: bool = false
+var corrosion_time: float = 0.0 # s left on the TOXIC GAS warning: set while a toxic gas eats at the hull (corrode)
 
 var _reference_mass: float # Ship's mass at start
 var _ship_velocity: Vector2 = Vector2.ZERO # Recorded before the physics step
@@ -63,6 +71,7 @@ var _nearby: Dictionary[RigidBody2D, bool] = {} # Bodies within record_radius, k
 
 
 func _ready() -> void:
+	add_to_group(GROUP)
 	ship.contact_monitor = true
 	ship.max_contacts_reported = maxi(ship.max_contacts_reported, 16)
 
@@ -83,7 +92,8 @@ func get_speed_danger(speed: float) -> float:
 
 # Runs before this frame's physics step: the contacts are those of the last step, and the
 # velocities recorded on the last frame are from before it.
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	corrosion_time = maxf(corrosion_time - delta, 0.0)
 	var state := PhysicsServer2D.body_get_direct_state(ship.get_rid())
 
 	if state == null:
@@ -161,6 +171,9 @@ func _detect_impacts(state: PhysicsDirectBodyState2D) -> void:
 		var collider_id := state.get_contact_collider_id(i)
 		var shape_owner := _get_contact_owner(state, i)
 
+		if shape_owner == null:
+			continue # Stale contact: the shape it names is gone (see _get_contact_owner)
+
 		# Arm tools (drill, grabber, splitter) are made to touch rock: a rock on one isn't a hit.
 		# It only counts once it touches the hull itself.
 		if shape_owner is RobotArm:
@@ -188,17 +201,42 @@ func _detect_impacts(state: PhysicsDirectBodyState2D) -> void:
 
 		touching[collider_id] = true
 
-		if not _touching.has(collider_id) and not is_destroyed:
+		if not _touching.has(collider_id) and not is_destroyed and not _is_cargo(state.get_contact_collider_object(i)):
 			_on_impact(state, i)
 
 	_touching = touching
 	_shield_touching = shield_touching
 
 
+# A chunk wholly behind the hold's doors is cargo: the grinder's rollers drive it into the back
+# wall, the ship's own thrust slides it around, cut pieces knock together. None of that is a hit.
+# Still marked as touching, so a chunk that slides back out while in contact isn't a new hit either.
+# A rock rammed into the doorway still hits: while part of it sticks out, it isn't cargo.
+func _is_cargo(collider: Object) -> bool:
+	var chunk := collider as Asteroid
+
+	if chunk == null:
+		return false
+
+	var hangar := ship.get_node_or_null(^"Hangar") as Hangar
+	return hangar != null and hangar.is_wholly_in_hold(chunk)
+
+
 # What owns the ship's side of this contact: a hull CollisionShape2D, a RobotArm (its links and
-# head), a DeflectorProw...
+# head), a DeflectorProw... Null if the contact names a shape the ship no longer has: the rock
+# bolter adds a bolted rock's shapes to the ship and takes them away when it lets go, and the
+# contacts of that step still count them.
 func _get_contact_owner(state: PhysicsDirectBodyState2D, contact: int) -> Object:
-	var owner_id := ship.shape_find_owner(state.get_contact_local_shape(contact))
+	var shape_index := state.get_contact_local_shape(contact)
+	var shape_count := 0
+
+	for owner_id in ship.get_shape_owners():
+		shape_count += ship.shape_owner_get_shape_count(owner_id)
+
+	if shape_index < 0 or shape_index >= shape_count:
+		return null
+
+	var owner_id := ship.shape_find_owner(shape_index)
 	return ship.shape_owner_get_owner(owner_id)
 
 
@@ -271,6 +309,9 @@ func _damage_hull(energy: float) -> void:
 
 
 func _damage_parts(energy: float, point: Vector2) -> void:
+	if not parts_take_damage:
+		return
+
 	var damage := PartHealth.BASE_POINTS * sqrt(energy / _get_head_on_energy(part_break_speed))
 
 	for part in get_parts():
@@ -281,6 +322,40 @@ func _damage_parts(energy: float, point: Vector2) -> void:
 			continue
 
 		get_health(part).take_damage(damage * share)
+
+
+# A blast that isn't a collision (a wreck's plasma cell popping, WreckSalvage): hull_share of the
+# max hull, and part_damage PartHealth points to the parts near `point`, with the usual falloff.
+# Never lethal: the hull keeps at least one point.
+func take_blast(point: Vector2, hull_share: float, part_damage: float) -> void:
+	if is_destroyed:
+		return
+
+	hull = maxf(hull - max_hull * hull_share, minf(hull, 1.0))
+	hull_changed.emit()
+
+	if not parts_take_damage:
+		return
+
+	for part in get_parts():
+		var share := _get_falloff(part.call(&"get_hit_distance", point))
+
+		if share > 0.0:
+			get_health(part).take_damage(part_damage * share)
+
+
+# A toxic gas eats at the hull (GasField, HangarGas): hull_share of the max hull, no part damage and
+# no impact on the cockpit, just its TOXIC GAS warning for a moment.
+func corrode(hull_share: float) -> void:
+	if is_destroyed or hull_share <= 0.0:
+		return
+
+	corrosion_time = 0.5
+	_damage_hull(max_hull * hull_share)
+
+
+func is_corroding() -> bool:
+	return corrosion_time > 0.0
 
 
 func _destroy() -> void:

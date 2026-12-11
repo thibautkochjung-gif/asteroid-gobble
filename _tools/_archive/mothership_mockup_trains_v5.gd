@@ -1,4 +1,4 @@
-extends "res://_tools/mothership_mockup_trains_v4.gd"
+extends "res://_tools/_archive/mothership_mockup_trains_v4.gd"
 
 # Round 6: four takes on F2 (reactor spine). Every one has a tow yoke at the back and a deflector
 # yoke at the front, so it reads as pulling the train and carrying the deflector. Mockup only.

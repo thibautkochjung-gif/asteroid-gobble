@@ -52,12 +52,18 @@ extends Resource
 @export var room_reference_area: float = 3840.0 # px². The Bucket's middle slot (64x60)
 @export var hardpoint_prices: Dictionary[int, int] = {}
 @export var soft_point_prices: Dictionary[int, int] = {}
+@export var grinder_prices: Dictionary[int, int] = {} # GrinderModel.Type values. Every hull comes with a basic drum
 @export var computer_prices: Dictionary[int, int] = {} # ComputerModule.Type values. A model left out isn't sold: it only comes built into a hull (the trim computer, Meridian ships)
 ## A set of thrusters is priced from the hull's stock set: credits per unit of its total stock
 ## thrust, times the model's price_ratio (ThrusterModel). Bigger engines cost more to replace.
 @export var main_thruster_price_per_thrust: float = 0.7
 @export var rcs_thruster_price_per_thrust: float = 0.6
 @export_range(0.0, 1.0) var sell_back_rate: float = 0.8 # Share of the price paid back for a module in perfect condition
+## Disassembly at the mechanic: a module gives ores and salvage parts worth this share of what the
+## module itself is worth (GameState.get_disassembly_yield).
+@export_range(0.0, 1.0) var disassembly_share: float = 0.6
+## Repairing a worn module at the mechanic: the missing share of its value, times this.
+@export_range(0.0, 2.0) var module_repair_ratio: float = 0.6
 
 @export_group("Guild")
 ## Completed contracts needed for each guild rank, indexed by rank (0 and 1 unused: rank I from the
@@ -74,7 +80,11 @@ extends Resource
 @export var speed_trial_base: float = 200.0 # m/s. Target = base + per_tier × tier, plus 0-50
 @export var speed_trial_per_tier: float = 100.0
 @export var speed_trial_reward_per_ms: float = 2.5 # × target × tier
-@export var survey_reward_per_rock: float = 200.0 # × tier
+@export_range(0.0, 1.0) var giant_survey_share: float = 0.4 # Surveys that ask for giants. The others ask for cells of an ore
+@export var survey_reward_per_giant: float = 900.0 # × giants × tier
+@export var survey_value_per_tier: float = 1200.0 # Ore survey: market value of the cells to scan, at tier I (grows as tier^1.3)
+@export var max_survey_cells: float = 300.0
+@export var survey_premium: float = 0.6 # An ore survey pays its cells' base value × this
 @export var tow_reward_per_cell: float = 3.0 # Plus 300 × tier
 @export var claim_reward_per_beacon: float = 350.0 # × tier
 
@@ -94,6 +104,9 @@ extends Resource
 	preload("res://Economy/Factories/Recipes/steel_plate.tres"),
 	preload("res://Economy/Factories/Recipes/cobalt_alloy.tres"),
 	preload("res://Economy/Factories/Recipes/platinum_catalyst.tres"),
+	preload("res://Economy/Factories/Recipes/plasma_catalyst.tres"), # Wreck salvage in, see WreckSalvage
+	preload("res://Economy/Factories/Recipes/avionics_kit.tres"),
+	preload("res://Economy/Factories/Recipes/refit_drive.tres"),
 ]
 
 @export_group("Drops")
@@ -106,7 +119,7 @@ extends Resource
 @export var drop_fare_top: float = 40.0
 @export var drop_fare_reference: float = 2000.0 # Was drop_fare_bottom when the belt ended at 100 km
 @export var drop_fare_bottom: float = 20000.0
-@export_range(0.0, 1.0) var drop_fare_flat_share: float = 0.5
+@export_range(0.0, 1.0) var drop_fare_flat_share: float = 0.15 # Was 0.5 until dec. 2026: the fee starts rising at 30 % of that depth
 @export var transfer_per_km: float = 0.08 # Drop fee = line fare × (1 + this × km between the route and the drop point)
 @export var free_drop_max_fee: int = 300 # Broke and nothing to sell: drops up to this fee are free (uninsured)
 @export var run_seed_base: int = 7919 # Run seeds are this + the run number: a new belt every run
@@ -115,15 +128,15 @@ extends Resource
 @export var insurance_plans: Array[InsurancePlan] = []
 
 @export_group("Office")
-@export var credit_base_limit: int = 30000 # Credit limit = this + the resale value of the player's ships
+@export var credit_base_limit: int = 10000 # Credit limit = this + the resale value of the player's ships
 @export_range(0.0, 1.0) var credit_interest: float = 0.05 # Added to the debt at each undock
 ## The Belt Ledger, by tier (0 = not subscribed): price of an issue, and the chance each call is right.
 @export var newsletter_prices: Array[int] = [0, 300, 1100, 3200]
 @export var newsletter_accuracy: Array[float] = [0.0, 0.6, 0.75, 0.9]
 ## Cartography upgrades, by chart level (0 = the chart the office comes with): credits, and ore taken
 ## from the station's storage (CellMaterials.Id -> units).
-@export var chart_prices: Array[int] = [0, 6000, 18000, 40000]
-@export var chart_ores: Array[Dictionary] = [{}, { 3: 60, 4: 20 }, { 4: 60, 5: 10 }, { 5: 30, 6: 8 }]
+@export var chart_prices: Array[int] = [0, 2000, 6000, 13300]
+@export var chart_ores: Array[Dictionary] = [{}, { 3: 20, 4: 7 }, { 4: 20, 5: 3 }, { 5: 10, 6: 3 }]
 @export var lead_lifetime_runs: int = 3 # A bought prospector's tip can be used for this many runs
 
 

@@ -17,6 +17,11 @@ extends Node2D
 # - the shell pieces are pushed away from the blast (blast_speed, less for big ones). The fragments
 #   only drift (shatter_speed), so they stay as a slow cloud by the rock, to be picked up.
 # If its cell is cut away before the fuse ends, it falls out: a dud.
+# Sound (SFX Style Guide): the hit and the blast happen on a rock away from the ship, so they're
+# Outside sounds (SfxOutside: muffled, they fade with distance). The fuse is counted down by the
+# cockpit panel (cpu_lance_fuse, relay ticks speeding up): not positional, and timed so its last
+# tick lands on the blast whatever fuse_time is. A dud stops it, since the fuse player is a child
+# of the lance. Only the player's ship carries lances, so the cockpit sound is always theirs.
 
 enum State { FLYING, ARMED }
 
@@ -27,6 +32,21 @@ const SHELL: int = -1 # Region of the cells outside the shatter zone
 const SHATTER_EDGE_WOBBLE: float = 0.15 # The zone's edge goes in and out by this much of its radius
 const SEED_TRIES: int = 6 # Candidates tried per fragment seed: the farthest from the others wins, so sizes stay even
 const SEED_WEIGHT_SPREAD: float = 0.1 # Fragments grow from their seed at slightly different rates: curved borders
+const HIT_STREAMS: Array[AudioStream] = [
+	preload("res://Ship/Sounds/tool_lance_hit_01.wav"),
+	preload("res://Ship/Sounds/tool_lance_hit_02.wav"),
+]
+const BLAST_STREAMS: Array[AudioStream] = [
+	preload("res://Ship/Sounds/space_lance_blast_01.wav"),
+	preload("res://Ship/Sounds/space_lance_blast_02.wav"),
+	preload("res://Ship/Sounds/space_lance_blast_03.wav"),
+	preload("res://Ship/Sounds/space_lance_blast_04.wav"),
+]
+const FUSE_STREAM: AudioStream = preload("res://Ship/Sounds/cpu_lance_fuse.wav")
+const FUSE_SOUND_LENGTH: float = 1.5 # s from the file's first tick to the blast
+const HIT_VOLUME_DB: float = -6.0
+const BLAST_VOLUME_DB: float = 0.0 # Raised on request: the blast is the lance's payoff
+const FUSE_VOLUME_DB: float = -10.0
 
 var weapon: BreachingLance
 var velocity: Vector2 = Vector2.ZERO
@@ -38,6 +58,8 @@ var _age: float = 0.0
 var _fuse_left: float = 0.0
 var _local_rotation: float = 0.0 # Relative to the rock, once armed
 var _rng := RandomNumberGenerator.new()
+var _fuse_sound: AudioStreamPlayer
+var _fuse_sound_started: bool = false
 
 
 func _ready() -> void:
@@ -99,6 +121,12 @@ func _embed(rock: Asteroid, entry: Vector2) -> void:
 	state = State.ARMED
 	global_position = anchor.get_global_position()
 	Fx.spawn_vaporize(PackedVector2Array([entry]), -direction, rock.get_cell_color(stop_cell), rock.get_velocity_at(entry))
+	SfxOutside.play_at(get_parent(), entry, HIT_STREAMS, HIT_VOLUME_DB)
+	_fuse_sound = AudioStreamPlayer.new()
+	_fuse_sound.stream = FUSE_STREAM
+	_fuse_sound.bus = &"SFX"
+	_fuse_sound.volume_db = FUSE_VOLUME_DB
+	add_child(_fuse_sound)
 
 
 func _tick_fuse(delta: float) -> void:
@@ -109,10 +137,21 @@ func _tick_fuse(delta: float) -> void:
 	global_position = anchor.get_global_position()
 	rotation = anchor.body.global_rotation + _local_rotation
 	_fuse_left -= delta
+	_update_fuse_sound()
 
 	if _fuse_left <= 0.0:
 		_detonate(anchor.get_asteroid(), anchor.cell)
 		queue_free()
+
+
+# Starts the ticking when FUSE_SOUND_LENGTH is left (later than the hit if the fuse is longer),
+# or partway into the file if the fuse is shorter, so it always ends on the blast.
+func _update_fuse_sound() -> void:
+	if _fuse_sound_started or _fuse_left > FUSE_SOUND_LENGTH:
+		return
+
+	_fuse_sound_started = true
+	_fuse_sound.play(maxf(FUSE_SOUND_LENGTH - _fuse_left, 0.0))
 
 
 func _detonate(rock: Asteroid, center: Vector2i) -> void:
@@ -156,6 +195,7 @@ func _detonate(rock: Asteroid, center: Vector2i) -> void:
 		pieces.append(rock)
 
 	Fx.spawn_explosion(blast_at, out_of_rock, dust_color, old_velocity)
+	SfxOutside.play_at(get_parent(), blast_at, BLAST_STREAMS, BLAST_VOLUME_DB)
 	Fx.spawn_vaporize(dust, out_of_rock, dust_color, old_velocity)
 	Fx.shake(weapon.blast_shake)
 

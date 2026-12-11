@@ -183,9 +183,16 @@ func make_contract(type: Contract.Type, rank: int) -> Contract:
 			contract.target = economy.speed_trial_base + economy.speed_trial_per_tier * tier + 25.0 * _rng.randi_range(0, 2)
 			contract.reward = _round_reward(economy.speed_trial_reward_per_ms * contract.target * tier)
 		Contract.Type.SURVEY:
-			contract.target = _rng.randi_range(3, 5)
-			contract.min_cells = 150 * tier
-			contract.reward = _round_reward(contract.target * economy.survey_reward_per_rock * tier)
+			if _rng.randf() < economy.giant_survey_share:
+				contract.target = 1 if tier < 3 else _rng.randi_range(1, 2)
+				contract.reward = _round_reward(contract.target * economy.survey_reward_per_giant * tier)
+			else:
+				var survey_ores: Array = ORES_BY_TIER[tier].filter(func(id: int) -> bool: return id != CellMaterials.Id.WATER_ICE)
+				contract.ore_id = survey_ores[_rng.randi_range(0, survey_ores.size() - 1)]
+				var price := GameState.get_base_price(contract.ore_id)
+				var value := economy.survey_value_per_tier * pow(tier, 1.3) * _rng.randf_range(0.8, 1.25)
+				contract.target = clampf(snappedf(value / price, 5.0), 20.0, economy.max_survey_cells)
+				contract.reward = _round_reward(contract.target * price * economy.survey_premium)
 		Contract.Type.SPECIMEN_TOW:
 			var cells_by_tier: Array[Vector2i] = [Vector2i(150, 250), Vector2i(300, 450), Vector2i(500, 800)]
 			var cells := cells_by_tier[tier - 1]

@@ -2,7 +2,7 @@ class_name ShipMass
 extends Node
 
 # Keeps the ship's RigidBody2D mass and centre of mass in sync with what it carries:
-# hull + chunks in the smelters + smelted ore in cargo + fuel + ammo + thruster models + soft points (and what they
+# hull + chunks in the smelters + smelted ore in cargo + fuel + ammo + thruster and grinder models + soft points (and what they
 # hold, including a rock bolted on by a rock bolter) + chunks secured to the deck (Hangar.stows_chunks, the Collier).
 # Same thrust on a heavier ship = less acceleration and slower turns.
 #
@@ -73,6 +73,7 @@ func get_total_mass() -> float:
 	for thruster in _get_thrusters():
 		total += thruster.get_extra_mass()
 
+	total += _get_grinder_mass()
 	return total
 
 
@@ -116,7 +117,23 @@ func get_center_of_mass() -> Vector2:
 		total += extra
 		weighted += (thruster.get_parent() as Node2D).transform * thruster.position * extra # In the ship's space
 
+	var grinder_mass := _get_grinder_mass()
+
+	if grinder_mass > 0.0:
+		total += grinder_mass
+		weighted += _get_grinder().position * grinder_mass # Sits at the ship's origin, by the hold
+
 	return weighted / total
+
+
+# A better grinder model is heavier (GrinderModel.mass_ratio). Fixed during a run.
+func _get_grinder_mass() -> float:
+	var grinder := _get_grinder()
+	return grinder.get_extra_mass(hull_mass) if grinder != null else 0.0
+
+
+func _get_grinder() -> Grinder:
+	return ship.get_node_or_null(^"Grinder") as Grinder
 
 
 # Heavier or lighter thruster models (ThrusterModel.mass_per_kilothrust). Fixed during a run.
@@ -165,7 +182,7 @@ func _get_room_mass(room: Room) -> float:
 		return (room as OreBinRoom).get_cell_count() * ORE_CELL_MASS
 
 	if room is SmelterRoom:
-		return (room as SmelterRoom).get_cells() * ORE_CELL_MASS
+		return ((room as SmelterRoom).get_cells() + (room as SmelterRoom).water) * ORE_CELL_MASS # Water in its tank too
 
 	if room is IceStillRoom:
 		return (room as IceStillRoom).hopper * ORE_CELL_MASS

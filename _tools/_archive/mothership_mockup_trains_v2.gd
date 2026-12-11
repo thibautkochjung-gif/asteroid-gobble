@@ -1,4 +1,4 @@
-extends "res://_tools/mothership_mockup_trains.gd"
+extends "res://_tools/_archive/mothership_mockup_trains.gd"
 
 # Round 3: the C1 flatbeds (now lashed down) and the C2 liner wagons, with locomotives that
 # aren't wedges. Same small / medium / large car classes as before. Mockup only.

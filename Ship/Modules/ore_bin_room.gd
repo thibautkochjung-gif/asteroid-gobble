@@ -40,7 +40,7 @@ func _ready() -> void:
 
 
 func get_capacity_cells() -> int:
-	return _columns * _rows
+	return floori(_columns * _rows * get_performance())
 
 
 func get_cell_count() -> int:
@@ -168,8 +168,14 @@ func get_fill_ratio() -> float:
 
 # Middle of the filled columns, which grow from the back wall.
 func get_contents_center() -> Vector2:
+	return get_contents_center_for(contents.size())
+
+
+# Where the load would sit with this many cells inside. ShipRooms uses it to pick the bin that
+# keeps the ship balanced.
+func get_contents_center_for(cell_count: int) -> Vector2:
 	var inner := _get_bin_rect()
-	var filled_columns := ceilf(float(contents.size()) / maxi(_rows, 1))
+	var filled_columns := ceilf(float(cell_count) / maxi(_rows, 1))
 	return Vector2(inner.position.x + filled_columns * cell_size * 0.5, 0.0)
 
 

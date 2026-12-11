@@ -1,0 +1,42 @@
+{
+	"0_current": {
+		"biggest": 3744,
+		"bin_area": 10192,
+		"deck": 67760,
+		"length_change": 0,
+		"rooms": 4,
+		"sizes": "72x52 72x52 52x52 28x56"
+	},
+	"a_spine": {
+		"biggest": 5760,
+		"bin_area": 22080,
+		"deck": 67760,
+		"length_change": 90,
+		"rooms": 5,
+		"sizes": "96x60 96x60 88x60 88x60 28x56"
+	},
+	"b_broad": {
+		"biggest": 5280,
+		"bin_area": 19712,
+		"deck": 67760,
+		"length_change": 0,
+		"rooms": 5,
+		"sizes": "60x88 60x88 52x88 52x88 28x56"
+	},
+	"c_short_deck": {
+		"biggest": 3840,
+		"bin_area": 22080,
+		"deck": 50600,
+		"length_change": 0,
+		"rooms": 7,
+		"sizes": "64x60 64x60 64x60 64x60 56x60 56x60 28x56"
+	},
+	"d_shoulders": {
+		"biggest": 3744,
+		"bin_area": 18976,
+		"deck": 67760,
+		"length_change": 0,
+		"rooms": 7,
+		"sizes": "72x52 72x52 52x52 52x52 76x40 76x40 28x56"
+	}
+}

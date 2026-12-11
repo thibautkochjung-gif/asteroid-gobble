@@ -24,7 +24,8 @@ extends Node2D
 # Pushed-out chunks, and specimens jettisoned from a specimen room, are left alone (no capture, no
 # feed rollers) until they've left the hold.
 # A cargo canister in the hold unpacks into the rooms: raw cells where loose cells go
-# (ShipRooms.store_loose_cell: ice to an ice still, then the ore bins, then a smelter's pool),
+# (ShipRooms.store_loose_cell: ice to a smelter's water tank or an ice still, other cells to the ore
+# bins, a smelter's pool or an ore canister still on its rack),
 # ingots into the ingot holds. What doesn't fit stays in it;
 # a canister whose cargo has nowhere to go at all shows NO ROOM FOR TYPE in the cockpit.
 # Ramp doors (door_style RAMP, the CDS Collier's bow ramp): one plate across the whole doorway.
@@ -34,7 +35,10 @@ extends Node2D
 # Selling the hold (sells_hold_at_docking, the Collier): chunks still in the hold when the ship docks
 # sell at the hub like cells in an ore bin with nothing thrown out (get_hold_ore_value, get_hold_stones).
 # Securing chunks (stows_chunks, the Collier's well deck): a chunk entirely inside the hold is made
-# fast to the deck. A loose rock on a big deck would bump the walls and push the ship around, and
+# fast to the deck once it has settled: the feed rollers first carry it to the back of the hold
+# (stow_min_wait, stow_settle_speed), so a piece the grinder trims off at the doors doesn't get
+# bolted down in the doorway and block it. A chunk that never settles is secured after stow_max_wait.
+# Why secure them: a loose rock on a big deck would bump the walls and push the ship around, and
 # the computer would fire the thrusters to cancel each push. So, as when a room takes a chunk, the
 # ship takes the chunk's momentum (a perfectly inelastic catch). Then the chunk is handled like a
 # rock on the rock bolter (same reasons, see RockBolter): it moves under the ship, frozen, collisions
@@ -42,8 +46,11 @@ extends Node2D
 # body, so a rock coming in bumps into it (and into the ship). ShipMass counts it.
 # Secured chunks are aboard: no size limit for the grinder or for the sale. The grinder still
 # works on them. Pieces it cuts off are secured where they are (stow, without a catch); pieces
-# broken off by milling fall into space and are secured again on the next step. Clearing the
+# broken off by milling fall into space and are secured again once they settle. Clearing the
 # hold lets every secured chunk go first.
+# Gas: the hold scoops gas clouds through its open doors and pumps them into the gas bladders once
+# the doors are shut and the hold is empty (HangarGas, the child node "Gas"). A chunk with gas
+# pockets inside never goes to a room: its pockets pop as it comes in, and the gas fills the hold.
 # This node sits at the ship's origin, so its local space is the ship's space.
 
 signal door_toggled(is_open: bool)
@@ -87,6 +94,9 @@ const EJECT_HIT_LIMIT: int = 8 # Results per shape query when checking if an eje
 @export var eject_speed: float = 40.0 # px/s out of the mouth, relative to the ship, when the hold is cleared
 @export var sells_hold_at_docking: bool = false # Chunks left in the hold sell at the hub (the Collier)
 @export var stows_chunks: bool = false # Chunks entirely in the hold are secured to the deck (the Collier)
+@export var stow_min_wait: float = 0.5 # s entirely inside before a chunk can be secured: the rollers get it moving
+@export var stow_settle_speed: float = 4.0 # px/s relative to the deck: slower than this, the chunk has come to rest
+@export var stow_max_wait: float = 6.0 # s entirely inside: secured then, settled or not
 @export_range(0.0, 1.0) var rock_trace_yield: float = 0.1 # Selling the hold: ore units per rock cell. Keep equal to OreBinRoom.rock_trace_yield
 
 @export_group("Grille")
@@ -102,6 +112,7 @@ const EJECT_HIT_LIMIT: int = 8 # Results per shape query when checking if an eje
 
 var is_open: bool = false
 var grinder: Grinder # Set by the grinder, if the ship has one
+var gas: HangarGas # Gas in the hold (see HangarGas). Made in _ready()
 var open_amount: float = 0.0 # 0 closed, 1 fully open
 
 var _health: PartHealth
@@ -109,10 +120,15 @@ var _ignored: Dictionary[Asteroid, bool] = {} # Chunks on their way out: not cap
 var _ejecting: Dictionary[int, bool] = {} # Instance ids of chunks going out through the hull (clear_hold). Ids: a chunk can be freed on the way
 var _stuck_canisters: int = 0 # Canisters in the hold that couldn't unpack anything, last frame
 var _stowed: Dictionary[Asteroid, Stowage] = {} # Erased before a chunk leaves the tree: keys are never freed
+var _settling: Dictionary[Asteroid, float] = {} # Chunks entirely inside, not secured yet -> s waited. Rebuilt every step
 
 
 func _ready() -> void:
 	_update_leaves()
+	gas = HangarGas.new()
+	gas.name = "Gas"
+	gas.hangar = self
+	add_child(gas)
 
 
 # Broken doors are jammed: the key does nothing, the leaves stay where they are.
@@ -136,7 +152,7 @@ func _physics_process(delta: float) -> void:
 	_forget_cleared()
 	_push_out_ejected()
 	_capture_chunks()
-	_stow_chunks()
+	_stow_chunks(delta)
 	_unpack_canisters()
 
 
@@ -280,6 +296,27 @@ func has_cell_in_hold(chunk: Asteroid) -> bool:
 	return false
 
 
+# True if every cell centre of the chunk is behind the door line: it's cargo, nothing of it sticks
+# out. Stops at the first cell outside. ShipDamage doesn't count its bumps on the hold walls as hits.
+func is_wholly_in_hold(chunk: Asteroid) -> bool:
+	if _stowed.has(chunk):
+		return true
+
+	if chunk.cells.is_empty():
+		return false
+
+	var hold := _get_behind_doors_rect()
+	var to_here := global_transform.affine_inverse() * chunk.global_transform
+
+	for cell in chunk.cells:
+		var cell_center := (Vector2(cell) + Vector2(0.5, 0.5)) * chunk.cell_size
+
+		if not hold.has_point(to_here * cell_center):
+			return false
+
+	return true
+
+
 # The hold, cut at the door line: nothing in front of the doors counts as behind them.
 func _get_behind_doors_rect() -> Rect2:
 	var hold := get_hold_rect()
@@ -304,7 +341,12 @@ func _capture_chunks() -> void:
 		if chunk.cells.size() > max_chunk_cells or _ignored.has(chunk):
 			continue
 
-		if grinder != null and grinder.should_discard(chunk):
+		# A rock with gas inside can't go to the rooms: its pockets pop, and the gas fills the hold.
+		if chunk.has_gas_cells() and has_cell_in_hold(chunk):
+			chunk.breach_all_gas()
+			continue
+
+		if grinder != null and grinder.should_discard(chunk) and not grinder.is_kept_whole(chunk):
 			continue
 
 		var receiver := rooms.find_receiver_for(chunk)
@@ -314,6 +356,8 @@ func _capture_chunks() -> void:
 		# The chunk is freed at the end of the frame: its mass and velocity can still be read.
 		if receiver != null and receiver.receive_chunk(chunk) and not was_stowed:
 			_absorb_momentum(chunk)
+		elif receiver == null and rooms.store_chunk_in_ore_canister(chunk) and not was_stowed:
+			_absorb_momentum(chunk) # Full bins: a single cell goes to an ore canister on its rack
 
 
 # --- Grille
@@ -414,6 +458,23 @@ func get_hold_ore_value() -> Dictionary[int, float]:
 	return get_rocks_ore_value(_get_chunks_to_sell(), rock_trace_yield)
 
 
+# Wreck modules in the hold, for the station (see get_rocks_modules).
+func get_hold_modules() -> Array[Dictionary]:
+	return get_rocks_modules(_get_chunks_to_sell(), rock_trace_yield)
+
+
+# The wreck modules in these rocks (WreckSalvage.list_modules entries): a net's catch, a wreck on the
+# rock bolter, the Collier's deck.
+static func get_rocks_modules(rocks: Array[Asteroid], trace_yield: float) -> Array[Dictionary]:
+	var modules: Array[Dictionary] = []
+
+	for rock in rocks:
+		if is_instance_valid(rock) and rock.salvage != null:
+			modules.append_array(rock.salvage.list_modules(rock, trace_yield))
+
+	return modules
+
+
 # The gems in the hold, as stones: see get_rocks_stones().
 func get_hold_stones() -> Array[Vector2i]:
 	return get_rocks_stones(_get_chunks_to_sell())
@@ -431,13 +492,23 @@ static func get_rocks_ore_value(rocks: Array[Asteroid], trace_yield: float) -> D
 		if not is_instance_valid(rock):
 			continue
 
+		if rock.salvage != null: # A wreck or a piece of one: its modules go home as modules (get_rocks_modules), the rest as ore
+			var rest: Dictionary = rock.salvage.extract_modules(rock, trace_yield).rest
+
+			for id in rest:
+				value[id] = value.get(id, 0.0) + rest[id]
+
+			continue
+
 		for cell in rock.cells:
 			var material_id: int = rock.cells[cell]
 
 			if CellMaterials.is_gem(material_id):
 				continue
 
-			if CellMaterials.is_ore(material_id):
+			if CellMaterials.is_gas(material_id): # A sealed pocket sells with its gas
+				value[material_id] = value.get(material_id, 0.0) + rock.get_gas_in_cell(cell)
+			elif CellMaterials.is_ore(material_id):
 				value[material_id] = value.get(material_id, 0.0) + 1.0
 			elif keeps_rock and CellMaterials.is_rock(material_id):
 				value[material_id] = value.get(material_id, 0.0) + 1.0
@@ -659,8 +730,9 @@ func _unstow(chunk: Asteroid) -> void:
 	stowed_mass_changed.emit() # The ship keeps its motion: the chunk leaves at the hull's speed
 
 
-# Chunks entirely inside the hold get secured. Frozen ones belong to something else (the grabber).
-func _stow_chunks() -> void:
+# Chunks entirely inside the hold get secured once they've come to rest (see stow_min_wait).
+# Frozen ones belong to something else (the grabber).
+func _stow_chunks(delta: float) -> void:
 	if not stows_chunks:
 		return
 
@@ -669,12 +741,31 @@ func _stow_chunks() -> void:
 	if not hold.has_area():
 		return
 
+	var still_settling: Dictionary[Asteroid, float] = {}
+
 	for chunk in get_chunks_inside():
 		if _stowed.has(chunk) or _ignored.has(chunk) or chunk.freeze or chunk.cells.is_empty():
 			continue
 
-		if _is_entirely_in(chunk, hold):
-			stow(chunk, true)
+		if not _is_entirely_in(chunk, hold):
+			continue
+
+		var waited: float = _settling.get(chunk, 0.0) + delta
+		var is_settled := waited >= stow_min_wait and _is_at_rest(chunk)
+
+		if waited < stow_max_wait and not is_settled:
+			still_settling[chunk] = waited
+			continue
+
+		stow(chunk, true)
+
+	_settling = still_settling # Drops the chunks that left, were taken or were freed
+
+
+# True if the chunk barely moves relative to the deck under it.
+func _is_at_rest(chunk: Asteroid) -> bool:
+	var deck_velocity := SoftLink.velocity_at(ship, chunk.get_global_center())
+	return chunk.linear_velocity.distance_to(deck_velocity) < stow_settle_speed
 
 
 # Every cell of the chunk inside the hold rectangle (this node's space).
@@ -686,7 +777,9 @@ func _is_entirely_in(chunk: Asteroid, hold: Rect2) -> bool:
 	if not hold.grow(radius).has_point(center):
 		return false
 
-	if hold.grow(-radius).has_point(center):
+	var core := hold.grow(-radius) # Negative size when the chunk is wider than the hold
+
+	if core.size.x > 0.0 and core.size.y > 0.0 and core.has_point(center):
 		return true
 
 	var to_here := global_transform.affine_inverse() * chunk.global_transform

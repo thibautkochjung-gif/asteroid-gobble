@@ -31,7 +31,7 @@ extends Node2D
 
 # Scenes and saves store these as numbers: new types go at the end, and a removed type's number is
 # never reused (7 was the capacitor pack, removed with the power system).
-enum Type { DROP_TANK = 0, ROCK_BOLTER = 1, BEACON_RACK = 2, HARPOON = 3, CHARGE_RACK = 4, MAGNETIC_CLAMP = 5, BALLAST = 6, PROBE_RACK = 8, FLARE_RACK = 9, CACHE_BUOY = 10, INGOT_CANISTER = 11, AMMO_BOX = 12, ORE_CANISTER = 13, MAGNETIC_PICKER = 14 }
+enum Type { DROP_TANK = 0, ROCK_BOLTER = 1, BEACON_RACK = 2, HARPOON = 3, CHARGE_RACK = 4, MAGNETIC_CLAMP = 5, BALLAST = 6, PROBE_RACK = 8, FLARE_RACK = 9, CACHE_BUOY = 10, INGOT_CANISTER = 11, AMMO_BOX = 12, ORE_CANISTER = 13, MAGNETIC_PICKER = 14, DEFLECTOR_PROW = 15, FACET_FINDER = 16, CORE_READER = 17 }
 
 const TYPE_NAMES := {
 	Type.DROP_TANK: "Drop tank",
@@ -48,6 +48,9 @@ const TYPE_NAMES := {
 	Type.AMMO_BOX: "Ammo box",
 	Type.ORE_CANISTER: "Ore canister",
 	Type.MAGNETIC_PICKER: "Magnetic picker",
+	Type.DEFLECTOR_PROW: "Deflector prow",
+	Type.FACET_FINDER: "Facet finder",
+	Type.CORE_READER: "Core reader",
 }
 
 const TEXEL: float = 2.0
@@ -85,6 +88,7 @@ var _is_pressed: bool = false
 var _is_holding: bool = false
 var _press_time: float = 0.0
 var _was_aiming: bool = false
+var condition: float = 1.0 # Set by ShipSoftPoints from the loadout (ShipLoadout.conditions): the part starts at this share of its points
 var _health: PartHealth
 
 
@@ -157,6 +161,7 @@ func get_type_name() -> String:
 func get_part_health() -> PartHealth:
 	if _health == null:
 		_health = PartHealth.new(toughness)
+		_health.set_condition(condition)
 
 	return _health
 
@@ -498,6 +503,9 @@ func _draw_armed_marker() -> void:
 
 # Press: arm (or disarm if armed). Hold: the hold action, if any. See "Input" at the top.
 func _read_input(delta: float) -> void:
+	if CommsChannel.takes_number_keys and not _is_pressed:
+		return # The comms panel is open: keys 1-4 answer the radio
+
 	if Input.is_action_just_pressed(use_action):
 		if get_part_health().is_broken():
 			say("Damaged, not responding")

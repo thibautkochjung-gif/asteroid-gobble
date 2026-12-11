@@ -116,6 +116,7 @@ func _open() -> void:
 
 	get_tree().paused = true
 	visible = true
+	Feedback.log_event("ship_menu", "Opened")
 	_ship_label.text = style.shout(GameState.get_hull().display_name if GameState.is_run_active else "Test run")
 	_tab_buttons[0].text = _get_tab_text(0) # Contracts: shows how many are active
 	show_tab(current_tab)

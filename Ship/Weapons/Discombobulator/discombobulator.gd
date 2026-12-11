@@ -163,7 +163,7 @@ func _loosen(rock: Asteroid, cell: Vector2i) -> void:
 	var at := rock.get_cell_global_position(cell)
 	var out_of_rock := rock.get_outward_direction([cell], 2)
 	rock.damage.erase(cell) # The chunk starts whole
-	rock.detach_cells([cell], rock.get_velocity_at(at) + out_of_rock * drift_speed)
+	rock.detach_cells([cell], rock.get_velocity_at(at) + out_of_rock * drift_speed, true)
 	_loosened_at.append(at)
 
 

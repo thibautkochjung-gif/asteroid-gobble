@@ -3,8 +3,9 @@ extends Node2D
 
 # One nozzle. ShipMovement asks it for thrust every physics frame, then applies it (apply_thrust).
 # Its model (ThrusterModel, set by ShipLoadout.apply) scales the hull's stock numbers below, and
-# can add a gimbal (gimbal_angle, set by ShipMovement), a reverser (request_reverse), steam (runs on
-# ice, see ShipMovement) and a hot exhaust that pushes and burns what's in the plume (apply_exhaust).
+# can add a gimbal (gimbal_angle, set by ShipMovement), a reverser (request_reverse) and steam (runs on
+# ice, see ShipMovement). Every flame pushes what's in its plume and tears up the rock it hits
+# (apply_exhaust), unless the model has no hot exhaust (ion).
 
 const REVERSE_FX_PATH: String = "res://Ship/FX/rcs_thruster_fx.tscn" # Loaded when needed: GameState reads hull scenes at startup, before the field's classes
 const REVERSE_FX_ANGLE: float = 2.5 # rad from the exhaust direction: the reversers blow forward and outward
@@ -12,6 +13,24 @@ const REVERSE_FX_SCALE: float = 1.4 # The reverser flames are RCS flames, a bit 
 const DEFAULT_EXIT_HALF_WIDTH: float = 12.0 # For a hull that doesn't say how wide its engine mouth is
 const EXHAUST_MAX_HITS: int = 16
 const EXHAUST_FAR_SHARE: float = 0.3 # Push and burn at the plume's tip, as a share of what they are at the nozzle
+const EXHAUST_BURN_SCALE: float = 5.0 # On every model's exhaust_burn_rate: the plume is a weapon too (encounters). Was 1
+const DEFAULT_PUSH_RATIO: float = 0.15 # A nozzle with no model: ThrusterModel's defaults
+const DEFAULT_BURN_RATE: float = 0.2
+const RCS_SHARE: float = 0.4 # An RCS plume pushes, tears and flings at this share of a main engine's
+const PLUME_INTERVAL: float = 0.05 # s between two plume checks (shape query, rays)
+const TEAR_LANES: Array[float] = [0.0, -0.6, 0.6] # Across the plume, as a share of its half width: where the tearing ray goes, in turn
+const TEAR_CLUMP_MAX: int = 3 # Cells that come off together
+const TEAR_BOOST: float = 3.0 # Tearing against the old burn rate: a stock engine close up tears a tough rock cell about every second, on each lane
+const TEAR_SPEED: float = 260.0 # px/s a torn clump flies off at, down the plume (main engine, full thrust)
+const TEAR_SPREAD: float = 0.45 # rad, either side of the plume's axis
+const TEAR_SPIN: float = 6.0 # rad/s of tumble added to a torn clump
+const STARVED_RATIO: float = 0.5 # The tanks gave less than this share of a burn: the nozzle counts as starved (MainThrusterSound sputters)
+const GIMBAL_STREAMS: Array[AudioStream] = [
+	preload("res://Ship/Sounds/eng_vector_gimbal_01.wav"),
+	preload("res://Ship/Sounds/eng_vector_gimbal_02.wav"),
+	preload("res://Ship/Sounds/eng_vector_gimbal_03.wav"),
+]
+const GIMBAL_VOLUME_DB: float = -9.0
 
 @export var thrust_force: float = 400.0 # The hull's stock nozzle. A model scales it (set_model)
 @export var fuel_per_second: float = 0.2 # Burned at full strength
@@ -35,6 +54,12 @@ var _buckets: ReverserBuckets
 var _fx_rotation: float = 0.0 # The flame's own rotation in the hull scene; the gimbal turns it from there
 var _exhaust_shape := RectangleShape2D.new()
 var _exhaust_query := PhysicsShapeQueryParameters2D.new()
+var _plume_timer: float = 0.0
+var _tear_lane: int = 0
+var _impact_fx: PlumeImpactFX # Made the first time the flame hits rock
+var _is_fuel_starved: bool = false # Set by scale_strength, this physics frame
+var _gimbal_side: float = 0.0 # Which way the gimbal is heading: -1, 0 (straight) or 1
+var _gimbal_sound: SfxShot # Made the first time a gimballed nozzle swivels
 
 
 func _ready() -> void:
@@ -67,6 +92,29 @@ func _process(delta: float) -> void:
 func reset_strength() -> void:
 	current_strength = 0.0
 	reverse_strength = 0.0
+	_is_fuel_starved = false
+
+
+# True if the tanks couldn't feed this frame's burn (ShipMovement._limit_by_fuel).
+func is_fuel_starved() -> bool:
+	return _is_fuel_starved
+
+
+# ShipMovement gives the gimbal's target each frame. Each time it heads somewhere new (one side,
+# the other, back to straight), the servo whirrs.
+func set_gimbal_target(target: float) -> void:
+	var side := signf(target)
+
+	if side == _gimbal_side:
+		return
+
+	_gimbal_side = side
+
+	if _gimbal_sound == null:
+		_gimbal_sound = SfxShot.make(GIMBAL_STREAMS, GIMBAL_VOLUME_DB)
+		add_child(_gimbal_sound)
+
+	_gimbal_sound.play_take()
 
 
 func is_main() -> bool:
@@ -223,6 +271,9 @@ func get_fuel_needed(delta: float) -> float:
 
 # Used when the tanks can't cover every request: all thrusters weaken by the same ratio.
 func scale_strength(ratio: float) -> void:
+	if ratio < STARVED_RATIO and (current_strength > 0.0 or reverse_strength > 0.0):
+		_is_fuel_starved = true
+
 	current_strength *= clampf(ratio, 0.0, 1.0)
 	reverse_strength *= clampf(ratio, 0.0, 1.0)
 
@@ -253,20 +304,33 @@ func apply_thrust() -> void:
 		ship.apply_force(force, global_position - ship.global_position)
 
 
-# --- Hot exhaust
+# --- Exhaust
 
 
+# Every nozzle with a flame blows on what's in its plume. Hot exhaust only: an ion drive does nothing.
 func has_hot_exhaust() -> bool:
-	return model != null and model.hot_exhaust and is_main() and fx != null
+	return fx != null and (model == null or model.hot_exhaust)
 
 
-# Main engines: everything in the plume gets pushed away, and the first rock cells on its axis
-# slowly burn. The plume is the flame's own size (ThrusterFX.get_exhaust_length), so a bigger
-# flame reaches further. Weaker towards the tip.
+# Everything in the plume gets pushed away, and the rock it hits gets torn up: cells come off in
+# small clumps and fly away down the plume (_tear_cell), fast enough that chasing them isn't worth
+# it. Mining with the engines is a waste: the rock goes, the player keeps nothing.
+# Main engines push and tear at their model's rates; RCS nozzles at a share of them. The plume is
+# the flame's own size (ThrusterFX.get_exhaust_length), so a bigger flame reaches further. Weaker
+# towards the tip. Checked PLUME_INTERVAL apart, not every physics step: pushes go as impulses
+# for the time since the last check. Where the flame hits rock, PlumeImpactFX sprays sparks and dust.
 func apply_exhaust(delta: float) -> void:
+	_plume_timer += delta
+
 	if current_strength <= 0.0 or not has_hot_exhaust() or ship == null:
+		_plume_timer = minf(_plume_timer, PLUME_INTERVAL)
 		return
 
+	if _plume_timer < PLUME_INTERVAL:
+		return
+
+	var step := _plume_timer
+	_plume_timer = 0.0
 	var length := fx.get_exhaust_length(current_strength)
 	var half_width := fx.get_exhaust_half_width()
 
@@ -275,6 +339,7 @@ func apply_exhaust(delta: float) -> void:
 
 	var direction := -get_push_direction()
 	var start := global_position
+	var push_ratio := _get_push_ratio()
 	_exhaust_shape.size = Vector2(length, half_width * 2.0)
 	_exhaust_query.transform = Transform2D(direction.angle(), start + direction * length * 0.5)
 	_exhaust_query.exclude = [ship.get_rid()]
@@ -291,33 +356,91 @@ func apply_exhaust(delta: float) -> void:
 		pushed[body] = true
 		var along := clampf((body.global_position - start).dot(direction) / length, 0.0, 1.0)
 		var falloff := lerpf(1.0, EXHAUST_FAR_SHARE, along)
-		body.apply_central_force(direction * thrust_force * model.exhaust_push_ratio * current_strength * falloff)
+		body.apply_central_impulse(direction * thrust_force * push_ratio * current_strength * falloff * step)
 
 		if body is Asteroid:
 			rocks.append(body)
 
-	if not rocks.is_empty():
-		_burn_first_cell(rocks, start, direction * length, delta)
-
-
-func _burn_first_cell(rocks: Array[Asteroid], start: Vector2, reach: Vector2, delta: float) -> void:
-	var cell_hits := Asteroid.find_hits_on_ray_among(rocks, start, start + reach, 1)
-
-	if cell_hits.is_empty():
+	if rocks.is_empty():
 		return
 
-	var rock: Asteroid = cell_hits[0]["asteroid"]
-	var cell: Vector2i = cell_hits[0]["cell"]
+	_hit_rocks(rocks, start, direction, length, half_width, step)
 
+
+# The centre line finds where the flame splashes (for the look). The tearing moves across the
+# plume's width, one line per check, so a wide flame chews a wide face.
+func _hit_rocks(rocks: Array[Asteroid], start: Vector2, direction: Vector2, length: float, half_width: float, step: float) -> void:
+	var reach := direction * length
+	var center_hits := Asteroid.find_hits_on_ray_among(rocks, start, start + reach, 1)
+
+	if not center_hits.is_empty():
+		var rock: Asteroid = center_hits[0]["asteroid"]
+		var point := rock.get_cell_global_position(center_hits[0]["cell"])
+		var along := clampf((point - start).length() / length, 0.0, 1.0)
+		_get_impact_fx().show_hit(rock, point, direction, rock.get_cell_color(center_hits[0]["cell"]), current_strength * lerpf(1.0, EXHAUST_FAR_SHARE, along), is_main())
+
+	_tear_lane = (_tear_lane + 1) % TEAR_LANES.size()
+	var side := direction.orthogonal() * half_width * TEAR_LANES[_tear_lane]
+	var lane_hits := center_hits if is_zero_approx(TEAR_LANES[_tear_lane]) else Asteroid.find_hits_on_ray_among(rocks, start + side, start + side + reach, 1)
+
+	if not lane_hits.is_empty():
+		_tear_cell(lane_hits[0]["asteroid"], lane_hits[0]["cell"], start, direction, length, step)
+
+
+# Wears the cell down; once it gives, a clump of up to TEAR_CLUMP_MAX cells around it comes off
+# and flies away down the plume. Gems hold: the flame scours the rock off them but never takes them.
+# Torn wreck plating mangles the salvage in it, like a drill would (Asteroid.detach_cells).
+func _tear_cell(rock: Asteroid, cell: Vector2i, start: Vector2, direction: Vector2, length: float, step: float) -> void:
 	if CellMaterials.is_gem(rock.cells[cell]):
 		return
 
 	var point := rock.get_cell_global_position(cell)
-	var along := clampf((point - start).length() / reach.length(), 0.0, 1.0)
-	var burn := model.exhaust_burn_rate * current_strength * lerpf(1.0, EXHAUST_FAR_SHARE, along) * delta
+	var falloff := lerpf(1.0, EXHAUST_FAR_SHARE, clampf((point - start).length() / length, 0.0, 1.0))
+	var tear := _get_tear_rate() * current_strength * falloff * step * TEAR_LANES.size() # Each lane only gets every third check
 
-	if not rock.add_damage(cell, burn / rock.get_hardness(cell)):
+	if not rock.add_damage(cell, tear / rock.get_hardness(cell)):
 		return
 
-	Fx.spawn_vaporize(PackedVector2Array([point]), reach.normalized(), rock.get_cell_color(cell), rock.get_velocity_at(point))
-	rock.remove_cell(cell)
+	var color := rock.get_cell_color(cell)
+	var base_velocity := rock.get_velocity_at(point)
+	var size := randi_range(1, TEAR_CLUMP_MAX)
+	var part: Array[Vector2i] = []
+
+	for torn in rock.grow_part(cell, size):
+		if not CellMaterials.is_gem(rock.cells[torn]):
+			part.append(torn)
+
+	var speed := (TEAR_SPEED if is_main() else TEAR_SPEED * RCS_SHARE) * lerpf(0.7, 1.3, randf()) * lerpf(0.5, 1.0, current_strength * falloff)
+	var fling := direction.rotated(randf_range(-TEAR_SPREAD, TEAR_SPREAD)) * speed
+	var chunk := rock.detach_cells(part, base_velocity + fling, true)
+
+	if chunk != null:
+		chunk.angular_velocity += randf_range(-TEAR_SPIN, TEAR_SPIN)
+
+	Fx.spawn_vaporize(PackedVector2Array([point]), direction, color, base_velocity)
+
+
+func _get_push_ratio() -> float:
+	var ratio := model.exhaust_push_ratio if model != null else DEFAULT_PUSH_RATIO
+	return ratio if is_main() else ratio * RCS_SHARE
+
+
+# Hardness-1 cells torn per second at full thrust, at the nozzle.
+func _get_tear_rate() -> float:
+	var rate := (model.exhaust_burn_rate if model != null else DEFAULT_BURN_RATE) * EXHAUST_BURN_SCALE * TEAR_BOOST
+	return rate if is_main() else rate * RCS_SHARE
+
+
+func _get_impact_fx() -> PlumeImpactFX:
+	if _impact_fx == null:
+		_impact_fx = PlumeImpactFX.new()
+		_impact_fx.flame_color = _get_flame_color()
+		add_child(_impact_fx)
+
+	return _impact_fx
+
+
+func _get_flame_color() -> Color:
+	var flame := fx.material as ShaderMaterial if fx != null else null
+	var value: Variant = flame.get_shader_parameter(&"mid_color") if flame != null else null
+	return value if value is Color else Color(1.0, 0.55, 0.15)

@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://thnc2wc3r7mm"
+path="res://.godot/imported/tool_lance_fire_b.wav-5e9d590b86951a6f532bf494a1759a9c.sample"
+
+[deps]
+
+source_file="res://Claude outputs/sfx_lance_charges_v3/tool_lance_fire_b.wav"
+dest_files=["res://.godot/imported/tool_lance_fire_b.wav-5e9d590b86951a6f532bf494a1759a9c.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

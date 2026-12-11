@@ -6,12 +6,17 @@ extends Control
 #   them shrinks (CLOSING) or grows (OPENING), and an arrow for where the rock is going as seen
 #   from the ship.
 # - The rock being matched (F) keeps its brackets in yellow, tagged MATCH.
+# - An appraised wreck (AppraisalScanner) also lists its modules under the speeds: rooms, hardpoints,
+#   soft points, thrusters, computer, each with its condition, in its condition's colour.
 # Screen-space overlay like MapMarkers: lives in the HUD's CanvasLayer, reads the camera through
 # the viewport's canvas transform.
 
 const BRACKET_ARM: float = 7.0 # px, length of each corner's arms
 const BRACKET_MARGIN: float = 6.0 # px between the rock and its brackets
 const ARROW_HEAD := Vector2(6.0, 4.0) # Depth, half-width
+const KIND_ORDER: Array[int] = [ModuleCatalog.Kind.ROOM, ModuleCatalog.Kind.HARDPOINT, ModuleCatalog.Kind.SOFT_POINT, ModuleCatalog.Kind.MAIN_THRUSTER, ModuleCatalog.Kind.RCS_THRUSTER, ModuleCatalog.Kind.COMPUTER]
+const KIND_TAGS: Dictionary[int, String] = { ModuleCatalog.Kind.ROOM: "ROOM", ModuleCatalog.Kind.HARDPOINT: "HP", ModuleCatalog.Kind.SOFT_POINT: "SP", ModuleCatalog.Kind.MAIN_THRUSTER: "ENG", ModuleCatalog.Kind.RCS_THRUSTER: "RCS", ModuleCatalog.Kind.COMPUTER: "COMP" }
+const BROKEN_COLOR := Color(0.6, 0.6, 0.62) # Black would vanish on space: the readout greys the broken ones
 
 @export var computer: ShipComputer
 @export var pixels_per_meter: float = 1.0 # Keep equal to Cockpit.pixels_per_meter
@@ -23,6 +28,8 @@ const ARROW_HEAD := Vector2(6.0, 4.0) # Depth, half-width
 @export_group("Colors")
 @export var hover_color: Color = CockpitPalette.SCOPE
 @export var match_color: Color = CockpitPalette.YELLOW
+
+var _appraisal_cache: Dictionary = { "rock": 0, "count": -1, "lines": [] }
 
 
 func _ready() -> void:
@@ -72,10 +79,40 @@ func _draw_rock(rock: Asteroid, color: Color, title: String) -> void:
 		draw_string(font, at, line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
 		at.y += font_size + 2.0
 
+	if rock.salvage != null and rock.salvage.appraised:
+		at.y += 4.0
+
+		for entry: Array in _get_appraisal_lines(rock):
+			draw_string_outline(font, at, entry[0], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 4, CockpitPalette.SHADOW)
+			draw_string(font, at, entry[0], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, entry[1])
+			at.y += font_size + 2.0
+
 	if relative.length() >= min_arrow_speed:
 		var direction := canvas.basis_xform(relative).normalized()
 		var length := minf(relative.length() * arrow_scale, max_arrow_length)
 		_draw_arrow(bounds.get_center(), direction, length, color)
+
+
+# [text, colour] per module of an appraised wreck, by kind: "HP Drill 72%", "ROOM Ore bin BROKEN".
+# Worked out again when the rock's cells change (_appraisal_cache).
+func _get_appraisal_lines(rock: Asteroid) -> Array:
+	if _appraisal_cache.rock == rock.get_instance_id() and _appraisal_cache.count == rock.cells.size():
+		return _appraisal_cache.lines
+
+	var modules := rock.salvage.list_modules(rock, 0.0)
+	var lines: Array = [["%s WRECK · %d MODULE%s" % [rock.salvage.get_hull_name().to_upper(), modules.size(), "" if modules.size() == 1 else "S"], hover_color]]
+
+	for kind in KIND_ORDER:
+		for module in modules:
+			if int(module.kind) != kind:
+				continue
+
+			var color := WreckSalvage.get_condition_color(module.condition, module.complete)
+			var state := "%d%%" % roundi(float(module.condition) * 100.0) if module.complete else "BROKEN"
+			lines.append(["%s %s %s" % [KIND_TAGS[kind], module.name, state], color if module.complete else BROKEN_COLOR])
+
+	_appraisal_cache = { "rock": rock.get_instance_id(), "count": rock.cells.size(), "lines": lines }
+	return lines
 
 
 # The rock's collision rectangles, merged into one box in the rock's own space.

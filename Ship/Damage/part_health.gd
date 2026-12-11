@@ -9,6 +9,9 @@ extends RefCounted
 # - under BROKEN_RATIO of its points, 0: the part doesn't work at all;
 # - above, the share of points left (90% points = 90% thrust, charge speed, door speed...).
 #
+# Modules (hardpoints, soft points) start at their condition (ShipLoadout.conditions, set_condition)
+# instead of full points. Impacts no longer wear them (ShipDamage); a weld shop still repairs them.
+#
 # Each part creates its PartHealth on first use (get_part_health()), not in its declaration:
 # by then its toughness has been set, by the scene or by a subclass's _init().
 # A part only needs three methods for ShipDamage and the HUD to find it:
@@ -47,6 +50,12 @@ func wear(amount: float) -> void:
 		return
 
 	points = maxf(points - amount, 0.0)
+	changed.emit()
+
+
+# Starts the part at this share of its points: a worn module (ShipLoadout.conditions).
+func set_condition(condition: float) -> void:
+	points = max_points * clampf(condition, 0.0, 1.0)
 	changed.emit()
 
 

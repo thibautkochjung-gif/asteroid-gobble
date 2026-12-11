@@ -11,8 +11,17 @@ extends HardpointWeapon
 # The lance leaves with the ship's velocity at the muzzle (inertia), and kicks the ship back.
 # Aiming: the tube follows the mouse inside its arc (aim_arc_degrees) while the button is held.
 # A released lance waits for the tube to reach the mouse.
+# Sound: the shot is heard through the hull (FIRE_STREAMS, compressed air throwing the lance out
+# of a steel tube). The hit, the fuse and the blast belong to the lance (LanceRound).
 
 const TEXEL: float = 2.0
+const FIRE_STREAMS: Array[AudioStream] = [
+	preload("res://Ship/Sounds/tool_lance_fire_01.wav"),
+	preload("res://Ship/Sounds/tool_lance_fire_02.wav"),
+	preload("res://Ship/Sounds/tool_lance_fire_03.wav"),
+	preload("res://Ship/Sounds/tool_lance_fire_04.wav"),
+]
+const FIRE_VOLUME_DB: float = -2.0 # A player action: about as loud as the main engine (0 dB)
 
 @export var muzzle_speed: float = 900.0 # px/s, relative to the ship
 @export var max_range: float = 800.0 # Also the preview length
@@ -45,6 +54,7 @@ var stock: int = 0
 var is_aiming: bool = false
 
 var _fire_queued: bool = false # Released before the tube reached the mouse: fires when it does
+var _fire_sound: SfxShot
 
 @onready var preview: Line2D = $Muzzle/Preview
 @onready var reload_timer: Timer = $ReloadTimer
@@ -55,6 +65,8 @@ func _ready() -> void:
 	preview.visible = false
 	preview.width = preview_width
 	reload_timer.one_shot = true
+	_fire_sound = SfxShot.make(FIRE_STREAMS, FIRE_VOLUME_DB)
+	add_child(_fire_sound)
 
 
 func _process(delta: float) -> void:
@@ -145,6 +157,7 @@ func _fire() -> void:
 	lance.rotation = get_forward().angle()
 
 	ship.apply_impulse(-get_forward() * muzzle_speed * lance_mass, muzzle.global_position - ship.global_position)
+	_fire_sound.play_take()
 	stock -= 1
 	reload_timer.start(reload_time / maxf(get_performance(), PartHealth.BROKEN_RATIO))
 	message.emit("lance away, %d left" % stock)

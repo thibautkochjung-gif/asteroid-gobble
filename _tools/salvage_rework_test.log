@@ -1,0 +1,52 @@
+beam true, appraiser true (performance 0.50)
+wreck The Bucket, Dark, 676 cells
+  module Ore bin kind 0 type 4: 47%, whole true, units 66, value 0, quote 103
+  module Fuel tank kind 0 type 2: 37%, whole true, units 66, value 0, quote 81
+  module Drill kind 1 type 1: 56%, whole true, units 0, value 0, quote 538
+  module Ammo box kind 2 type 12: 21%, whole true, units 0, value 0, quote 134
+  module Flares kind 2 type 9: 76%, whole true, units 0, value 0, quote 304
+  module Vector main engine kind 4 type 6: 33%, whole true, units 0, value 6300, quote 2079
+  module Plated RCS thruster kind 5 type 8: 62%, whole true, units 0, value 472, quote 293
+  module Plated RCS thruster kind 5 type 8: 76%, whole true, units 0, value 472, quote 359
+  module Plated RCS thruster kind 5 type 8: 61%, whole true, units 0, value 472, quote 288
+  module Plated RCS thruster kind 5 type 8: 24%, whole true, units 0, value 472, quote 113
+  module Plated RCS thruster kind 5 type 8: 79%, whole true, units 0, value 472, quote 373
+  module Plated RCS thruster kind 5 type 8: 75%, whole true, units 0, value 472, quote 354
+  module Basic computer kind 3 type 0: 63%, whole true, units 0, value 0, quote 504
+  scanning true, progress [0.00833333333333], muzzle (116.0, 36.0), forward (1.0, 0.0), wreck at (316.0, 36.0)
+  scanning true, progress [0.425], muzzle (116.0, 36.0), forward (1.0, 0.0), wreck at (316.0, 36.0)
+  appraiser: Appraised: the bucket wreck
+  scanning true, progress [], muzzle (116.0, 36.0), forward (1.0, 0.0), wreck at (316.0, 36.0)
+appraised: true, in group: true
+  beam: Parting beam: vector main engine free (33%)
+piece: 654 cells, whole module true, 12 modules, rest { 3: 39.2000000000003, 19: 1.0, 22: 3.0, 24: 3.0 }
+piece: 8 cells, whole module true, 1 modules, rest {  }
+piece: 1 cells, whole module false, 0 modules, rest { 22: 1.0 }
+3 pieces
+  Ore bin -> equipment
+  Fuel tank -> equipment
+  Drill -> spares
+  Ammo box -> spares
+  Flares -> spares
+  Plated RCS thruster -> locker
+  Plated RCS thruster -> locker
+  Plated RCS thruster -> locker
+  Plated RCS thruster -> locker
+  Plated RCS thruster -> locker
+  Plated RCS thruster -> locker
+  Basic computer -> spares
+  Vector main engine -> locker
+spares { "1:7": [1.0], "2:2": [1.0], "2:8": [1.0], "3:0": [1.0, 0.62999999523163], "1:1": [0.56000000238419], "2:12": [0.20999999344349], "2:9": [0.75999999046326] }
+equipment { 4: { "units": 66, "condition": 0.46999999880791 }, 2: { "units": 66, "condition": 0.37000000476837 } }
+locker: Plated RCS thruster quote 293, disassembly { 20: 0.25324615579385, 21: 0.14160000108903, 22: 0.29929091139273, 3: 3.65800002813339, 4: 1.22908800945282, 5: 0.219480001688 }
+locker: Plated RCS thruster quote 359, disassembly { 20: 0.31043076533538, 21: 0.17357419137032, 22: 0.36687272266908, 3: 4.48399994373322, 4: 1.50662398109436, 5: 0.26903999662399 }
+locker: Plated RCS thruster quote 288, disassembly { 20: 0.24916154430463, 21: 0.13931613229936, 22: 0.29446364326911, 3: 3.59900008440018, 4: 1.20926402835846, 5: 0.21594000506401 }
+locker: Plated RCS thruster quote 113, disassembly { 20: 0.09803076703961, 21: 0.05481290200064, 22: 0.11585454286499, 3: 1.41599996834993, 4: 0.47577598936558, 5: 0.084959998101 }
+locker: Plated RCS thruster quote 373, disassembly { 20: 0.32268462414925, 21: 0.18042581135227, 22: 0.38135455581275, 3: 4.66100012660027, 4: 1.56609604253769, 5: 0.27966000759602 }
+locker: Plated RCS thruster quote 354, disassembly { 20: 0.30634615384615, 21: 0.17129032258065, 22: 0.36204545454545, 3: 4.425, 4: 1.4868, 5: 0.2655 }
+locker: Vector main engine quote 2079, disassembly { 20: 1.7991346868758, 21: 1.00596778190905, 22: 2.12625008448958, 3: 25.9875010326505, 4: 8.73180034697056, 5: 1.55925006195903 }
+equipment 4: sell 103, disassembly quote 82
+equipment 2: sell 81, disassembly quote 64
+room units slot 0: 234, fit cost ore bin: 700
+drill spare disassembly at 50%: { 23: 0.675, 24: 0.79411764705882, 25: 0.32142857142857, 3: 7.5, 4: 2.52, 5: 0.45 }
+module repair cost now: 0

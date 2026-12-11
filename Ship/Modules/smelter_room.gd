@@ -54,8 +54,22 @@ extends Room
 # What to smelt (ship menu, Modules tab): the player can untick materials (skipped_materials).
 # A chunk with even one cell of a skipped material is turned away (fits_chunk), so it counts as too
 # big and the grinder breaks it down: the pieces made only of ticked materials come back here, the
-# rest go where loose cells go (ShipRooms.store_loose_cell). Untick water ice to feed an ice still.
+# rest go where loose cells go (ShipRooms.store_loose_cell).
 # Goes by what the cells really are, seen or not, like the grinder's triage.
+#
+# Water: smelting takes water. A tank runs along one side of the room, beside the chamber, and the
+# furnace draws from it: one ice cell's worth for every cells_per_ice cells melted (rock, ore and
+# salvage alike). With the tank dry, nothing melts. The pool already molten still refines (its
+# water is spent). Water ice itself is never smelted: a chunk with an ice cell in it is turned away.
+# Where the water comes from (only while filling is on: ship menu, Modules tab, fills_reservoir):
+# - The mouth first. A chunk made only of ice goes straight into the tank if there's room for all
+#   of it (ShipRooms.find_receiver_for asks the tanks before anything else). Loose ice cells (the
+#   grinder's mill) come here before an ice still or an ore bin (ShipRooms.store_loose_cell).
+# - Then the ore bins: when the tank gets down to its last ice cell, it takes one from the bins.
+# A full tank (or filling off) takes nothing: the ice goes on to its other uses (ice still, ore bins
+# for steam thrusters and selling), or out as dust if there's none (Grinder.is_discarded).
+# The tank holds enough water for reservoir_pools full pools. It starts every run empty: rooms are
+# built fresh at undock, and the water isn't saved.
 
 const WALL_LAYER: int = 1
 const CHUNK_LAYER: int = 2
@@ -67,6 +81,9 @@ const CHUNK_LAYER: int = 2
 @export_range(0.0, 1.0) var rock_trace_yield: float = 0.1 # Ore units from a rock cell. An ore cell gives 1
 @export_range(0.05, 1.0) var liquid_volume: float = 0.5 # Room a melted cell takes, as a share of a solid one
 @export_range(0.1, 0.95) var max_pool_share: float = 0.9 # Deepest the pool gets, as a share of the chamber's length
+@export_range(1.0, 100.0) var cells_per_ice: float = 10.0 # Cells melted per ice cell of water
+@export_range(0.1, 10.0) var reservoir_pools: float = 1.5 # The tank holds water for this many full pools
+@export var min_reservoir_cells: float = 4.0 # Ice cells. Smallest tank, whatever the room's size
 
 @export_group("Chamber")
 @export var wall_thickness: float = 8.0
@@ -87,6 +104,11 @@ const CHUNK_LAYER: int = 2
 @export var melt_cold_color: Color = Color(0.3, 0.12, 0.08) # The pool while the furnace is off
 @export var melt_hot_color: Color = Color(1.0, 0.55, 0.15)
 @export var melt_surface_color: Color = Color(1.0, 0.85, 0.5)
+@export var tank_color: Color = Color(0.2, 0.24, 0.28)
+@export var tank_water_color: Color = Color(0.3, 0.55, 0.78)
+@export var tank_surface_color: Color = Color(0.62, 0.85, 1.0)
+@export var tank_mark_color: Color = Color(0.5, 0.56, 0.6)
+@export var tank_dry_color: Color = Color(0.85, 0.25, 0.15) # The tank's rim blinks this while the furnace waits for water
 
 @export_group("Melting look")
 @export var heat_reach: float = 12.0 # px. Cells closer than this to the pool heat up toward white
@@ -101,6 +123,9 @@ var incoming: CarriedChunk # On the conveyor, heading for the entry spot
 var heat: float = 0.0 # 0..1
 var is_working: bool = false
 var skipped_materials: Array[int] = [] # CellMaterials.Id the smelter turns away. Saved in the settings
+var water: float = 0.0 # In ice cells. Empty at every undock
+var fills_reservoir: bool = true # The tank takes ice. Saved in the settings
+var tank: Rect2 # The water tank, along the chamber's -y side. Set in _ready
 
 var _melt_progress: float = 0.0 # 0..1 toward the next cell
 var _pool_volume: float = 0.0 # Molten cells waiting to be refined
@@ -120,12 +145,18 @@ var _last_ship_velocity: Vector2 = Vector2.ZERO
 
 func _ready() -> void:
 	super._ready()
+	melt_rate *= maxf(get_performance(), 0.001) # Worn: slower. Never exactly 0: rates divide
+	refine_rate *= get_performance()
 	var inner := get_inner_rect()
-	chamber = Rect2(inner.position.x + TEXEL, inner.position.y, inner.size.x - TEXEL, inner.size.y)
+	var tank_width := clampf(snap_texel(inner.size.y * 0.15), TEXEL * 2.0, TEXEL * 4.0)
+	tank = Rect2(inner.position.x + TEXEL, inner.position.y, inner.size.x - TEXEL, tank_width)
+	var chamber_top := tank.end.y + TEXEL # One texel of wall between the tank and the chamber
+	chamber = Rect2(inner.position.x + TEXEL, chamber_top, inner.size.x - TEXEL, inner.end.y - chamber_top)
 	_build_interior()
 
 
 func _physics_process(delta: float) -> void:
+	_draw_water_from_bins()
 	var is_feeding := _update_incoming(delta)
 	_apply_forces(delta)
 	var is_melting := _melt_chunks(delta)
@@ -137,13 +168,14 @@ func _physics_process(delta: float) -> void:
 	_notify_if_count_changed()
 	_time += delta
 
-	if not chunks.is_empty() or _pool_volume > 0.0 or not _drips.is_empty() or not _splashes.is_empty():
+	if not chunks.is_empty() or _pool_volume > 0.0 or not _drips.is_empty() or not _splashes.is_empty() or is_waiting_for_water():
 		queue_redraw()
 
 
 func _draw_contents() -> void:
 	_draw_rollers()
 	_draw_furnace()
+	_draw_tank()
 	_draw_pool()
 
 	var glow := 0.65 + 0.35 * heat
@@ -217,7 +249,12 @@ func takes_chunks() -> bool:
 
 # True if the chunk could go in an empty chamber, at its current angle. Ignores what's inside.
 # Never a chunk with a gem in it: gems go to a specimen room whole.
+# A chunk made only of ice goes to the tank instead, if it fits in the room left there (not an empty
+# tank: a full one must turn the ice away, so it goes on to its other uses).
 func fits_chunk(asteroid: Asteroid) -> bool:
+	if is_all_ice(asteroid):
+		return asteroid.cells.size() <= get_free_water()
+
 	if asteroid.has_gem_cells() or _has_skipped_cells(asteroid):
 		return false
 
@@ -227,6 +264,9 @@ func fits_chunk(asteroid: Asteroid) -> bool:
 # Room is counted in liquid form: what's in the pool, plus everything solid inside and on the
 # conveyor as if it were already melted.
 func can_accept_chunk(asteroid: Asteroid) -> bool:
+	if is_all_ice(asteroid):
+		return fits_chunk(asteroid)
+
 	if incoming != null or not fits_chunk(asteroid):
 		return false
 
@@ -240,6 +280,13 @@ func can_accept_chunk(asteroid: Asteroid) -> bool:
 func receive_chunk(asteroid: Asteroid) -> bool:
 	if not can_accept_chunk(asteroid):
 		return false
+
+	if is_all_ice(asteroid):
+		water += asteroid.cells.size()
+		asteroid.remove_from_group(Asteroid.GROUP) # No more laser hits or second capture this frame
+		asteroid.queue_free()
+		contents_changed.emit()
+		return true
 
 	var footprint := _get_footprint(asteroid)
 	var entry := _find_entry(footprint)
@@ -269,30 +316,98 @@ func get_fill_ratio() -> float:
 
 
 func get_settings() -> Dictionary:
-	return { "skipped": skipped_materials }
+	return { "skipped": skipped_materials, "fill_water": fills_reservoir }
 
 
 func apply_settings(settings: Dictionary) -> void:
 	super(settings)
 	skipped_materials.clear()
+	fills_reservoir = settings.get("fill_water", true)
 
 	for id in settings.get("skipped", []):
-		skipped_materials.append(int(id)) # JSON gives floats back
+		if int(id) != CellMaterials.Id.WATER_ICE: # Saves from before water: ice is never smelted now
+			skipped_materials.append(int(id)) # JSON gives floats back
 
 
+# Never water ice: it's what the furnace runs on, not something to smelt.
 func accepts_material(material_id: int) -> bool:
-	return not skipped_materials.has(material_id)
+	return material_id != CellMaterials.Id.WATER_ICE and not skipped_materials.has(material_id)
 
 
 func _has_skipped_cells(asteroid: Asteroid) -> bool:
-	if skipped_materials.is_empty():
-		return false
-
 	for cell in asteroid.cells:
-		if skipped_materials.has(asteroid.cells[cell]):
+		if not accepts_material(asteroid.cells[cell]):
 			return true
 
 	return false
+
+
+# --- Water (the tank)
+
+
+# In ice cells. Scales with the pool, so a bigger smelter has a bigger tank.
+func get_reservoir_capacity() -> float:
+	return maxf(ceilf(_get_pool_capacity() / cells_per_ice * reservoir_pools), min_reservoir_cells)
+
+
+# Ice cells the tank would take right now. 0 while filling is off, or if the room is broken.
+func get_free_water() -> float:
+	if not fills_reservoir or get_performance() <= 0.0:
+		return 0.0
+
+	return maxf(floorf(get_reservoir_capacity() - water + 0.001), 0.0)
+
+
+func wants_water() -> bool:
+	return get_free_water() >= 1.0
+
+
+# A loose ice cell (ShipRooms.store_loose_cell). False if the tank is full or not filling.
+func store_water_cell() -> bool:
+	if not wants_water():
+		return false
+
+	water += 1.0
+	contents_changed.emit()
+	return true
+
+
+# Tops the tank up, as if the player had brought ice. For the mechanic's demos.
+func fill_water() -> void:
+	water = get_reservoir_capacity()
+	contents_changed.emit()
+
+
+func get_water_ratio() -> float:
+	return clampf(water / get_reservoir_capacity(), 0.0, 1.0)
+
+
+static func is_all_ice(asteroid: Asteroid) -> bool:
+	for cell in asteroid.cells:
+		if asteroid.cells[cell] != CellMaterials.Id.WATER_ICE:
+			return false
+
+	return not asteroid.cells.is_empty()
+
+
+# Enough water for one more cell.
+func _has_water() -> bool:
+	return water >= 1.0 / cells_per_ice - 0.0001
+
+
+# Something waits to melt and the tank is dry.
+func is_waiting_for_water() -> bool:
+	return not _has_water() and (not chunks.is_empty() or incoming != null)
+
+
+# The bins come after the mouth: the tank only draws on them for its last ice cell.
+func _draw_water_from_bins() -> void:
+	if water >= 1.0 or not wants_water() or ship_rooms == null:
+		return
+
+	if ship_rooms.take_ore_bin_material(ShipRooms.ICE_IDS, 1):
+		water += 1.0
+		contents_changed.emit()
 
 
 # Centre of the pile, each chunk weighted by its cell count. Room centre when empty.
@@ -313,7 +428,18 @@ func get_contents_center() -> Vector2:
 
 func get_status_text() -> String:
 	var state := "smelting" if is_working else "idle"
-	return "%d cells, melt %d%%, %s" % [get_cells(), roundi(get_pool_ratio() * 100.0), state]
+
+	if is_waiting_for_water():
+		state = "no water"
+
+	return "%d cells, melt %d%%, water %d / %d, %s" % [get_cells(), roundi(get_pool_ratio() * 100.0), floori(water), roundi(get_reservoir_capacity()), state]
+
+
+func get_terminal_line() -> String:
+	if is_waiting_for_water():
+		return "SMELTER NO WATER"
+
+	return ""
 
 
 func clear_contents() -> void:
@@ -331,6 +457,7 @@ func clear_contents() -> void:
 	_melt_progress = 0.0
 	_pool_volume = 0.0
 	_pool_ore.clear()
+	water = 0.0
 	_drips.clear()
 	_splashes.clear()
 	_update_furnace_wall()
@@ -545,7 +672,7 @@ func _stop_feeding() -> void:
 # Melts the cells of the chunk on the conveyor that reach the pool, at melt_rate. Same choice of
 # cells as for the chunks in the chamber (see _find_cell_at_surface).
 func _feed(delta: float) -> bool:
-	if _is_pool_full() or _find_carried_cell_at_surface() == Vector2i.MAX:
+	if _is_pool_full() or not _has_water() or _find_carried_cell_at_surface() == Vector2i.MAX:
 		return false
 
 	_feed_progress += melt_rate * delta
@@ -554,7 +681,7 @@ func _feed(delta: float) -> bool:
 		_feed_progress -= 1.0
 		var cell := _find_carried_cell_at_surface()
 
-		if cell == Vector2i.MAX or _is_pool_full():
+		if cell == Vector2i.MAX or _is_pool_full() or not _has_water():
 			_feed_progress = 0.0
 			break
 
@@ -597,9 +724,7 @@ func _get_carried_cell_center(cell: Vector2i) -> Vector2:
 # Same as _melt, for a cell of the chunk on the conveyor. Frees the chunk once it's all melted.
 func _melt_carried(cell: Vector2i) -> void:
 	var material_id: int = incoming.cells[cell]
-	var ore_id := material_id if CellMaterials.is_ore(material_id) else incoming.ore_type
-	_pool_ore[ore_id] = _pool_ore.get(ore_id, 0.0) + _get_yield(material_id)
-	_pool_volume += 1.0
+	_add_to_pool(material_id, incoming.ore_type)
 
 	var look := CellMaterials.get_display_id(material_id, incoming.revealed_ore.has(cell))
 	var color := CellMaterials.get_material(look).color.lerp(core_color, 0.7)
@@ -682,7 +807,7 @@ func _melt_chunks(delta: float) -> bool:
 
 	var target := _find_cell_at_surface()
 
-	if target.is_empty() or _is_pool_full():
+	if target.is_empty() or _is_pool_full() or not _has_water():
 		return false
 
 	_melt_progress += melt_rate * delta
@@ -692,7 +817,7 @@ func _melt_chunks(delta: float) -> bool:
 		_melt(target["chunk"], target["cell"])
 		target = _find_cell_at_surface()
 
-		if target.is_empty() or _is_pool_full():
+		if target.is_empty() or _is_pool_full() or not _has_water():
 			_melt_progress = 0.0
 			break
 
@@ -728,9 +853,7 @@ func _find_cell_at_surface() -> Dictionary:
 # The cell joins the pool, with the ore it will give once refined.
 func _melt(chunk: SmelterChunk, cell: Vector2i) -> void:
 	var material_id: int = chunk.cells[cell]
-	var ore_id := material_id if CellMaterials.is_ore(material_id) else chunk.ore_type
-	_pool_ore[ore_id] = _pool_ore.get(ore_id, 0.0) + _get_yield(material_id)
-	_pool_volume += 1.0
+	_add_to_pool(material_id, chunk.ore_type)
 
 	var look := CellMaterials.get_display_id(material_id, chunk.revealed_ore.has(cell))
 	var color := CellMaterials.get_material(look).color.lerp(core_color, 0.7)
@@ -744,15 +867,31 @@ func _melt(chunk: SmelterChunk, cell: Vector2i) -> void:
 
 
 # A loose cell poured straight into the pool, already broken up (ShipRooms.store_loose_cell).
-# False if the pool is full or the smelter turns this material away.
+# False if the pool is full, the tank is dry or the smelter turns this material away.
 func pour_cell(material_id: int, ore_type: int) -> bool:
-	if _is_pool_full() or CellMaterials.is_gem(material_id) or not accepts_material(material_id):
+	if _is_pool_full() or not _has_water() or CellMaterials.is_gem(material_id) or not accepts_material(material_id):
 		return false
+
+	_add_to_pool(material_id, ore_type)
+	return true
+
+
+# One cell melted into the pool. Ore gives its own ore, rock traces of its rock's ore, and salvage
+# melts down "for parts": a few metals, worth less than the part (CellMaterials.get_parts_yield).
+func _add_to_pool(material_id: int, ore_type: int) -> void:
+	_pool_volume += 1.0
+	water = maxf(water - 1.0 / cells_per_ice, 0.0)
+
+	if CellMaterials.is_salvage(material_id):
+		var metals := CellMaterials.get_parts_yield(material_id)
+
+		for metal in metals:
+			_pool_ore[metal] = _pool_ore.get(metal, 0.0) + metals[metal]
+
+		return
 
 	var ore_id := material_id if CellMaterials.is_ore(material_id) else ore_type
 	_pool_ore[ore_id] = _pool_ore.get(ore_id, 0.0) + _get_yield(material_id)
-	_pool_volume += 1.0
-	return true
 
 
 # Ore units a cell of this material gives once refined.
@@ -982,6 +1121,29 @@ func _draw_pool() -> void:
 				draw_rect(Rect2(bubble_x, y, TEXEL, row_height), core_color)
 
 		y += TEXEL
+
+
+# The water tank along the chamber's side. The water fills it from the back, like the pool, so its
+# length reads as the level. Marks at each quarter on the tank, a feed pipe at the back into the
+# furnace. Dry with something waiting to melt: the rim blinks.
+func _draw_tank() -> void:
+	draw_rect(tank, tank_color)
+	var inside := tank.grow(-TEXEL * 0.5)
+	var level := snap_texel(inside.size.x * get_water_ratio())
+
+	if level >= TEXEL:
+		draw_rect(Rect2(inside.position, Vector2(level - TEXEL, inside.size.y)), tank_water_color)
+		var shimmer := sin(_time * 2.0) * 0.5 + 0.5
+		draw_rect(Rect2(inside.position.x + level - TEXEL, inside.position.y, TEXEL, inside.size.y), tank_water_color.lerp(tank_surface_color, 0.6 + 0.4 * shimmer))
+
+	for quarter in [0.25, 0.5, 0.75]:
+		var x := inside.position.x + snap_texel(inside.size.x * quarter)
+		draw_rect(Rect2(x, tank.position.y, TEXEL * 0.5, TEXEL * 0.5), tank_mark_color)
+
+	draw_rect(Rect2(tank.position.x - TEXEL, tank.end.y - TEXEL, TEXEL, TEXEL * 2.0), tank_mark_color) # Feed pipe
+
+	if is_waiting_for_water() and int(_time * 3.0) % 2 == 0:
+		draw_rect(tank, tank_dry_color, false, 1.0)
 
 
 # The furnace grate along the back wall: dark when cold, glowing when hot.

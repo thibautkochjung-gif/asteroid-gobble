@@ -9,8 +9,12 @@ extends SoftPoint
 #   (next to a beacon) and come back for it.
 # Touch the canister gently to take it back: its contents go back into the rooms, as much as
 # fits. What doesn't fit stays in the canister, on the rack, where its weight counts.
-# A rack only takes back its own kind of canister.
+# A rack only takes back its own kind of canister. The hold takes canisters in too (Hangar): the
+# grinder's intake unpacks them, each cell where loose cells go (ShipRooms.store_loose_cell).
 # A tap with cargo still in the stowed canister throws that cargo out with it.
+# The ore canister is extra storage while it's on its rack (is_ore_storage): once the ore bins are
+# full, ShipRooms puts raw cells in it, and counts them with the bins (cells, capacity, value at
+# docking, the ship menu). The ingot canister only fills when tapped.
 #
 # Contents are a dictionary of amounts (see CargoCanister): ore id -> units for ingots,
 # Vector2i(material, ore it counts as) -> cells for raw cells, the same entries as OreBinRoom.
@@ -23,8 +27,11 @@ extends SoftPoint
 @export_group("Look")
 @export var liquid_color: Color = Color(0.8, 0.72, 0.56) # Also the colour of the raw cells in the ore canister
 
+const ROCK_TRACE_YIELD: float = 0.1 # Ore canister cells sell like ore bin cells: keep equal to OreBinRoom.rock_trace_yield
+const GEM_GRIT_YIELD: float = 0.3 # Keep equal to OreBinRoom.gem_grit_yield
+
 var has_canister: bool = true
-var stowed: Dictionary = {} # Cargo left in the canister on the rack. Same keys as CargoCanister.contents
+var stowed: Dictionary = {} # Cargo in the canister on the rack. Same keys as CargoCanister.contents
 
 
 func _init() -> void:
@@ -140,13 +147,130 @@ func _store_in_rooms(contents: Dictionary) -> Dictionary:
 		else:
 			var entry: Vector2i = key
 
-			while stored < amount and soft_points.rooms.store_ore_cell(entry.x, entry.y):
+			while stored < amount and soft_points.rooms.store_loose_cell(entry.x, entry.y):
 				stored += 1.0
 
 		if amount - stored > 0.001:
 			left[key] = amount - stored
 
 	return left
+
+
+# --- Extra storage (the ore canister, on its rack)
+
+
+func is_ore_storage() -> bool:
+	return cargo == CargoCanister.Cargo.ORE and has_canister
+
+
+func get_capacity_cells() -> int:
+	return floori(capacity) if is_ore_storage() else 0
+
+
+func get_stowed_cells() -> int:
+	return roundi(CargoCanister.count(stowed)) if is_ore_storage() else 0
+
+
+func get_free_cells() -> int:
+	return maxi(get_capacity_cells() - get_stowed_cells(), 0)
+
+
+# One raw cell, as an ore bin stores it (OreBinRoom.store_cell). False if full or not on the rack.
+func store_cell(material_id: int, ore_type: int) -> bool:
+	if get_free_cells() <= 0:
+		return false
+
+	var counts_as := material_id if CellMaterials.is_ore(material_id) or CellMaterials.is_gem(material_id) else ore_type
+	var key := Vector2i(material_id, counts_as)
+	stowed[key] = stowed.get(key, 0.0) + 1.0
+	queue_redraw()
+	return true
+
+
+# What the stowed cells sell for, by the ore bin's rules (OreBinRoom.get_ore_value).
+func get_ore_value() -> Dictionary[int, float]:
+	var value: Dictionary[int, float] = {}
+
+	if not is_ore_storage():
+		return value
+
+	var keeps_rock := GameState.factories.keeps_rock
+
+	for key in stowed:
+		var entry: Vector2i = key
+		var cells: float = stowed[key]
+
+		if keeps_rock and CellMaterials.is_rock(entry.x):
+			value[entry.x] = value.get(entry.x, 0.0) + cells
+		else:
+			value[entry.y] = value.get(entry.y, 0.0) + cells * _get_cell_units(entry.x)
+
+	return value
+
+
+func get_cells_by_material() -> Dictionary[int, int]:
+	var counts: Dictionary[int, int] = {}
+
+	if not is_ore_storage():
+		return counts
+
+	for key in stowed:
+		var entry: Vector2i = key
+		counts[entry.x] = counts.get(entry.x, 0) + roundi(stowed[key])
+
+	return counts
+
+
+func count_material(material_ids: Array[int]) -> int:
+	var total := 0
+	var counts := get_cells_by_material()
+
+	for material_id in material_ids:
+		total += counts.get(material_id, 0)
+
+	return total
+
+
+# Takes up to max_cells of these materials out. Returns how many.
+func take_material(material_ids: Array[int], max_cells: int) -> int:
+	if not is_ore_storage():
+		return 0
+
+	var taken := 0
+
+	for key in stowed.keys():
+		var entry: Vector2i = key
+
+		if taken >= max_cells or not material_ids.has(entry.x):
+			continue
+
+		var cells := mini(roundi(stowed[key]), max_cells - taken)
+		taken += cells
+		stowed[key] -= cells
+
+		if stowed[key] < 0.5:
+			stowed.erase(key)
+
+	if taken > 0:
+		queue_redraw()
+
+	return taken
+
+
+# Throws out every stowed cell of this material (ship menu). Returns how many.
+func remove_material(material_id: int) -> int:
+	var material_ids: Array[int] = [material_id]
+	return take_material(material_ids, get_stowed_cells())
+
+
+func _get_cell_units(material_id: int) -> float:
+	if CellMaterials.is_ore(material_id):
+		return 1.0
+
+	if CellMaterials.is_gem(material_id):
+		return GEM_GRIT_YIELD
+
+	return ROCK_TRACE_YIELD
 
 
 func _get_unit_name() -> String:

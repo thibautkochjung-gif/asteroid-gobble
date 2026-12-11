@@ -26,7 +26,7 @@ func _ready() -> void:
 	await _seconds(1.5)
 	_write("planted %d, camera zoom %s" % [rack._get_planted().size(), camera.zoom])
 	await _game_shot("charge_fx_before")
-	rack._on_hold_started()
+	rack.detonate() # Straight to the blast: the hold adds the signal beep first
 	var biggest_offset := 0.0
 
 	for frame in 60:

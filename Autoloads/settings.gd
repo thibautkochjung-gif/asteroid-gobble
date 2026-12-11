@@ -35,6 +35,7 @@ const DEFAULTS := {
 	&"reduce_flashing": ["accessibility", false],
 	&"color_filter": ["accessibility", ColorFilter.OFF],
 	&"game_speed": ["accessibility", 1.0],
+	&"tips": ["accessibility", true],
 }
 const BUSES := { &"master_volume": &"Master", &"music_volume": &"Music", &"sfx_volume": &"SFX" }
 
@@ -49,13 +50,16 @@ var camera_lean: bool = true # The view leans toward the mouse
 var reduce_flashing: bool = false # No fast flicker or blinking alerts
 var color_filter: ColorFilter = ColorFilter.OFF
 var game_speed: float = 1.0 # Engine.time_scale in the field
+var tips: bool = true # One-off tips in the field and first-visit cards at the station (FieldTips, HubGuide)
 
 var _filter: ColorRect
+var _fonts: Array[Font] = [] # Tuned by UiFonts. Held so the tuned resources stay loaded
 var _filter_material := ShaderMaterial.new()
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_fonts = UiFonts.tune()
 	Keybinds.capture_defaults()
 	_build_filter()
 	var saved := _load()

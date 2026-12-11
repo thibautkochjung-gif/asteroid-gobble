@@ -143,10 +143,18 @@ func _fire() -> void:
 		cloud_velocity = first_asteroid.get_velocity_at(first_point) # Before removal
 		dust_color = first_asteroid.get_cell_color(vaporized[0]["cell"])
 
+	var cut_rocks: Array[Asteroid] = []
+
 	for hit in vaporized:
 		var asteroid: Asteroid = hit["asteroid"]
 		vaporized_points.append(asteroid.get_cell_global_position(hit["cell"])) # Before removal
 		asteroid.remove_cell(hit["cell"])
+
+		if not cut_rocks.has(asteroid):
+			cut_rocks.append(asteroid)
+
+	if not cut_rocks.is_empty():
+		note_cut(cut_rocks)
 
 	Fx.spawn_vaporize(vaporized_points, get_forward(), dust_color, cloud_velocity)
 

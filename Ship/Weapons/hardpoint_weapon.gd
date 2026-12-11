@@ -26,9 +26,15 @@ enum Type {
 	HEAVY_TRACTOR_BEAM,
 	SMART_TRACTOR_BEAM,
 	BREACHING_LANCE,
-	DEFLECTOR_PROW,
+	DEFLECTOR_PROW, # Retired: the deflector prow is a soft point now (SoftPoint.Type.DEFLECTOR_PROW). Kept for the numbers
 	DISCOMBOBULATOR,
 	RAM_DOORS,
+	PARTING_BEAM,
+	GAS_STRAW,
+	PUMP_STRAW,
+	SIPHON_HARPOON,
+	TAPROOT_SIPHON,
+	APPRAISAL_SCANNER,
 } # New types go at the end: scenes store them as numbers
 
 const TYPE_NAMES := {
@@ -48,6 +54,12 @@ const TYPE_NAMES := {
 	Type.DEFLECTOR_PROW: "Deflector prow",
 	Type.DISCOMBOBULATOR: "Discombobulator",
 	Type.RAM_DOORS: "Ram doors",
+	Type.PARTING_BEAM: "Parting beam",
+	Type.GAS_STRAW: "Gas straw",
+	Type.PUMP_STRAW: "Pump straw",
+	Type.SIPHON_HARPOON: "Siphon harpoon",
+	Type.TAPROOT_SIPHON: "Taproot siphon",
+	Type.APPRAISAL_SCANNER: "Appraisal scanner",
 }
 
 # Shared by every weapon that has a second function (tractor push/pull, net tow).
@@ -67,6 +79,9 @@ var ammo_source: ShipHardpoints # Set by ShipHardpoints. null = unlimited ammo (
 var settings_key: String = "" # Set by ShipHardpoints: where the ship menu saves this weapon's settings (ShipLoadout.module_settings)
 var toughness: float = 1.0 # Times a standard part's points (PartHealth). Sturdier weapons raise it in _init()
 var is_damage_proof: bool = true # Impacts don't wear hard points. Only the ship's destruction breaks them
+var condition: float = 1.0 # Set by ShipHardpoints from the loadout (ShipLoadout.conditions): the part starts at this share of its points
+var last_cuts: Array[Asteroid] = [] # The rocks this tool last cut into (note_cut). FieldTips reads them: the gem tip
+var last_cut_msec: int = -1 # When (Time.get_ticks_msec). -1: never
 
 var _health: PartHealth
 
@@ -94,10 +109,22 @@ func apply_settings(_settings: Dictionary) -> void:
 # --- Damage (see ShipDamage)
 
 
+# Mining tools call this when they cut into rocks: the drill while it bites, the laser when it fires.
+func note_cut(rocks: Array[Asteroid]) -> void:
+	last_cuts = rocks
+	last_cut_msec = Time.get_ticks_msec()
+
+
+# True if the tool cut into a rock within the last `seconds`.
+func has_cut_within(seconds: float) -> bool:
+	return last_cut_msec >= 0 and Time.get_ticks_msec() - last_cut_msec <= seconds * 1000.0
+
+
 func get_part_health() -> PartHealth:
 	if _health == null:
 		_health = PartHealth.new(toughness)
 		_health.is_invulnerable = is_damage_proof
+		_health.set_condition(condition)
 
 	return _health
 

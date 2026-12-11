@@ -26,6 +26,7 @@ var rounds: int = 0
 
 func _ready() -> void:
 	super()
+	capacity = floori(capacity * get_performance())
 
 	if start_full:
 		rounds = capacity

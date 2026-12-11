@@ -3,6 +3,7 @@ extends RefCounted
 
 # A tip from a prospector, sold at the office (Prospecting): an ore or a gem find somewhere in the belt.
 # A gem tip names one gem and no ore; its rocks are big (gems are buried below the visible band).
+# A wreck tip names a hull: a real one puts that wreck at the spot (AsteroidField, WreckSalvage).
 # Before buying, the player sees what the tip says (ores, rocks, depth band) and how much the
 # prospector can be trusted. Buying reveals the spot: a marker on the drop map, for a few runs.
 # A real lead is a formation pinned at that spot in every field that reaches it
@@ -23,6 +24,8 @@ var is_real: bool = true # Hidden from the player
 var price: int = 0
 var big_rock_count: int = 2 # What the tip says, for BIG_ROCKS
 var expires_after_run: int = -1 # Bought: the last run count it can be used for. -1 while on offer
+var wreck_hull: StringName = &"" # A wreck tip: the hull of the wreck (HullDefinition.id). Empty otherwise
+var core_source: String = "" # Read from a wreck's data core (DataCore), not bought: that wreck's hull name. Always real, no prospector. Empty otherwise
 
 
 static func get_depth_band(depth: float) -> int:
@@ -42,12 +45,32 @@ func is_gem_tip() -> bool:
 	return gem >= 0
 
 
-# What the tip is about: the gem, or the main ore.
+func is_wreck_tip() -> bool:
+	return wreck_hull != &""
+
+
+func is_from_core() -> bool:
+	return not core_source.is_empty()
+
+
+# What the tip is about: the gem, or the main ore. A wreck tip: its most valuable salvage, for prices and swatches.
 func get_find() -> int:
+	if is_wreck_tip():
+		return CellMaterials.Id.NAV_CORE
+
 	return gem if is_gem_tip() else ores[0]
 
 
+func get_wreck_name() -> String:
+	var hull := GameState.ECONOMY.get_hull(wreck_hull)
+	var hull_name := hull.display_name if hull != null else String(wreck_hull)
+	return hull_name.trim_prefix("The ") # "a Keg", not "a The Keg"
+
+
 func get_title() -> String:
+	if is_wreck_tip():
+		return "Wreck of a %s" % get_wreck_name()
+
 	var main := CellMaterials.get_material(get_find()).display_name
 
 	if is_gem_tip():
@@ -127,6 +150,8 @@ func to_dict() -> Dictionary:
 		"price": price,
 		"big_rocks": big_rock_count,
 		"expires": expires_after_run,
+		"wreck": String(wreck_hull),
+		"core": core_source,
 	}
 
 
@@ -145,4 +170,6 @@ static func from_dict(data: Dictionary) -> ProspectorLead:
 	lead.price = int(data.price)
 	lead.big_rock_count = int(data.get("big_rocks", 2))
 	lead.expires_after_run = int(data.expires)
+	lead.wreck_hull = StringName(data.get("wreck", ""))
+	lead.core_source = str(data.get("core", ""))
 	return lead

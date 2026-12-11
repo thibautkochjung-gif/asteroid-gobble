@@ -18,15 +18,16 @@ const BalanceMath := preload("res://Ship/balance_math.gd")
 const MARKER_SIZE := Vector2(34.0, 24.0)
 const PULSE_PERIOD: float = 1.6 # s
 const PULSE_MIN_ALPHA: float = 0.55
-const KIND_LETTERS := ["R", "H", "S", "C", "E", "T"] # ModuleCatalog.Kind order. The computer has no marker on the ship
-const KIND_COLORS := [Color(0.38, 0.69, 0.77), Color(0.94, 0.75, 0.29), Color(0.62, 0.84, 0.48), Color(0.78, 0.62, 0.92), Color(0.96, 0.52, 0.3), Color(0.62, 0.72, 0.9)]
-const KIND_TITLES := ["Room", "Hardpoint", "Soft point", "Computer", "Main engine", "RCS set"]
+const KIND_LETTERS := ["R", "H", "S", "C", "E", "T", "G"] # ModuleCatalog.Kind order. The computer and the grinder have no marker on the ship
+const KIND_COLORS := [Color(0.38, 0.69, 0.77), Color(0.94, 0.75, 0.29), Color(0.62, 0.84, 0.48), Color(0.78, 0.62, 0.92), Color(0.96, 0.52, 0.3), Color(0.62, 0.72, 0.9), Color(0.82, 0.66, 0.5)]
+const KIND_TITLES := ["Room", "Hardpoint", "Soft point", "Computer", "Main engine", "RCS set", "Grinder"]
 
 @export var max_fit_zoom: float = 2.0 # A small ship isn't blown up past this when fitted
 @export var fit_margin: float = 48.0 # px kept free around the ship when fitted, for the markers
 @export var min_zoom: float = 0.5
 @export var max_zoom: float = 4.0
 @export var zoom_step: float = 1.15 # Per wheel notch
+@export var has_markers: bool = true # False: just the ship (the main menu's berths)
 
 var ship: RigidBody2D
 var zoom: float = 2.0
@@ -47,6 +48,7 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	tooltip_text = "Wheel: zoom. Drag: move. Double-click: fit"
 	var holder := SubViewportContainer.new()
+	holder.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST # Pixel art, inside a panel that samples smoothly for its text
 	holder.stretch = true
 	holder.set_anchors_preset(Control.PRESET_FULL_RECT)
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -188,14 +190,15 @@ func _get_ballast_context(mount_index: int) -> Dictionary:
 func get_stats() -> Dictionary:
 	var rooms := ship.get_node("Rooms") as ShipRooms
 	var hardpoints := ship.get_node("Hardpoints") as ShipHardpoints
+	var soft_points := ship.get_node("SoftPoints") as ShipSoftPoints
 	var mass := ship.get_node_or_null("ShipMass") as ShipMass
 	return {
 		"mass": mass.get_total_mass() if mass != null else ship.mass,
 		"ingots": rooms.get_ingot_capacity(),
 		"ore_bin": rooms.get_ore_bin_capacity(),
 		"smelter": rooms.get_smelter_capacity(),
-		"fuel": rooms.get_fuel_capacity(),
-		"ammo": hardpoints.get_ammo_capacity(),
+		"fuel": rooms.get_fuel_capacity() + soft_points.get_fuel_capacity(), # Drop tanks included
+		"ammo": hardpoints.get_ammo_capacity(), # Includes the ammo rooms and the soft point ammo boxes
 	}
 
 
@@ -319,7 +322,7 @@ func _clear_markers() -> void:
 func _build_markers() -> void:
 	_clear_markers()
 
-	if ship == null or not ship.is_inside_tree():
+	if not has_markers or ship == null or not ship.is_inside_tree():
 		return
 
 	var groups := _get_slot_nodes()
@@ -372,7 +375,7 @@ func _refresh_markers() -> void:
 
 
 func _get_slot_tooltip(kind: int, index: int) -> String:
-	var slots: Array[int] = [_loadout.rooms, _loadout.hardpoints, _loadout.soft_points, _loadout.computers, _loadout.main_thrusters, _loadout.rcs_thrusters][kind]
+	var slots: Array[int] = [_loadout.rooms, _loadout.hardpoints, _loadout.soft_points, _loadout.computers, _loadout.main_thrusters, _loadout.rcs_thrusters, _loadout.grinders][kind]
 	var type: int = slots[index] if index < slots.size() else ShipLoadout.EMPTY
 	var type_name := "empty" if type == ShipLoadout.EMPTY else ModuleCatalog.get_type_name(kind, type)
 

@@ -10,7 +10,17 @@ extends RefCounted
 # A giant (radius 150 cells, ~72 000 cells) takes a few seconds to build in GDScript, mostly
 # painting the look. That is why the AsteroidField builds blueprints on worker threads.
 
-const ICE_CHANCE: float = 0.25
+enum Heart { NONE, ORE, GEM, GAS } # What a giant holds at its centre, whatever its other rolls gave
+
+const ICE_CHANCE: float = 0.1 # Was 0.25 until dec. 2026: ice is 40 % as frequent, in bigger veins
+const ICE_HEAVY_SHARE: float = 0.2 # Of the rocks with ice: this share is mostly ice
+const ICE_HEAVY_MAX_RADIUS: float = 40.0 # Cells. Bigger rocks are never mostly ice (and growing that much ice would be slow)
+const GAS_MIN_DEPTH: int = 3 # Layers of rock kept over a gas pocket at least: none starts out leaking
+const GAS_CELLS_PER_EXTRA_POCKET: float = 900.0 # A rock gets one more pocket per this many cells, at most
+const HEART_ORE_SHARE: float = 0.012 # An ore heart takes this share of the rock's cells, within the bounds below
+const HEART_MIN_ORE_CELLS: int = 150
+const HEART_MAX_ORE_CELLS: int = 900
+const HEART_GAS_FACTOR: float = 2.0 # A gas heart is this many times an ordinary pocket of the same size scale (was 4 with pockets half as big: hearts kept their size)
 
 # Inputs: set them before build(). The defaults match Asteroid's exports.
 var generation_seed: int = 0
@@ -34,14 +44,30 @@ var max_ore_share: float = 0.25 # Ceiling on the share, whatever the size
 # Water ice: rolled apart from the ore, the same way for every rock in the belt, valuable or not.
 # A rock can hold both its ore and ice: ice is the one exception to "one ore per rock".
 var ice_chance: float = ICE_CHANCE # Share of asteroids that hold ice, before the size bias (OreTraits.get_ice_chance)
-var min_ice_ratio: float = 0.02 # Share of the cells that are ice, when there is ice
-var max_ice_ratio: float = 0.05
-var min_ice_vein: int = 3 # Cells. Ice comes in many small veins, not in big clusters like ore
-var max_ice_vein: int = 10
+var min_ice_ratio: float = 0.03 # Share of the cells that are ice, when there is ice
+var max_ice_ratio: float = 0.08
+var min_ice_vein: int = 12 # Cells. A few big veins (was 3 to 10 until dec. 2026)
+var max_ice_vein: int = 35
+var min_heavy_ice_ratio: float = 0.6 # A mostly-ice rock (ICE_HEAVY_SHARE)
+var max_heavy_ice_ratio: float = 0.85
+var min_heavy_ice_vein: int = 60
+var max_heavy_ice_vein: int = 220
 var gem_chance: float = 0.0 # Chance this rock holds a gem. Set by the field from the depth (BeltSettings)
 var gem_size_scale: float = 1.0 # Gem sizes × this. Deeper: bigger stones
 var ruby_share: float = 0.0 # Share of the gems that are rubies. The rest are tanzanites
+var gas_chance: float = 0.0 # Chance this rock holds gas pockets. Set by the field (BeltSettings.gas_chance)
+var gas_size_scale: float = 1.0 # Pocket sizes × this. Deeper: bigger pockets
+var helium_share: float = 0.0 # Share of the gassy rocks that hold helium-3
+var vitriol_share: float = 0.0 # Share that hold vitriol. The rest hold methane
+var min_gas_cells: int = 10 # Doubled in dec. 2026, when pockets became 3x rarer
+var max_gas_cells: int = 24
 var fleck_type: int = -1 # Spall: a few visible cells of this ore on the surface, from a giant nearby. -1: none
+var pebble_ore_cells: int = 0 # A small rock's speck of ore_type: this many cells, together, on the surface. 0: none
+# Giants only (AsteroidSectorPlanner._add_heart): a big find buried at the centre. An ore heart is
+# made of ore_type: the planner sets both.
+var heart_kind: int = Heart.NONE
+var heart_material: int = -1 # CellMaterials.Id of the heart
+var heart_size_scale: float = 1.0 # Gem and gas hearts: sizes × this
 var min_gem_cells: int = 3
 var max_gem_cells: int = 8
 var craters_per_100_cells: float = 0.0
@@ -71,7 +97,12 @@ func build() -> void:
 
 	# A rock holding a dark-host gem (ruby) has more tough rock: a tell the player can read from afar.
 	# Only moves the threshold of the rock noise: no roll of _rng changes.
-	if radius_in_cells > visible_depth and OreTraits.darkens_host(roll_gem(generation_seed, gem_chance, ruby_share)):
+	var has_dark_gem := OreTraits.darkens_host(roll_gem(generation_seed, gem_chance, ruby_share))
+
+	if heart_kind == Heart.GEM and OreTraits.darkens_host(heart_material):
+		has_dark_gem = true
+
+	if radius_in_cells > visible_depth and has_dark_gem:
 		tough_ratio = maxf(tough_ratio, OreTraits.DARK_HOST_TOUGH_RATIO)
 
 	_assign_rock()
@@ -79,13 +110,17 @@ func build() -> void:
 
 	if ore_ratio > 0.0:
 		_place_ore_clusters()
+	elif pebble_ore_cells > 0:
+		_place_pebble_ore()
 
 	_place_ice_veins()
 	_place_flecks()
 	_place_gems()
+	_place_gas_pockets()
+	_place_heart()
 
 	for cell in band:
-		if CellMaterials.is_hidden_when_buried(cells[cell]):
+		if CellMaterials.shows_in_band(cells[cell]):
 			revealed_ore[cell] = true
 
 	look = AsteroidLook.new(cells.keys(), look_seed)
@@ -215,7 +250,9 @@ func _place_ore_clusters() -> void:
 
 # Water ice veins, anywhere in the rock but never over the ore. Rolled on a generator of their own,
 # seeded from generation_seed: adding ice changed nothing else (shape, rock, ore and craters come
-# out as before), and the odds don't depend on where the rock is.
+# out as before). The field lowers ice_chance deeper in the belt, where rocks are more numerous and
+# bigger, so there's as much ice per sector at every depth (BeltSettings.get_ice_factor).
+# A share of the icy rocks (ICE_HEAVY_SHARE, small and medium ones only) are mostly ice.
 func _place_ice_veins() -> void:
 	var ice_rng := RandomNumberGenerator.new()
 	ice_rng.seed = hash([generation_seed, "water_ice"])
@@ -223,16 +260,20 @@ func _place_ice_veins() -> void:
 	if ice_rng.randf() >= OreTraits.get_ice_chance(ice_chance, radius_in_cells):
 		return
 
+	var is_heavy := ice_rng.randf() < ICE_HEAVY_SHARE and radius_in_cells <= ICE_HEAVY_MAX_RADIUS
+	var ratio := ice_rng.randf_range(min_heavy_ice_ratio, max_heavy_ice_ratio) if is_heavy else ice_rng.randf_range(min_ice_ratio, max_ice_ratio)
+	var min_vein := min_heavy_ice_vein if is_heavy else min_ice_vein
+	var max_vein := max_heavy_ice_vein if is_heavy else max_ice_vein
 	var all_cells: Array[Vector2i] = []
 	all_cells.assign(cells.keys())
 	var seam := OreTraits.get_seam(CellMaterials.Id.WATER_ICE)
 	var starts := _pick_rock(all_cells, seam)
-	var ice_target := maxi(roundi(cells.size() * ice_rng.randf_range(min_ice_ratio, max_ice_ratio)), 1)
+	var ice_target := maxi(roundi(cells.size() * ratio), 1)
 	var placed := 0
 	var veins_left := ice_target # A vein can land on ore only and place nothing: this caps the tries
 
 	while placed < ice_target and veins_left > 0:
-		var size := mini(ice_rng.randi_range(min_ice_vein, max_ice_vein), ice_target - placed)
+		var size := mini(ice_rng.randi_range(min_vein, max_vein), ice_target - placed)
 		var start := starts[ice_rng.randi_range(0, starts.size() - 1)]
 		veins_left -= 1
 
@@ -279,6 +320,144 @@ func _place_gems() -> void:
 		_place_twin(gem, stone, start, size, deep, gem_rng, seam)
 
 
+# Gas pockets: one gas per rock, one to a few pockets, sealed under GAS_MIN_DEPTH layers of rock.
+# Pockets only take rock cells, never ore or gems, and never touch each other: each one drains or
+# vents on its own. Rolled on a generator of its own, like the gems: the other rolls don't move.
+func _place_gas_pockets() -> void:
+	if gas_chance <= 0.0:
+		return
+
+	var gas_rng := RandomNumberGenerator.new()
+	gas_rng.seed = hash([generation_seed, "gas"])
+
+	if gas_rng.randf() >= gas_chance:
+		return
+
+	var shallow := find_band(cells, GAS_MIN_DEPTH)
+	var deep: Array[Vector2i] = []
+
+	for cell in cells:
+		if not shallow.has(cell) and CellMaterials.is_rock(cells[cell]):
+			deep.append(cell)
+
+	if deep.is_empty():
+		return
+
+	deep.sort() # Dictionary order isn't something to count on for a repeatable pick
+	var gas := CellMaterials.Id.METHANE
+	var roll := gas_rng.randf()
+
+	if roll < vitriol_share:
+		gas = CellMaterials.Id.VITRIOL
+	elif roll < vitriol_share + helium_share:
+		gas = CellMaterials.Id.HELIUM_3
+
+	var pocket_count := 1 + mini(floori(deep.size() / GAS_CELLS_PER_EXTRA_POCKET * gas_rng.randf()), 3)
+	var deep_set: Dictionary[Vector2i, bool] = {}
+	var taken: Dictionary[Vector2i, int] = {} # Gas cell -> its pocket
+
+	for cell in deep:
+		deep_set[cell] = true
+
+	for pocket in pocket_count:
+		var start := deep[gas_rng.randi_range(0, deep.size() - 1)]
+
+		if not _is_free_for_pocket(start, pocket, taken, deep_set):
+			continue
+
+		var size := maxi(2, roundi(gas_rng.randi_range(min_gas_cells, max_gas_cells) * gas_size_scale))
+
+		for cell in _grow(start, size, gas_rng):
+			if _is_free_for_pocket(cell, pocket, taken, deep_set):
+				cells[cell] = gas
+				taken[cell] = pocket
+
+
+# A giant's heart: a big lump of ore, a big stone or a big gas pocket, grown from the middle of the
+# hidden core. Rolled on a generator of its own, like the gems: the other rolls don't move.
+# It never takes gem or gas cells, so the stones and pockets already there stay whole.
+func _place_heart() -> void:
+	if heart_kind == Heart.NONE or heart_material < 0:
+		return
+
+	var allowed: Dictionary[Vector2i, bool] = {}
+	var center := Vector2.ZERO
+
+	for cell in cells:
+		center += Vector2(cell)
+
+		if not band.has(cell) and _can_hold_heart(cell):
+			allowed[cell] = true
+
+	if allowed.is_empty():
+		return
+
+	center /= cells.size()
+	var start := Vector2i.ZERO
+	var best_distance := INF
+
+	for cell in allowed:
+		var distance := Vector2(cell).distance_squared_to(center)
+
+		if distance < best_distance:
+			best_distance = distance
+			start = cell
+
+	var heart_rng := RandomNumberGenerator.new()
+	heart_rng.seed = hash([generation_seed, "heart"])
+	var seam := -1
+	var size: int
+
+	match heart_kind:
+		Heart.ORE:
+			size = clampi(roundi(cells.size() * HEART_ORE_SHARE), HEART_MIN_ORE_CELLS, HEART_MAX_ORE_CELLS)
+			seam = OreTraits.get_seam(heart_material)
+		Heart.GEM:
+			size = maxi(1, roundi(heart_rng.randi_range(min_gem_cells, max_gem_cells) * heart_size_scale))
+			seam = OreTraits.get_seam(heart_material)
+		_:
+			size = maxi(2, roundi(heart_rng.randi_range(min_gas_cells, max_gas_cells) * heart_size_scale * HEART_GAS_FACTOR))
+
+	for cell in _grow(start, size, heart_rng, seam, allowed):
+		cells[cell] = heart_material
+
+
+# True if a heart cell can go here: never over a gem or gas. A gas heart also keeps a rock cell
+# between it and the other pockets (diagonals included): each one drains or vents on its own.
+# Called before any heart cell is set, so the heart's own cells never count as other pockets.
+func _can_hold_heart(cell: Vector2i) -> bool:
+	var id: int = cells[cell]
+
+	if CellMaterials.is_gem(id) or CellMaterials.is_gas(id):
+		return false
+
+	if heart_kind != Heart.GAS:
+		return true
+
+	for y in range(-1, 2):
+		for x in range(-1, 2):
+			var around: int = cells.get(cell + Vector2i(x, y), CellMaterials.Id.SOFT_ROCK)
+
+			if CellMaterials.is_gas(around):
+				return false
+
+	return true
+
+
+# True if this cell can join the pocket: deep rock, and no other pocket's cell around it (diagonals
+# included). Keeps a rock cell between two pockets, so each one drains or vents on its own.
+func _is_free_for_pocket(cell: Vector2i, pocket: int, taken: Dictionary[Vector2i, int], deep_set: Dictionary[Vector2i, bool]) -> bool:
+	if not deep_set.has(cell) or taken.has(cell):
+		return false
+
+	for y in range(-1, 2):
+		for x in range(-1, 2):
+			if taken.get(cell + Vector2i(x, y), pocket) != pocket:
+				return false
+
+	return true
+
+
 # A second, smaller stone of the same gem a few cells away, never touching the first: two stones,
 # sold apart (Asteroid.get_gem_stones).
 func _place_twin(gem: int, stone: Array[Vector2i], start: Vector2i, size: int, deep: Array[Vector2i], gem_rng: RandomNumberGenerator, seam: int) -> void:
@@ -307,6 +486,24 @@ func _place_twin(gem: int, stone: Array[Vector2i], start: Vector2i, size: int, d
 	for cell in _grow(twin_start, twin_size, gem_rng, seam):
 		if not around.has(cell):
 			cells[cell] = gem
+
+
+# A small rock's speck of ore: pebble_ore_cells cells grown together from a surface cell, so it
+# shows. Rolled on a generator of its own, like the ice: nothing else about the rock changes.
+func _place_pebble_ore() -> void:
+	var surface: Array[Vector2i] = []
+	surface.assign(band.keys())
+
+	if surface.is_empty():
+		surface.assign(cells.keys())
+
+	surface.sort()
+	var pebble_rng := RandomNumberGenerator.new()
+	pebble_rng.seed = hash([generation_seed, "pebble ore"])
+	var start := surface[pebble_rng.randi_range(0, surface.size() - 1)]
+
+	for cell in _grow(start, mini(pebble_ore_cells, cells.size()), pebble_rng):
+		cells[cell] = ore_type
 
 
 # Spall: a few single cells of a nearby giant's ore, on the surface where they show. Rolled on a
@@ -404,7 +601,8 @@ static func rolls_gem(rock_seed: int, chance: float) -> bool:
 
 # Up to `count` cells connected to `start` by a side, grown in random directions. With a `seam`
 # rock, the growth mostly follows that rock (OreTraits.SEAM_PULL): the vein runs along its seams.
-func _grow(start: Vector2i, count: int, rng: RandomNumberGenerator, seam: int = -1) -> Array[Vector2i]:
+# With `allowed`, the growth stays within those cells (start included: pick it among them).
+func _grow(start: Vector2i, count: int, rng: RandomNumberGenerator, seam: int = -1, allowed: Dictionary[Vector2i, bool] = {}) -> Array[Vector2i]:
 	var part: Array[Vector2i] = []
 	var taken: Dictionary[Vector2i, bool] = { start: true }
 	var frontier: Array[Vector2i] = [start]
@@ -423,7 +621,10 @@ func _grow(start: Vector2i, count: int, rng: RandomNumberGenerator, seam: int = 
 		for offset in Asteroid.NEIGHBOURS:
 			var neighbour := cell + offset
 
-			if cells.has(neighbour) and not taken.has(neighbour):
+			if not cells.has(neighbour) or taken.has(neighbour):
+				continue
+
+			if allowed.is_empty() or allowed.has(neighbour):
 				taken[neighbour] = true
 
 				if seam >= 0 and cells[neighbour] == seam:

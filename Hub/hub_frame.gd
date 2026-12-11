@@ -23,6 +23,7 @@ var _place_label: Label
 # `place`: where this is, in a small caption over the title ("" for none).
 func _init(title: String = "", place: String = "", has_close: bool = true) -> void:
 	theme = HubStyle.get_theme()
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR # Text: Nearest drops rows of glyph pixels (see Hub._ready). Pixel-art previews set Nearest back
 	var style := HubStyle.box(HubStyle.PANEL_BG, HubStyle.FRAME, 1, 0)
 	style.shadow_color = Color(0.0, 0.0, 0.0, 0.5)
 	style.shadow_size = 18

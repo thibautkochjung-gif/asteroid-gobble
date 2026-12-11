@@ -12,6 +12,8 @@ shader_type canvas_item;
 //
 // Shine: a light band fixed in world space (so it lines up across rocks) that drifts slowly and
 // shifts as a rock turns, so spinning metal flashes. Posterised to keep the pixel-art look.
+// Metal also gets brushed streaks: diagonal lines of lighter and darker texels, fixed to the rock,
+// so platinum reads as metal even between two passes of the band (and doesn't pass for ice).
 // Gems get a softer band and twinkling glints on a few of their texels.
 
 uniform sampler2D look : filter_nearest;
@@ -22,6 +24,7 @@ uniform vec4 outline_color : source_color = vec4(0.06, 0.055, 0.07, 1.0);
 uniform float core_shade = 0.6;
 uniform float edge_shade = 0.72;
 uniform float metal_sheen = 0.6; // How white the band turns metal
+uniform float metal_grain = 0.16; // Brushed streaks: how much lighter or darker a streak is
 uniform float gem_sheen = 0.35;
 uniform float gem_glint = 0.95;
 uniform vec4 glow_color : source_color = vec4(0.95, 0.12, 0.2, 1.0); // Ruby red
@@ -116,6 +119,10 @@ void fragment() {
 			vec2 body_texel = floor(body / texel_size);
 
 			if (shine_kind < 0.75) {
+				// Diagonal streaks, a texel wide, in 3 tones. Fixed to the body: they turn with it.
+				float streak = hash(vec2(body_texel.x - body_texel.y, 7.0));
+				float tone = streak < 0.35 ? 1.0 - metal_grain : streak > 0.75 ? 1.0 + metal_grain : 1.0;
+				color = clamp(color * tone, 0.0, 1.0);
 				color = mix(color, vec3(1.0), get_band(world, 0.35) * metal_sheen);
 			} else {
 				float glint = 0.0;

@@ -4,6 +4,7 @@ extends SoftPoint
 # An external fuel tank. The thrusters burn it before the tanks inside (ShipMovement asks
 # ShipSoftPoints first). Hold the key to jettison it: empty or not, it's dead weight on one side.
 # Jettisoned, it floats away with the fuel it had left. Touch it gently to bolt it back on.
+# Running dry says so in the cockpit log, once: an empty tank grants nothing, so it never says it twice.
 
 @export var capacity: float = 60.0
 @export var fuel_mass_per_unit: float = 0.05 # Keep equal to ShipMass.fuel_mass_per_unit
@@ -39,6 +40,11 @@ func draw_fuel(amount: float) -> float:
 
 	fuel -= granted
 	_redraw_if_changed()
+
+	if fuel <= 0.0:
+		fuel = 0.0
+		say("Drop tank empty. Hold the key to jettison it")
+
 	return granted
 
 

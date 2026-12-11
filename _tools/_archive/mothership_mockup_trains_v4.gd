@@ -1,4 +1,4 @@
-extends "res://_tools/mothership_mockup_trains_v3.gd"
+extends "res://_tools/_archive/mothership_mockup_trains_v3.gd"
 
 # Round 5: four locomotives, all with D1's lashed flatbeds and the deflector. Mockup only.
 # - F1 catamaran: two slender hulls joined by crossbeams, a crew capsule slung between them

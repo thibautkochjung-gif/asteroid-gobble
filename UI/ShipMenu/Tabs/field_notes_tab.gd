@@ -40,6 +40,13 @@ func _add_list(column: VBoxContainer) -> void:
 		for id: int in note_group.ids:
 			column.add_child(_make_item(id, group))
 
+	# The demo leaves gas out (Edition): the group shows, greyed, so players know it exists.
+	if not Edition.has_feature(Edition.Feature.GAS):
+		var gas_caption := style.make_label("Gases", &"MenuSmall")
+		gas_caption.uppercase = style.uppercase
+		column.add_child(gas_caption)
+		column.add_child(style.make_label("Full game only", &"MenuSmall", style.dim))
+
 
 # One material: its colour, its name and how many of its notes are open.
 func _make_item(id: int, group: ButtonGroup) -> Button:

@@ -41,6 +41,7 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var holder := SubViewportContainer.new()
+	holder.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST # Pixel art, inside a panel that samples smoothly for its text
 	holder.stretch = true
 	holder.set_anchors_preset(Control.PRESET_FULL_RECT)
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE

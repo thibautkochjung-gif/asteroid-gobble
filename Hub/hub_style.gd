@@ -41,8 +41,8 @@ const TITLE_SIZE: int = 28 # A window's title
 const HEADING_SIZE: int = 20 # A section's or a selection's name: the picked slot, the drop point
 const SUBHEAD_SIZE: int = 17 # A card's name (a contract, a hull, a note), a line that sums things up
 const BODY_SIZE: int = 15 # Everything else
-const SMALL_SIZE: int = 13 # Details, hints, figures in rows
-const CAPTION_SIZE: int = 13 # Uppercase mono captions (caption())
+const SMALL_SIZE: int = 14 # Details, hints, figures in rows. Was 13: too thin on a small screen
+const CAPTION_SIZE: int = 14 # Uppercase mono captions (caption())
 const PRIMARY_SIZE: int = 17 # The panel's main button (primary())
 const BUTTON_SIZE: int = 15 # Every other button
 const COMPACT_BUTTON_SIZE: int = 14 # A button inside a list row
@@ -63,6 +63,7 @@ static var _theme: Theme
 static var _body_font: Font
 static var _strong_font: Font
 static var _caption_font: Font
+static var _mono_font: Font
 
 
 # --- Fonts and theme
@@ -83,9 +84,12 @@ static func strong_font() -> Font:
 	return _strong_font
 
 
-# Figures.
+# Figures. Emboldened a little (UiFonts.sturdy), or they break up on a small screen.
 static func mono_font() -> Font:
-	return MONO_FONT
+	if _mono_font == null:
+		_mono_font = UiFonts.sturdy(MONO_FONT)
+
+	return _mono_font
 
 
 # Small uppercase captions: the mono font, spaced out.
@@ -214,6 +218,7 @@ static func _system_font(weight: int) -> SystemFont:
 	font.font_weight = weight
 	font.font_stretch = SEMI_CONDENSED
 	font.fallbacks = [FALLBACK_FONT]
+	UiFonts.tune_font(font)
 	return font
 
 

@@ -1,0 +1,15 @@
+ship free after 0.0 s, freeze false
+== Hardpoint triggers
+  slot 0 at y 30 -> hardpoint_right
+  slot 1 at y -30 -> hardpoint_left
+== Deflector prow
+  installed: true
+  stowed: false, status stowed, reach 158
+  after tap: out
+  after second tap: stowed, at rest false
+== Charges
+  planted 2, on rock: true
+  rock cells 1479 -> 686, rocks near 2 -> 3
+== Territorial miner
+  started: false
+DONE

@@ -6,9 +6,13 @@ extends Node2D
 # and the flow spills out of their lips, forward and outward (Thruster adds those two flames).
 # In the thruster's space: +x is where the exhaust goes, so the hull is on the -x side.
 # Drawn above the hull (z_index), on 2 px texels like the hulls.
+# The hydraulics are heard through the hull: a heavy clunk as they swing shut, a lighter one opening.
 
 const TEXEL: float = 2.0
 const SWING_SPEED: float = 5.0 # Closed share per second
+const CLOSE_STREAMS: Array[AudioStream] = [preload("res://Ship/Sounds/eng_reverser_close.wav")]
+const OPEN_STREAMS: Array[AudioStream] = [preload("res://Ship/Sounds/eng_reverser_open.wav")]
+const SOUND_VOLUME_DB: float = -4.0
 
 @export var exit_half_width: float = 12.0 # Half the bell's mouth (the hull's engine_exit_half_width)
 @export var bucket_color: Color = Color(0.83, 0.64, 0.16)
@@ -18,20 +22,42 @@ const SWING_SPEED: float = 5.0 # Closed share per second
 
 var closed: float = 0.0 # 0 stowed, 1 shut behind the nozzle
 
+var _is_closing: bool = false
+var _close_sound: SfxShot
+var _open_sound: SfxShot
+
 
 func _ready() -> void:
 	z_index = 1
+	_close_sound = SfxShot.make(CLOSE_STREAMS, SOUND_VOLUME_DB)
+	_open_sound = SfxShot.make(OPEN_STREAMS, SOUND_VOLUME_DB)
+	add_child(_close_sound)
+	add_child(_open_sound)
 
 
 # Swings toward shut while the reverser pushes, back to stowed otherwise.
 func update_closed(is_reversing: bool, delta: float) -> void:
 	var target := 1.0 if is_reversing else 0.0
 
+	if is_reversing != _is_closing:
+		_is_closing = is_reversing
+		_play_swing()
+
 	if is_equal_approx(closed, target):
 		return
 
 	closed = move_toward(closed, target, SWING_SPEED * delta)
 	queue_redraw()
+
+
+# The swing that starts now drowns out the one it interrupts.
+func _play_swing() -> void:
+	if _is_closing:
+		_open_sound.stop()
+		_close_sound.play_take()
+	else:
+		_close_sound.stop()
+		_open_sound.play_take()
 
 
 # True once the buckets are closed enough to turn the flow.

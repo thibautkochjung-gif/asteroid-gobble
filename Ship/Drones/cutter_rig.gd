@@ -5,11 +5,8 @@ extends Node2D
 # Each pair docks across the horns (the Marker2D children, two per pair: "Pair1A", "Pair1B"...).
 #
 # Hold drone_mode (V). The hardpoints let go of the mouse buttons meanwhile.
-# - LMB drag across a rock: a straight cut. The line is carried on through the whole rock, so the
-#   rock splits in two along it.
-# - RMB on ore the player can see (in the outer layers, or revealed by the precision scanner): a
-#   lasso. The cut goes round the whole cluster, two cells clear of it, so the cluster comes out in
-#   one piece.
+# LMB drag across a rock: a straight cut. The line is carried on through the whole rock, so the
+# rock splits in two along it.
 # A free pair flies out, one drone at each end of the cut, and the beam between them eats the
 # cells of the kerf one after the other, from one end to the other. Each cell takes CELL_TIME times
 # its hardness: bigger rocks and harder rock take longer. Gems are never cut (the beam skips them).
@@ -33,11 +30,7 @@ const STAND_OFF: float = 12.0 # px between the end of a cut and its drone
 const CUT_RANGE: float = 1800.0 # px from the ship: farther rocks can't be cut
 const RECALL_RANGE: float = 2400.0 # px from the ship: farther, a pair gives up and comes home
 const MAX_QUEUE: int = 3
-const LASSO_MARGIN: int = 2 # Cells of rock left around the cluster
-const LASSO_GAP: int = 2 # Ore cells this close (in cells) count as one cluster
-const LASSO_SEARCH: int = 6 # Cells around the cursor searched for ore
-const MAX_CLUSTER_CELLS: int = 900
-const PREVIEW_INTERVAL: float = 0.12 # s between two lasso previews under the cursor
+const PREVIEW_INTERVAL: float = 0.12 # s between two kerf previews under the cursor
 const STRING_COLOR := Color(0.89, 0.81, 0.62, 0.4)
 const BEAM_CORE := Color("fff3dc")
 const BEAM_GLOW := Color(0.91, 0.63, 0.49, 0.35)
@@ -50,7 +43,6 @@ class Cut:
 	var cells: Array[Vector2i] = [] # The kerf, in order, in the rock's cells
 	var ends: Array[Vector2] = [] # Where the two drones hold, in the rock's space (px)
 	var index: int = 0 # Cells before this one are done
-	var is_lasso: bool = false
 
 
 class Pair:
@@ -76,7 +68,6 @@ var _overlay: Node2D
 var _hint: Label
 var _drag_from := Vector2.INF # Global. INF: not dragging
 var _drag_preview: Cut
-var _lasso_preview: Cut
 var _preview_left: float = 0.0
 var _preview_mouse := Vector2.INF
 
@@ -182,7 +173,6 @@ func _update_drone_mode(delta: float) -> void:
 		_hint.visible = wants
 		_drag_from = Vector2.INF
 		_drag_preview = null
-		_lasso_preview = null
 		_preview_mouse = Vector2.INF
 
 		if hardpoints != null:
@@ -195,17 +185,12 @@ func _update_drone_mode(delta: float) -> void:
 	var mouse := _overlay.get_global_mouse_position()
 	_preview_left -= delta
 
-	if _preview_left > 0.0 or mouse.distance_to(_preview_mouse) < 4.0:
+	if _drag_from == Vector2.INF or _preview_left > 0.0 or mouse.distance_to(_preview_mouse) < 4.0:
 		return
 
 	_preview_left = PREVIEW_INTERVAL
 	_preview_mouse = mouse
-
-	if _drag_from != Vector2.INF:
-		_drag_preview = plan_straight_cut(_drag_from, mouse)
-		_lasso_preview = null
-	else:
-		_lasso_preview = plan_lasso(mouse)
+	_drag_preview = plan_straight_cut(_drag_from, mouse)
 
 
 func _input(event: InputEvent) -> void:
@@ -232,13 +217,10 @@ func _input(event: InputEvent) -> void:
 				order(plan_straight_cut(from, mouse), "Nothing to cut along that line")
 
 		get_viewport().set_input_as_handled()
-	elif button.button_index == MOUSE_BUTTON_RIGHT and button.pressed:
-		order(plan_lasso(mouse), "No ore seen there: scan the rock first")
-		get_viewport().set_input_as_handled()
 
 
 func _get_hint_text() -> String:
-	var lines: Array[String] = ["CUTTERS   LMB drag: cut through   RMB on ore: lasso"]
+	var lines: Array[String] = ["CUTTERS   LMB drag: cut through"]
 	var states: Array[String] = []
 
 	for i in pairs.size():
@@ -344,128 +326,6 @@ func plan_straight_cut(a: Vector2, b: Vector2) -> Cut:
 	var finish := (Vector2(line[last]) + Vector2(0.5, 0.5)) * size
 	cut.ends = [start - direction * STAND_OFF, finish + direction * STAND_OFF]
 	return cut
-
-
-# A lasso round the ore cluster nearest the point (global), as far as the player can see it. Null
-# without seen ore there, or if the cluster already sits alone.
-func plan_lasso(at: Vector2) -> Cut:
-	var rock := _find_rock_at(at)
-
-	if rock == null:
-		return null
-
-	var cluster := _find_cluster(rock, rock.get_cell_near(at))
-
-	if cluster.is_empty():
-		return null
-
-	# The cluster and LASSO_MARGIN cells of rock around it. The ring is the edge of that: cutting it
-	# leaves the inside with no way out (no 4-neighbour of an inside cell is outside the set).
-	var inside: Dictionary[Vector2i, bool] = {}
-
-	for cell in cluster:
-		for dx in range(-LASSO_MARGIN, LASSO_MARGIN + 1):
-			for dy in range(-LASSO_MARGIN, LASSO_MARGIN + 1):
-				inside[cell + Vector2i(dx, dy)] = true
-
-	var center := Vector2.ZERO
-
-	for cell in cluster:
-		center += Vector2(cell) + Vector2(0.5, 0.5)
-
-	center /= cluster.size()
-	var outward := (center * rock.cell_size - rock.get_local_center()).normalized()
-
-	if outward == Vector2.ZERO:
-		outward = Vector2.RIGHT
-
-	var ring: Array[Vector2i] = []
-
-	for cell in inside:
-		if not rock.cells.has(cell) or cluster.has(cell):
-			continue
-
-		for step in Asteroid.NEIGHBOURS:
-			if not inside.has(cell + step):
-				ring.append(cell)
-				break
-
-	if ring.is_empty():
-		return null
-
-	# Round the cluster from the side facing open space, so both drones end up on that side
-	var start_angle := outward.angle()
-	ring.sort_custom(func(p: Vector2i, q: Vector2i) -> bool:
-		return _get_turn(p, center, start_angle) < _get_turn(q, center, start_angle))
-
-	var cut := Cut.new()
-	cut.rock = rock
-	cut.cells = ring
-	cut.is_lasso = true
-	var size := rock.cell_size
-
-	for cell: Vector2i in [ring[0], ring[ring.size() - 1]]:
-		var point := (Vector2(cell) + Vector2(0.5, 0.5)) * size
-		var away := (point / size - center).normalized()
-		cut.ends.append(point + (away + outward).normalized() * STAND_OFF)
-
-	return cut
-
-
-static func _get_turn(cell: Vector2i, center: Vector2, start_angle: float) -> float:
-	var angle := (Vector2(cell) + Vector2(0.5, 0.5) - center).angle()
-	return fposmod(angle - start_angle, TAU)
-
-
-# Seen ore, ice or gem cells near `around`, then every seen one within LASSO_GAP of those.
-func _find_cluster(rock: Asteroid, around: Vector2i) -> Dictionary[Vector2i, bool]:
-	var cluster: Dictionary[Vector2i, bool] = {}
-	var seed_cell := Vector2i.MAX
-	var best := INF
-
-	for dx in range(-LASSO_SEARCH, LASSO_SEARCH + 1):
-		for dy in range(-LASSO_SEARCH, LASSO_SEARCH + 1):
-			var cell := around + Vector2i(dx, dy)
-
-			if _is_seen_ore(rock, cell) and Vector2(dx, dy).length() < best:
-				best = Vector2(dx, dy).length()
-				seed_cell = cell
-
-	if seed_cell == Vector2i.MAX:
-		return cluster
-
-	var todo: Array[Vector2i] = [seed_cell]
-	cluster[seed_cell] = true
-
-	while not todo.is_empty() and cluster.size() < MAX_CLUSTER_CELLS:
-		var cell: Vector2i = todo.pop_back()
-
-		for dx in range(-LASSO_GAP, LASSO_GAP + 1):
-			for dy in range(-LASSO_GAP, LASSO_GAP + 1):
-				var next := cell + Vector2i(dx, dy)
-
-				if not cluster.has(next) and _is_seen_ore(rock, next):
-					cluster[next] = true
-					todo.append(next)
-
-	return cluster
-
-
-static func _is_seen_ore(rock: Asteroid, cell: Vector2i) -> bool:
-	return rock.cells.has(cell) and rock.revealed_ore.has(cell) and CellMaterials.is_hidden_when_buried(rock.cells[cell])
-
-
-func _find_rock_at(at: Vector2) -> Asteroid:
-	for rock in Asteroid.find_near(get_tree(), at, 8.0):
-		if rock.is_queued_for_deletion():
-			continue
-
-		var cell := rock.get_cell_near(at)
-
-		if rock.cells.has(cell) and rock.get_cell_global_position(cell).distance_to(at) < rock.cell_size * 3.0:
-			return rock
-
-	return null
 
 
 # The rock with the most cells under the segment.
@@ -605,7 +465,7 @@ func _cut(pair: Pair, delta: float) -> void:
 		cut.index += 1
 
 	if cut.index >= cut.cells.size():
-		_say("Lasso cut: cluster free" if cut.is_lasso else "Cut through")
+		_say("Cut through")
 		_send_home(pair)
 		return
 
@@ -737,8 +597,6 @@ func _draw_overlay() -> void:
 
 		if _drag_preview != null and _is_rock_valid(_drag_preview.rock):
 			_draw_kerf(_drag_preview, PREVIEW_COLOR)
-	elif _lasso_preview != null and _is_rock_valid(_lasso_preview.rock):
-		_draw_kerf(_lasso_preview, PREVIEW_COLOR)
 
 
 # The cells a cut will remove, as faint squares on the rock.

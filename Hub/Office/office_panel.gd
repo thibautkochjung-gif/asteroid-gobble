@@ -128,16 +128,18 @@ func _build_charts() -> void:
 		top.add_child(HubStyle.label(HubStyle.format_credits(GameState.ECONOMY.chart_prices[next]), HubStyle.BODY_SIZE, HubStyle.ACCENT))
 		column.add_child(HubStyle.label(CHART_TEXTS[next], HubStyle.SMALL_SIZE))
 
-		var needs := HBoxContainer.new()
-		needs.add_theme_constant_override(&"separation", 14)
-		column.add_child(needs)
 		var ores := GameState.get_chart_upgrade_ores(next)
 
-		for ore_id in ores:
-			var held := floori(GameState.get_stored(ore_id))
-			var has_enough: bool = held >= ores[ore_id]
-			var text := "%s %d / %d" % [CellMaterials.get_material(ore_id).display_name, mini(held, ores[ore_id]), ores[ore_id]]
-			needs.add_child(HubStyle.label(text + (" ✓" if has_enough else ""), HubStyle.SMALL_SIZE, HubStyle.GOOD if has_enough else HubStyle.BAD))
+		if next == level + 1:
+			for ore_id in ores:
+				column.add_child(_chart_ore_row(ore_id, ores[ore_id]))
+		else:
+			var needs := HBoxContainer.new()
+			needs.add_theme_constant_override(&"separation", 14)
+			column.add_child(needs)
+
+			for ore_id in ores:
+				needs.add_child(HubStyle.label("%s %d" % [CellMaterials.get_material(ore_id).display_name, ores[ore_id]], HubStyle.SMALL_SIZE, HubStyle.DIM))
 
 		if next == level + 1:
 			var buy := HubStyle.button("Upgrade", HubStyle.BUTTON_SIZE)
@@ -150,7 +152,47 @@ func _build_charts() -> void:
 		else:
 			column.add_child(HubStyle.label("Needs %s first." % CHART_NAMES[next - 1].get_slice(" ·", 0), HubStyle.SMALL_SIZE, HubStyle.DIM))
 
-	_content.add_child(HubStyle.label("The ore comes from your bay at the station: keep it there instead of selling it.", HubStyle.SMALL_SIZE, HubStyle.DIM))
+	_content.add_child(HubStyle.label("Committed ore leaves your bay: the exchange can't sell it. The rest comes from the bay when you upgrade.", HubStyle.SMALL_SIZE, HubStyle.DIM))
+
+
+# One ore of the next upgrade: how much is committed, how much the bay holds, and the buttons that
+# move it between the two.
+func _chart_ore_row(ore_id: int, needed: int) -> Control:
+	var committed := floori(GameState.get_chart_committed(ore_id))
+	var held := floori(GameState.get_stored(ore_id))
+	var is_covered := committed >= needed
+	var can_cover := committed + held >= needed
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 10)
+
+	var color := HubStyle.GOOD if is_covered else HubStyle.TEXT if can_cover else HubStyle.BAD
+	var text := "%s  %d / %d committed" % [CellMaterials.get_material(ore_id).display_name, committed, needed]
+	var words := HubStyle.label(text + (" ✓" if is_covered else ""), HubStyle.SMALL_SIZE, color)
+	words.custom_minimum_size.x = 230.0
+	row.add_child(words)
+
+	if not is_covered:
+		row.add_child(HubStyle.label("%d in the bay" % held, HubStyle.SMALL_SIZE, HubStyle.DIM))
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+
+	var to_commit := floori(minf(GameState.get_chart_ore_missing(ore_id), GameState.get_stored(ore_id)))
+
+	if to_commit > 0:
+		var commit := HubStyle.button("Commit %d" % to_commit, HubStyle.COMPACT_BUTTON_SIZE)
+		commit.tooltip_text = "Takes it out of your bay so you don't sell it by mistake."
+		commit.pressed.connect(func() -> void: GameState.commit_chart_ore(ore_id))
+		row.add_child(commit)
+
+	if committed > 0:
+		var back := HubStyle.button("Take back", HubStyle.COMPACT_BUTTON_SIZE)
+		back.tooltip_text = "Puts it back in your bay, where it can be sold."
+		back.pressed.connect(func() -> void: GameState.release_chart_ore(ore_id))
+		row.add_child(back)
+
+	return row
 
 
 func _get_chart_block_reason(level: int) -> String:
@@ -160,8 +202,8 @@ func _get_chart_block_reason(level: int) -> String:
 	var ores := GameState.get_chart_upgrade_ores(level)
 
 	for ore_id in ores:
-		if GameState.get_stored(ore_id) < ores[ore_id]:
-			return "Not enough %s in your bay." % CellMaterials.get_material(ore_id).display_name.to_lower()
+		if GameState.get_chart_committed(ore_id) + GameState.get_stored(ore_id) < ores[ore_id]:
+			return "Not enough %s, committed and in your bay." % CellMaterials.get_material(ore_id).display_name.to_lower()
 
 	return ""
 
@@ -304,11 +346,11 @@ func _build_leads() -> void:
 		left.add_child(_lead_button(lead, text, group))
 
 	if not prospecting.owned.is_empty():
-		left.add_child(HubStyle.caption("Bought · on your drop map"))
+		left.add_child(HubStyle.caption("Yours · on your drop map"))
 
 	for lead in prospecting.owned:
 		var runs_left := GameState.get_lead_runs_left(lead)
-		var text := "%s\n%d run%s left · %d km deep" % [lead.get_title(), runs_left, "s" if runs_left != 1 else "", roundi(lead.get_depth())]
+		var text := "%s\n%d run%s left · %d km deep%s" % [lead.get_title(), runs_left, "s" if runs_left != 1 else "", roundi(lead.get_depth()), " · from a data core" if lead.is_from_core() else ""]
 		left.add_child(_lead_button(lead, text, group))
 
 	var detail := _card()
@@ -339,7 +381,7 @@ func _build_lead_detail(lead: ProspectorLead) -> Control:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override(&"separation", 8)
 	column.add_child(HubStyle.label(lead.get_title(), HubStyle.HEADING_SIZE, HubStyle.ACCENT))
-	column.add_child(HubStyle.label("A tip from %s" % prospecting.get_name(lead), HubStyle.SMALL_SIZE, HubStyle.DIM))
+	column.add_child(HubStyle.label(("Read from %s" if lead.is_from_core() else "A tip from %s") % prospecting.get_name(lead), HubStyle.SMALL_SIZE, HubStyle.DIM))
 
 	var note := PanelContainer.new()
 	note.add_theme_stylebox_override(&"panel", HubStyle.box(HubStyle.WELL_BG, HubStyle.FAINT_LINE, 1, 10))
@@ -372,15 +414,20 @@ func _build_lead_detail(lead: ProspectorLead) -> Control:
 
 	var band := lead.get_band()
 	var band_km := GameState.ECONOMY.belt.depth_km / ProspectorLead.DEPTH_BANDS
-	_add_fact(facts, "Gem" if lead.is_gem_tip() else "Ore", ", ".join(ores))
-	_add_fact(facts, "Rocks", rocks)
+	if lead.is_wreck_tip():
+		_add_fact(facts, "Wreck", lead.get_wreck_name())
+	else:
+		_add_fact(facts, "Gem" if lead.is_gem_tip() else "Ore", ", ".join(ores))
+		_add_fact(facts, "Rocks", rocks)
+
 	_add_fact(facts, "Depth band", "%d of %d (%d to %d km)" % [band, ProspectorLead.DEPTH_BANDS, roundi((band - 1) * band_km), roundi(band * band_km)])
 
-	var confidence := prospecting.get_confidence(lead)
-	var record := prospecting.get_record(lead.prospector)
-	var pips := "■".repeat(confidence) + "□".repeat(5 - confidence)
-	_add_fact(facts, "Confidence", "%s  %s" % [pips, prospecting.get_confidence_name(lead)])
-	_add_fact(facts, "Their record", "%d of their last %d tips were real" % [record.x, record.y])
+	if not lead.is_from_core(): # A core's log is no one's word
+		var confidence := prospecting.get_confidence(lead)
+		var record := prospecting.get_record(lead.prospector)
+		var pips := "■".repeat(confidence) + "□".repeat(5 - confidence)
+		_add_fact(facts, "Confidence", "%s  %s" % [pips, prospecting.get_confidence_name(lead)])
+		_add_fact(facts, "Their record", "%d of their last %d tips were real" % [record.x, record.y])
 
 	if is_owned:
 		var runs_left := GameState.get_lead_runs_left(lead)
@@ -533,6 +580,10 @@ func _build_notes() -> void:
 		for id: int in note_group.ids:
 			list.add_child(_notes_row(id))
 
+	if not Edition.has_feature(Edition.Feature.GAS):
+		list.add_child(_notes_caption("Gases"))
+		list.add_child(_notes_locked_row("Full game only"))
+
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	list.add_child(spacer)
@@ -555,6 +606,17 @@ func _notes_caption(text: String) -> Control:
 	margin.add_theme_constant_override(&"margin_top", 8)
 	margin.add_theme_constant_override(&"margin_bottom", 4)
 	margin.add_child(HubStyle.caption(text))
+	return margin
+
+
+# A greyed line under a caption, for a group of materials this edition leaves out (Edition).
+func _notes_locked_row(text: String) -> Control:
+	var margin := MarginContainer.new()
+	margin.custom_minimum_size = Vector2(0.0, 34.0)
+	margin.add_theme_constant_override(&"margin_left", 12)
+	var label := HubStyle.label(text, HubStyle.BODY_SIZE, HubStyle.MUTED)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	margin.add_child(label)
 	return margin
 
 

@@ -2,14 +2,20 @@ class_name MarketPanel
 extends HubPanel
 
 # Commodities exchange: one row per ore, per gem and per factory product (CellMaterials.EXCHANGE), with today's price, how it moved since the last run, what
-# the station holds for the player, and a button to sell it all. Selling pushes the price down as
-# it goes (see Market.get_sale_quote): the button shows what the sale would pay.
+# the station holds for the player, and a sell button. Selling takes two steps: the button opens a
+# SellDialog to pick how much (slider, sell all, sell half, cancel). Selling pushes the price down
+# as it goes (see Market.get_sale_quote): the button shows what selling it all would pay.
 # Picking an ore shows its price curve, on the right. The panel is wide, so the hub centres it. Rumours of surges and slumps are listed at the bottom:
 # they never say how far or how long.
+# The salvage locker (under the rumours, only when it holds something): whole wreck thrusters, which
+# can't be fitted. Each sells at its price times its condition. The mechanic takes them apart instead
+# (its Disassembly list). "Sell everything" leaves them alone: that choice is the player's.
+# Modules with cells missing never reach the locker: they're taken apart at docking.
 
 const PANEL_WIDTH_WIDE: float = HubStyle.MEDIUM_WIDTH
 const COLUMN_WIDTHS: Array[float] = [150.0, 64.0, 84.0, 86.0, 124.0] # Ore, price, last run, held, sell
 const ROW_HEIGHT: float = 34.0
+const LOCKER_HEIGHT: float = 132.0 # px. The salvage locker scrolls past this
 
 var _rows: Dictionary[int, Dictionary] = {} # Ore id -> { pick, name, price, trend, held, sell }
 var _selected_ore: int = CellMaterials.ORES[0]
@@ -19,6 +25,10 @@ var _chart: MarketChart
 var _news_list: VBoxContainer
 var _total_label: Label
 var _sell_all: Button
+var _locker_caption: Label
+var _locker_box: PanelContainer
+var _locker_list: VBoxContainer
+var _sell_dialog: SellDialog
 
 
 func _init() -> void:
@@ -50,8 +60,13 @@ func _build() -> void:
 	var group := ButtonGroup.new()
 	var is_first_gem := true
 	var is_first_product := true
+	var is_first_salvage := true
+	var is_first_gas := true
 
 	for ore_id in CellMaterials.EXCHANGE:
+		if not Edition.is_traded(ore_id):
+			continue
+
 		var ore_material := CellMaterials.get_material(ore_id)
 
 		if CellMaterials.is_gem(ore_id) and is_first_gem:
@@ -61,6 +76,14 @@ func _build() -> void:
 		if CellMaterials.is_product(ore_id) and is_first_product:
 			is_first_product = false
 			table.add_child(_make_group_caption("Factory goods"))
+
+		if CellMaterials.is_gas(ore_id) and is_first_gas:
+			is_first_gas = false
+			table.add_child(_make_group_caption("Gas · per unit"))
+
+		if CellMaterials.is_salvage(ore_id) and is_first_salvage:
+			is_first_salvage = false
+			table.add_child(_make_group_caption("Wreck salvage · per part"))
 
 		_rows[ore_id] = _add_row(table, ore_id, ore_material, group)
 
@@ -84,6 +107,22 @@ func _build() -> void:
 	_news_list = VBoxContainer.new()
 	_news_list.add_theme_constant_override(&"separation", 4)
 	side.add_child(_news_list)
+
+	_locker_caption = HubStyle.caption("Salvage locker · modules you can't fit")
+	_locker_caption.tooltip_text = "Whole thrusters sell at their price, by condition. The mechanic can take them apart for the factories. Modules with cells missing are taken apart for their parts when you dock."
+	_locker_caption.mouse_filter = Control.MOUSE_FILTER_PASS
+	side.add_child(_locker_caption)
+	_locker_box = PanelContainer.new()
+	_locker_box.add_theme_stylebox_override(&"panel", HubStyle.well())
+	side.add_child(_locker_box)
+	var locker_scroll := ScrollContainer.new()
+	locker_scroll.custom_minimum_size = Vector2(0.0, LOCKER_HEIGHT)
+	locker_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_locker_box.add_child(locker_scroll)
+	_locker_list = VBoxContainer.new()
+	_locker_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_locker_list.add_theme_constant_override(&"separation", 6)
+	locker_scroll.add_child(_locker_list)
 
 	_sell_all = HubStyle.primary("SELL EVERYTHING")
 	_sell_all.pressed.connect(_on_sell_all)
@@ -213,6 +252,7 @@ func refresh() -> void:
 
 	_refresh_chart()
 	_refresh_news()
+	_refresh_locker()
 
 	var total := GameState.get_storage_value()
 	var for_sale := GameState.get_sell_all_value()
@@ -247,6 +287,38 @@ func _refresh_news() -> void:
 		_news_list.add_child(line)
 
 
+func _refresh_locker() -> void:
+	for child in _locker_list.get_children():
+		child.queue_free()
+
+	var has_some := not GameState.salvaged.is_empty()
+	_locker_caption.visible = has_some
+	_locker_box.visible = has_some
+
+	for i in GameState.salvaged.size():
+		var module: Dictionary = GameState.salvaged[i]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override(&"separation", 6)
+		_locker_list.add_child(row)
+
+		var is_whole := GameState.is_locker_whole(module)
+		var state := "%d%%" % roundi(float(module.get("condition", 1.0)) * 100.0) if is_whole else "for parts"
+		var words := HubStyle.label("%s · %s" % [module.name, state], HubStyle.BODY_SIZE)
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		words.clip_text = true
+		words.tooltip_text = "From a %s wreck. %s" % [module.get("hull", "?"), "Whole: it sells at its price, by condition." if is_whole else "Cells missing: it sells for its parts."]
+		words.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.add_child(words)
+
+		var sell := HubStyle.button("Sell · %s" % HubStyle.format_credits(GameState.get_locker_quote(module)), HubStyle.COMPACT_BUTTON_SIZE)
+		sell.pressed.connect(_on_sell_module.bind(i))
+		row.add_child(sell)
+
+
+func _on_sell_module(index: int) -> void:
+	GameState.sell_locker_item(index)
+
+
 func _on_pick(ore_id: int) -> void:
 	_selected_ore = ore_id
 	_refresh_chart()
@@ -265,13 +337,69 @@ func _describe_gems_held(stones: int, grit: float) -> String:
 	return " + ".join(parts)
 
 
+# Step one of a sale: the dialog that asks how much.
+# Gems: the slider counts stones, biggest first; selling them all takes the grit along. With grit
+# only, it counts grit units, by tenths.
 func _on_sell(ore_id: int) -> void:
-	if CellMaterials.is_gem(ore_id):
-		GameState.sell_gems(ore_id)
-		GameState.sell(ore_id, GameState.get_stored(ore_id)) # Grit
+	if _sell_dialog != null:
 		return
 
-	GameState.sell(ore_id, GameState.get_stored(ore_id))
+	var ore_name := CellMaterials.get_material(ore_id).display_name
+	var dialog := SellDialog.new()
+
+	if CellMaterials.is_gem(ore_id) and GameState.count_gems(ore_id) > 0:
+		var stones := GameState.count_gems(ore_id)
+		dialog.setup("Sell %s" % ore_name, stones, 1.0, _quote_stones.bind(ore_id, stones), _describe_stones.bind(ore_id, stones), _sell_stones.bind(ore_id, stones))
+	else:
+		var held := GameState.get_stored(ore_id)
+		var step := 0.1 if CellMaterials.is_gem(ore_id) else 1.0
+		dialog.setup("Sell %s" % ore_name, held, step, _quote_units.bind(ore_id), _describe_units.bind(step), _sell_units.bind(ore_id))
+
+	dialog.finished.connect(func() -> void: _sell_dialog = null)
+	_sell_dialog = dialog
+	add_child(dialog)
+
+
+func _quote_units(amount: float, ore_id: int) -> int:
+	return GameState.get_sale_quote(ore_id, amount).revenue
+
+
+func _describe_units(amount: float, step: float) -> String:
+	return "%.1f u" % amount if step < 1.0 else "%d u" % floori(amount)
+
+
+func _sell_units(amount: float, ore_id: int) -> void:
+	GameState.sell(ore_id, amount)
+
+
+func _quote_stones(amount: float, ore_id: int, stones: int) -> int:
+	var count := roundi(amount)
+	var credits := GameState.get_gems_quote(ore_id, count)
+
+	if count >= stones:
+		credits += GameState.get_sale_quote(ore_id, GameState.get_stored(ore_id)).revenue # Grit
+
+	return credits
+
+
+func _describe_stones(amount: float, ore_id: int, stones: int) -> String:
+	var count := roundi(amount)
+	var text := "%d stone%s" % [count, "" if count == 1 else "s"]
+
+	if count < stones:
+		text += ", biggest first"
+	elif GameState.get_stored(ore_id) >= 0.1:
+		text += " + %.1f u grit" % GameState.get_stored(ore_id)
+
+	return text
+
+
+func _sell_stones(amount: float, ore_id: int, stones: int) -> void:
+	var count := roundi(amount)
+	GameState.sell_gems(ore_id, count)
+
+	if count >= stones:
+		GameState.sell(ore_id, GameState.get_stored(ore_id)) # Grit
 
 
 func _on_sell_all() -> void:

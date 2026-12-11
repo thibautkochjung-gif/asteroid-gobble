@@ -262,7 +262,7 @@ func _test_charges() -> void:
 	await _seconds(1.5)
 	_check(rack._get_planted().size() == 2, "2 thrown charges stuck on the rock")
 	var big_cells := big.cells.size()
-	rack._on_hold_started()
+	rack.detonate() # Straight to the blast: the hold adds the signal beep first
 	await _seconds(0.5)
 	_write("  same face: %d -> %d cells" % [big_cells, big.cells.size()])
 	await _clear_area()
@@ -292,7 +292,7 @@ func _test_charges() -> void:
 	_check(planted.size() == 2 and planted[0].get_rock() == rock and planted[1].get_rock() == rock, "2 charges planted on opposite sides of the same rock")
 	await _shot("soft_points_charges", rock.get_global_center(), 2.0)
 
-	rack._on_hold_started()
+	rack.detonate() # Straight to the blast: the hold adds the signal beep first
 	await _seconds(0.1)
 	await _shot("soft_points_charges_cut", rock.get_global_center(), 2.0)
 	await _seconds(0.9)

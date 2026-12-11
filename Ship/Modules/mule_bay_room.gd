@@ -132,10 +132,12 @@ func remove_drones(count: int) -> void:
 	contents_changed.emit()
 
 
+# The bay is being swapped out (dev menu, mechanic): its mules go with it. Each lets go of what it
+# holds and forgets the bay first, so nothing reads the freed room in the frames that follow.
 func clear_contents() -> void:
 	for drone in out:
 		if is_instance_valid(drone):
-			drone.queue_free()
+			drone.detach()
 
 	out.clear()
 	docked = 0

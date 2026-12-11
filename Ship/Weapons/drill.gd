@@ -7,12 +7,34 @@ extends HardpointWeapon
 # in reach or nearly: it swings toward it and reaches out until the bit touches it.
 # Each bite takes bite_time of contact, times the touched cell's hardness. Then a chunk around the
 # touched cell (min_chunk_cells..max_chunk_cells, grown along soft rock) breaks off and drifts away
-# sideways. The drill never breaks off single cells.
+# sideways, on the side away from the ship. The drill never breaks off single cells.
+# Wrecks: their cells count wreck_hardness_scale of their hardness. Hull plating is thin sheet,
+# not solid stone: at full hardness a bite took 2.5 s.
+# Among the spots in reach, the arm prefers seen ore, gems and salvage, then the rock right next to
+# them (value_bonus, near_value_bonus): it digs out what's worth something instead of the nearest
+# bare rock. It only knows what the player sees: buried ore looks like rock to it too, but a
+# glowing ruby (Asteroid.glowing_gems) shows, so it counts. Ice counts for less (ice_worth).
+# Gems count like ore: the drill goes for them and digs into them. Its bites pull gem cells in
+# (gem_pull, Asteroid.grow_part) instead of growing around the hard stone, so a stone comes out
+# whole when it fits in a bite. A bigger one can still split: that's the player's risk to take.
+# Only spots the bit can touch get that preference. A spot just past the reach (search_margin)
+# scores out_of_reach_penalty px worse and gets no value bonus: with nothing worth anything in
+# reach, the arm drills the rock it can touch instead of stretching toward ore it can't.
+# Chunks the drill broke off (DRILLED_CHUNK_META, for good, not just while fresh) come last: they
+# score drilled_chunk_penalty px worse, so the arm only goes for one when nothing else is in reach.
+# Otherwise it chased the pieces it had just cut instead of working the rock.
+# The bit never cuts debris (bodies under target_min_cells) or a chunk it broke off less than
+# fresh_chunk_time ago. It still stops against them. Cutting them shredded them into single cells
+# that flew back into the arm and the doors and shoved the ship off the rock: a fresh chunk keeps
+# the cut progress of its cells, so the next bites came at once.
 # Progress is stored on the cell (Asteroid.add_damage), so losing contact doesn't reset it:
 # the cell remembers its damage for Asteroid.damage_memory_time.
 # The bit doesn't push the asteroid: it only stops the arm from reaching through it (limit_tip).
 # Chunks don't push it either: a chunk ignores the rock it came from for separation_time, so its
 # jagged edge can't snag on the hole as it drifts out. A bite never takes the whole rock.
+# Other pilots' ships (NpcPilot) carry real drills too: is_npc_tool. Then `ship` is the NPC's hull,
+# a wreck body; nobody's key runs it (the pilot sets is_running), the drill never targets or stops
+# against its own hull, and the arm has no hitbox (the hull's shapes are rebuilt as it loses cells).
 # Smoke and debris dust are rock-coloured, never ore-coloured: ore-coloured specks would look like
 # ore cells flying off. The one exception is a tell: anywhere on a rock that holds a tanzanite
 # (OreTraits.has_dust_tell), they're tinged with the gem's colour.
@@ -24,25 +46,37 @@ extends HardpointWeapon
 @export var nearby_margin: float = 120.0 # px past the search length. Rocks within get the bit's ray each frame; refreshed every retarget_interval
 @export var scan_directions: int = 72 # Aim directions tested around the shoulder (72 = every 5°)
 @export var turn_cost: float = 8.0 # px of extra distance per radian of turning, when comparing spots
+@export var value_bonus: float = 150.0 # px off a spot's score when the bit would land on seen ore, a gem or salvage
+@export var near_value_bonus: float = 100.0 # px off when such a cell is near (less the farther it is)
+@export var near_value_cells: int = 4 # How far "near" goes, in cells
+@export var ice_worth: float = 0.4 # Water ice counts this much of real ore
+@export var gem_pull: float = 50.0 # A bite's growth weight for gem cells (soft rock: 1, tough: 1/9): bites take gems with them
+@export var drilled_chunk_penalty: float = 1000.0 # px added to a spot on a chunk the drill broke off: more than any reach, so it's a last resort
+@export var out_of_reach_penalty: float = 500.0 # px added to a spot past the arm's reach: more than any value bonus, less than drilled_chunk_penalty
 
 @export_group("Bite")
 @export var bite_time: float = 0.5 # Contact time needed to break a chunk off a soft-rock cell. Times the hardness
 @export var contact_tolerance: float = 2.0 # px between the tip and a cell that still counts as contact
 @export var min_chunk_cells: int = 6 # Was 2 (x3)
 @export var max_chunk_cells: int = 24 # Was 8 (x3)
+@export var wreck_hardness_scale: float = 0.4 # Hull plating (5) bites in 1 s, salvage (2-4) in 0.4-0.8 s
 
 @export_group("Debris")
 @export var eject_speed: float = 40.0 # px/s, relative to the drilled asteroid
-@export var eject_min_angle_degrees: float = 30.0 # Off the surface's outward direction, to a random side
-@export var eject_max_angle_degrees: float = 60.0 # Keep under 90: debris then always moves away from the rock
+@export var eject_min_angle_degrees: float = 55.0 # Off the surface's outward direction, to the side away from the ship (was 30: chunks slid back into the arm)
+@export var eject_max_angle_degrees: float = 80.0 # Keep under 90: debris then always moves away from the rock (was 60)
 @export var separation_time: float = 1.5 # s the chunk and its rock don't collide at least, so the chunk clears the hole. Longer if it's still inside the rock
+@export var fresh_chunk_time: float = 3.0 # s a chunk the bit broke off can't be cut, so it drifts clear first
 
 
 @export_group("Visuals")
 @export var frames_per_second: float = 16.0
 
+const DRILLED_CHUNK_META: StringName = &"drilled_chunk" # On a chunk the drill broke off
+
 var is_running: bool = false
 var target: Asteroid
+var is_npc_tool: bool = false # Set before add_child: on another pilot's ship (see the header)
 
 var _target_angle: float = 0.0 # Where the arm aims to reach the target, from the last scan
 var _retarget_timer: float = 0.0
@@ -50,6 +84,7 @@ var _nearby: Array[Asteroid] = [] # Rocks the bit's ray is cast against. The who
 var _nearby_timer: float = 0.0
 var _work_color: Color = Color.GRAY # Colour of the cell being cut, for the smoke
 var _animation_time: float = 0.0
+var _fresh_chunks: Dictionary[Asteroid, float] = {} # Chunk the bit broke off -> s left before it may be cut
 
 @onready var arm: RobotArm = $Arm
 @onready var head_sprite: Sprite2D = $Arm/Head/Sprite
@@ -62,11 +97,15 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	if is_npc_tool:
+		arm.has_hitbox = false
+		arm.avoid_hull = false
+
 	arm.setup(ship)
 
 
 func _process(delta: float) -> void:
-	if Input.is_action_just_pressed(fire_action):
+	if not is_npc_tool and Input.is_action_just_pressed(fire_action):
 		is_running = not is_running
 
 	_animate(delta)
@@ -74,6 +113,7 @@ func _process(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	var performance := get_performance() # Damaged: the arm moves and the bit cuts slower
+	_age_fresh_chunks(delta)
 
 	arm.speed_scale = performance
 
@@ -116,6 +156,14 @@ func _physics_process(delta: float) -> void:
 	if not is_working:
 		return
 
+	var cut_rock: Asteroid = hits[0]["asteroid"]
+
+	if last_cuts.size() != 1 or last_cuts[0] != cut_rock:
+		var cut_rocks: Array[Asteroid] = [cut_rock]
+		note_cut(cut_rocks)
+	else:
+		last_cut_msec = Time.get_ticks_msec()
+
 	_work(delta * performance, hits[0])
 
 
@@ -139,6 +187,9 @@ func _refresh_nearby(delta: float) -> void:
 	_nearby_timer = retarget_interval
 	_nearby = Asteroid.find_near(get_tree(), global_position, arm.max_reach + search_margin + nearby_margin)
 
+	if is_npc_tool:
+		_nearby.erase(ship as Asteroid) # An NPC's own hull is an Asteroid body: never the bit's
+
 
 func _update_target(delta: float) -> void:
 	_retarget_timer -= delta
@@ -153,8 +204,11 @@ func _update_target(delta: float) -> void:
 	var candidates: Array[Asteroid] = []
 
 	for asteroid in Asteroid.find_near(get_tree(), global_position, search_length):
-		if asteroid.cells.size() < target_min_cells:
+		if asteroid == ship or not _can_cut(asteroid): # Fresh chunks too: chasing one, the arm shoved it back into its rock
 			continue
+
+		if is_npc_tool and NpcPilot.of(asteroid) != null:
+			continue # A pilot's drill leaves crewed ships alone
 
 		if global_position.distance_to(asteroid.get_closest_point(global_position)) <= search_length:
 			candidates.append(asteroid)
@@ -162,11 +216,60 @@ func _update_target(delta: float) -> void:
 	if candidates.is_empty():
 		return
 
-	var found := arm.find_reachable(candidates, search_length, scan_directions, turn_cost)
+	var found := arm.find_reachable(candidates, search_length, scan_directions, turn_cost, _get_value_bonus, out_of_reach_penalty)
 
 	if not found.is_empty():
 		target = found["asteroid"]
 		_target_angle = found["angle"]
+
+
+# px off a spot's score: the bit lands on a cell worth something, or next to one. Negative on a
+# chunk the drill broke off (see the header).
+func _get_value_bonus(asteroid: Asteroid, cell: Vector2i) -> float:
+	var penalty := drilled_chunk_penalty if asteroid.has_meta(DRILLED_CHUNK_META) else 0.0
+	return _get_worth_bonus(asteroid, cell) - penalty
+
+
+func _get_worth_bonus(asteroid: Asteroid, cell: Vector2i) -> float:
+	var own := _get_cell_worth(asteroid, cell)
+
+	if own > 0.0:
+		return value_bonus * own
+
+	var best := 0.0
+
+	for x in range(-near_value_cells, near_value_cells + 1):
+		for y in range(-near_value_cells, near_value_cells + 1):
+			var other := cell + Vector2i(x, y)
+
+			if other == cell or not asteroid.cells.has(other):
+				continue
+
+			var worth := _get_cell_worth(asteroid, other)
+
+			if worth <= 0.0:
+				continue
+
+			var steps := maxi(absi(x), absi(y))
+			var closeness := 1.0 - float(steps - 1) / near_value_cells
+			best = maxf(best, worth * closeness)
+
+	return near_value_bonus * best
+
+
+# 0 for rock (or ore the player can't see), ice_worth for ice, 1 for seen ore, gems (glowing ones
+# too) and salvage.
+func _get_cell_worth(asteroid: Asteroid, cell: Vector2i) -> float:
+	if asteroid.glowing_gems.has(cell):
+		return 1.0
+
+	var display_id := asteroid.get_display_id(cell)
+
+	if display_id == CellMaterials.Id.WATER_ICE:
+		return ice_worth
+
+	var cell_material := CellMaterials.get_material(display_id)
+	return 1.0 if cell_material.is_ore or cell_material.is_gem else 0.0
 
 
 # --- Cutting
@@ -179,8 +282,32 @@ func _work(delta: float, hit: Dictionary) -> void:
 	var cell: Vector2i = hit["cell"]
 	_work_color = _get_dust_color(asteroid, cell)
 
-	if asteroid.add_damage(cell, delta / (bite_time * asteroid.get_hardness(cell))):
+	if not _can_cut(asteroid):
+		return
+
+	var hardness := asteroid.get_hardness(cell)
+
+	if asteroid.salvage != null:
+		hardness *= wreck_hardness_scale
+
+	if asteroid.add_damage(cell, delta / (bite_time * hardness)):
 		_bite(hit)
+
+
+# Debris and fresh chunks only stop the bit (see the header).
+func _can_cut(asteroid: Asteroid) -> bool:
+	return asteroid.cells.size() >= target_min_cells and not _fresh_chunks.has(asteroid)
+
+
+func _age_fresh_chunks(delta: float) -> void:
+	if _fresh_chunks.is_empty():
+		return
+
+	for chunk in _fresh_chunks.keys():
+		_fresh_chunks[chunk] -= delta
+
+		if not is_instance_valid(chunk) or _fresh_chunks[chunk] <= 0.0:
+			_fresh_chunks.erase(chunk)
 
 
 func _bite(hit: Dictionary) -> void:
@@ -189,20 +316,22 @@ func _bite(hit: Dictionary) -> void:
 	# At most half the rock: taking all of it would throw the whole rock at eject_speed
 	# (A crumb of 1-3 cells still loses at least one)
 	var size := maxi(mini(randi_range(min_chunk_cells, max_chunk_cells), asteroid.cells.size() / 2), 1)
-	var part := asteroid.grow_part(cell, size, true)
+	var part := asteroid.grow_part(cell, size, true, gem_pull)
 
 	if part.is_empty():
 		return
 	var contact := asteroid.get_cell_global_position(cell)
 	var outward := asteroid.get_outward_direction(part)
 	var part_velocity := asteroid.get_velocity_at(asteroid.get_part_global_center(part))
-	var velocity := part_velocity + _get_eject_direction(outward) * eject_speed
+	var velocity := part_velocity + _get_eject_direction(outward, contact) * eject_speed
 
 	Fx.spawn_vaporize(PackedVector2Array([contact]), get_forward(), _get_dust_color(asteroid, cell), asteroid.get_velocity_at(contact))
-	var chunk := asteroid.detach_cells(part, velocity)
+	var chunk := asteroid.detach_cells(part, velocity, true)
 
 	if chunk != null:
 		_nearby.append(chunk) # Right at the bit: the ray must see it before the next refresh
+		_fresh_chunks[chunk] = fresh_chunk_time
+		chunk.set_meta(DRILLED_CHUNK_META, true)
 		# One exception is enough: Godot skips the pair if either body lists the other.
 		# It stays until the chunk is clear of the rock, not just for separation_time (see Asteroid).
 		chunk.add_collision_exception_with(asteroid)
@@ -226,12 +355,14 @@ func _get_dust_color(asteroid: Asteroid, cell: Vector2i) -> Color:
 	return color
 
 
-# Out of the rock, tilted to a random side so the debris also clears the bit's line
-# (the outward direction at the cut usually points straight back at the drill).
-func _get_eject_direction(outward: Vector2) -> Vector2:
+# Out of the rock, tilted to one side so the debris also clears the bit's line
+# (the outward direction at the cut usually points straight back at the drill). The side away from
+# the ship's centre: toward it, the chunk slid along the bow into the doors and the arm.
+func _get_eject_direction(outward: Vector2, contact: Vector2) -> Vector2:
 	var angle := deg_to_rad(randf_range(eject_min_angle_degrees, eject_max_angle_degrees))
+	var away_from_ship := contact - ship.global_position
 
-	if randf() < 0.5:
+	if outward.rotated(-angle).dot(away_from_ship) > outward.rotated(angle).dot(away_from_ship):
 		angle = -angle
 
 	return outward.rotated(angle)

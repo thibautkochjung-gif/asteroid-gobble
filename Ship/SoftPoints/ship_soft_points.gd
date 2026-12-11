@@ -29,6 +29,8 @@ const MOUSE_TAKER: StringName = &"soft_points" # This node's claim on the hardpo
 const USE_ACTION: StringName = &"hardpoint_left" # LMB: use the armed module
 const CANCEL_ACTION: StringName = &"hardpoint_right" # RMB: disarm
 const DRONE_ACTION: StringName = &"drone_mode" # While held, the mouse buttons belong to the drones
+const TANK_JETTISON_STREAMS: Array[AudioStream] = [preload("res://Ship/Sounds/eng_drop_tank_jettison.wav")]
+const TANK_JETTISON_VOLUME_DB: float = -3.0
 
 # Paths + load(), like the hardpoints and the rooms: no preload cycle with the module scripts.
 const SCENE_PATHS := {
@@ -46,6 +48,9 @@ const SCENE_PATHS := {
 	SoftPoint.Type.AMMO_BOX: "res://Ship/SoftPoints/ammo_box.tscn",
 	SoftPoint.Type.ORE_CANISTER: "res://Ship/SoftPoints/ore_canister_rack.tscn",
 	SoftPoint.Type.MAGNETIC_PICKER: "res://Ship/SoftPoints/magnetic_picker.tscn",
+	SoftPoint.Type.DEFLECTOR_PROW: "res://Ship/SoftPoints/deflector_prow.tscn",
+	SoftPoint.Type.FACET_FINDER: "res://Ship/SoftPoints/facet_finder.tscn",
+	SoftPoint.Type.CORE_READER: "res://Ship/SoftPoints/core_reader.tscn",
 }
 
 @export var ship: RigidBody2D
@@ -57,12 +62,14 @@ const SCENE_PATHS := {
 
 var mounts: Array[SoftPointMount] = []
 var modules: Array[SoftPoint] = [] # Same index as mounts. null = empty mount
+var starting_conditions: Array[float] = [] # By mount: each module's condition (ShipLoadout.conditions). Set by ShipLoadout.apply(). Missing: 1
 var armed: SoftPoint = null # The module whose key was pressed last: LMB uses it
 
 var _hardpoints: ShipHardpoints # Found on the ship. Null on hulls without hardpoints
 var ballast_masses: Dictionary = {} # Mount index -> mass of the ballast on it (set from ShipLoadout). Missing: the default
 
 var _last_velocity: Vector2 = Vector2.ZERO # Ship's velocity before the last physics step
+var _jettison_sound: SfxShot # Made the first time a drop tank goes
 # Bodies the ship doesn't collide with for a while: instance id -> seconds left.
 # Keyed by id, not by the body: a typed dictionary can't even erase a key once its body is freed.
 var _ignored: Dictionary[int, float] = {}
@@ -176,6 +183,7 @@ func install(mount_index: int, type: SoftPoint.Type) -> void:
 
 	var module: SoftPoint = load(SCENE_PATHS[type]).instantiate()
 	module.soft_point_type = type
+	module.condition = starting_conditions[mount_index] if mount_index < starting_conditions.size() else 1.0
 
 	if module is BallastPod and ballast_masses.has(mount_index):
 		module.dry_mass = float(ballast_masses[mount_index])
@@ -218,8 +226,21 @@ func jettison(module: SoftPoint) -> void:
 		return
 
 	var push := module.get_outward() * module.jettison_speed
+
+	if module.soft_point_type == SoftPoint.Type.DROP_TANK:
+		_play_tank_jettison()
+
 	_release_as_prop(index, push, 0.0)
 	message.emit(index, "%s jettisoned" % module.get_type_name())
+
+
+# Explosive bolts letting a drop tank go: two pops through the mounts, a shudder.
+func _play_tank_jettison() -> void:
+	if _jettison_sound == null:
+		_jettison_sound = SfxShot.make(TANK_JETTISON_STREAMS, TANK_JETTISON_VOLUME_DB)
+		add_child(_jettison_sound)
+
+	_jettison_sound.play_take()
 
 
 # A hard hit: the module comes off and tumbles away.

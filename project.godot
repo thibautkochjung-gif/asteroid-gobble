@@ -11,7 +11,8 @@ config_version=5
 [application]
 
 config/name="Asteroid Gobble"
-run/main_scene="res://Hub/hub.tscn"
+config/version="0.1.0"
+run/main_scene="res://UI/MainMenu/main_menu.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
 
@@ -23,6 +24,8 @@ AspectPreview="res://Autoloads/aspect_preview.gd"
 Settings="*res://Autoloads/settings.gd"
 PauseMenu="*res://UI/pause_menu.tscn"
 _mcp_game_helper="*res://addons/godot_ai/runtime/game_helper.gd"
+Music="*res://Autoloads/music.gd"
+Feedback="*res://Autoloads/feedback.gd"
 
 [display]
 
@@ -225,6 +228,16 @@ map={
 drone_mode={
 "deadzone": 0.5,
 "events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":86,"physical_keycode":0,"key_label":0,"unicode":0,"location":0,"echo":false,"script":null)
+]
+}
+comms={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":72,"physical_keycode":0,"key_label":0,"unicode":0,"location":0,"echo":false,"script":null)
+]
+}
+feedback={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":4194333,"physical_keycode":0,"key_label":0,"unicode":0,"location":0,"echo":false,"script":null)
 ]
 }
 

@@ -5,11 +5,11 @@
 [resource]
 script = ExtResource("1_mat")
 display_name = "Water ice"
-color = Color(0.62, 0.88, 0.95, 1)
+color = Color(0.48, 0.82, 0.97, 1)
 hardness = 1.0
 is_ore = true
 value = 2.0
 spawn_weight = 30.0
-dark_chance = 0.25
-light_chance = 0.15
+dark_chance = 0.1
+light_chance = 0.3
 has_facets = false

@@ -26,6 +26,11 @@ extends Node2D
 # the box around the ship's collision shapes, arm tools included where they are now (an arm
 # sticking out sideways blocks a chunk as well as the hull does). An arm reaching across the way
 # into the mouth (the grabber, the drill) makes the mule wait in front until the way is clear.
+#
+# The throat (get_throat): on a hull whose mouth sits back between two arms of the hull (the
+# Lyre's horns), the way in is a channel, measured from the collision shapes. A chunk inside the
+# channel is first slid sideways onto the ship's axis, then pushed in: never out through a horn.
+# A chunk too big for the narrowest part of the channel isn't fetched at all.
 
 const ASSIGN_INTERVAL: float = 0.3 # s
 const FETCH_RANGE: float = 1500.0 # px from the ship
@@ -34,6 +39,8 @@ const BRUSH_RADIUS: float = 14.0 # px
 const ACTION: StringName = &"drone_mode"
 const LANE_MARGIN: float = 16.0 # px between a towed chunk and the hull's box
 const HULL_REFRESH: float = 0.5 # s between two measures of the hull (arms swing, soft points come and go)
+const THROAT_STEP: float = 4.0 # px between two measures of the throat
+const THROAT_SLACK: float = 2.0 # px kept between a chunk and the throat's walls
 
 enum TowStage { OUT_TO_LANE, ALONG_LANE, LINE_UP, IN, WAIT }
 
@@ -47,6 +54,8 @@ var _skipped: Dictionary[Asteroid, float] = {} # Chunk -> s left
 var _hint: Label
 var _hull_rect := Rect2() # Ship space. See get_hull_rect()
 var _hull_age: float = INF
+var _throat := PackedFloat32Array() # See get_throat()
+var _throat_age: float = INF
 
 
 func _ready() -> void:
@@ -79,6 +88,7 @@ func _physics_process(delta: float) -> void:
 
 	_assign_left -= delta
 	_hull_age += delta
+	_throat_age += delta
 
 	if _assign_left <= 0.0:
 		_assign_left = ASSIGN_INTERVAL
@@ -89,11 +99,23 @@ func _physics_process(delta: float) -> void:
 		queue_redraw()
 
 
+# Called by ShipRooms when the last mule bay is removed, right before this node goes.
+func shut_down() -> void:
+	if is_drone_mode and hardpoints != null:
+		hardpoints.set_mouse_taken(false)
+
+	is_drone_mode = false
+	_hint.visible = false
+	marks.clear()
+	_skipped.clear()
+	set_physics_process(false)
+
+
 func get_bays() -> Array[MuleBayRoom]:
 	var bays: Array[MuleBayRoom] = []
 
 	for room in rooms.rooms:
-		if room is MuleBayRoom:
+		if room is MuleBayRoom and is_instance_valid(room) and not room.is_queued_for_deletion():
 			bays.append(room)
 
 	return bays
@@ -141,11 +163,21 @@ func get_tow_goal(chunk: Asteroid, hangar: Hangar) -> Dictionary:
 	var bow := maxf(hull.end.x, hangar.door_line_x)
 	var ahead_x := bow + margin # Far enough ahead of the bow to turn in toward the mouth
 	var is_in_mouth := absf(at.y) < hangar.doorway_half_width and at.x >= hangar.get_hold_rect().position.x
+	var throat := get_throat(hangar)
+	var walls := _get_throat_width(throat, hangar, at.x)
+	var is_in_throat := at.x > hangar.door_line_x and at.x < bow and walls < INF and absf(at.y) < walls
 
-	# Ahead of the bow: line up with the mouth, then in. Already in the mouth: in.
-	if at.x - radius >= bow or is_in_mouth:
-		if absf(at.y) > hangar.doorway_half_width:
-			return { "point": ship.to_global(Vector2(maxf(at.x, ahead_x), 0.0)), "stage": TowStage.LINE_UP }
+	# How far off the axis the chunk may be and still go straight in: the mouth, and the narrowest
+	# part of the throat between the chunk and the doors.
+	var narrowest := minf(hangar.doorway_half_width, _get_throat_narrowest(throat, hangar, minf(at.x, bow)))
+	var tolerance := maxf(narrowest - radius - THROAT_SLACK, THROAT_SLACK)
+
+	# Ahead of the bow, in the throat or in the mouth: onto the axis, then in.
+	if at.x - radius >= bow or is_in_throat or is_in_mouth:
+		if absf(at.y) > tolerance:
+			# Ahead of the bow, turn in where there's room. In the throat, slide across where it is.
+			var line_up_x := at.x if is_in_throat else maxf(at.x, ahead_x)
+			return { "point": ship.to_global(Vector2(line_up_x, 0.0)), "stage": TowStage.LINE_UP }
 
 		var inside := hangar.get_hold_rect().get_center() if hangar.open_amount > 0.9 else Vector2(hangar.door_line_x + margin, 0.0)
 		var way_in := Rect2(inside.x, -radius - 4.0, maxf(at.x - inside.x, 0.0), radius * 2.0 + 8.0)
@@ -164,6 +196,107 @@ func get_tow_goal(chunk: Asteroid, hangar: Hangar) -> Dictionary:
 		return { "point": ship.to_global(Vector2(at.x, lane_y)), "stage": TowStage.OUT_TO_LANE }
 
 	return { "point": ship.to_global(Vector2(ahead_x, lane_y)), "stage": TowStage.ALONG_LANE }
+
+
+# How much room the way in leaves around the ship's axis: one half width per THROAT_STEP, from the
+# door line out to the bow, in ship space. INF where no part of the hull is beside the axis. Arms
+# and doors are left out (arms are handled by WAIT, open doors make a funnel). On a hull with its
+# mouth at the bow this is all INF; on the Lyre it is the channel between the horns.
+func get_throat(hangar: Hangar) -> PackedFloat32Array:
+	if _throat_age < HULL_REFRESH:
+		return _throat
+
+	_throat_age = 0.0
+	_throat.clear()
+	var ship := rooms.ship
+	var arms := ship.get_node_or_null("Hardpoints")
+	var polygons: Array[PackedVector2Array] = []
+
+	for owner_id in ship.get_shape_owners():
+		if ship.is_shape_owner_disabled(owner_id):
+			continue
+
+		var owner_node := ship.shape_owner_get_owner(owner_id) as Node
+
+		if owner_node == null or owner_node == hangar.left_door_collision or owner_node == hangar.right_door_collision:
+			continue
+
+		if arms != null and arms.is_ancestor_of(owner_node):
+			continue
+
+		var shape_transform := ship.shape_owner_get_transform(owner_id)
+
+		for i in ship.shape_owner_get_shape_count(owner_id):
+			polygons.append(shape_transform * _get_outline(ship.shape_owner_get_shape(owner_id, i)))
+
+	var bow := get_hull_rect().end.x
+	var x := hangar.door_line_x
+
+	while x < bow:
+		var strip := PackedVector2Array([Vector2(x, -10000.0), Vector2(x + THROAT_STEP, -10000.0), Vector2(x + THROAT_STEP, 10000.0), Vector2(x, 10000.0)])
+		var width := INF
+
+		for polygon in polygons:
+			for piece in Geometry2D.intersect_polygons(polygon, strip):
+				width = minf(width, _get_distance_to_axis(piece))
+
+		_throat.append(width)
+		x += THROAT_STEP
+
+	return _throat
+
+
+# The narrowest part of the throat between the door line and x (ship space). INF if none.
+func get_throat_narrowest(hangar: Hangar, up_to_x: float = INF) -> float:
+	return _get_throat_narrowest(get_throat(hangar), hangar, up_to_x)
+
+
+static func _get_throat_width(throat: PackedFloat32Array, hangar: Hangar, x: float) -> float:
+	var i := floori((x - hangar.door_line_x) / THROAT_STEP)
+
+	if i < 0 or i >= throat.size():
+		return INF
+
+	return throat[i]
+
+
+static func _get_throat_narrowest(throat: PackedFloat32Array, hangar: Hangar, up_to_x: float) -> float:
+	var last := throat.size() - 1
+
+	if not is_inf(up_to_x): # floori(INF) isn't a number
+		last = mini(floori((up_to_x - hangar.door_line_x) / THROAT_STEP), last)
+
+	var narrowest := INF
+
+	for i in range(0, last + 1):
+		narrowest = minf(narrowest, throat[i])
+
+	return narrowest
+
+
+# 0 if the piece crosses the axis, else how close it comes to it.
+static func _get_distance_to_axis(piece: PackedVector2Array) -> float:
+	var top := INF
+	var bottom := -INF
+
+	for point in piece:
+		top = minf(top, point.y)
+		bottom = maxf(bottom, point.y)
+
+	if top <= 0.0 and bottom >= 0.0:
+		return 0.0
+
+	return minf(absf(top), absf(bottom))
+
+
+static func _get_outline(shape: Shape2D) -> PackedVector2Array:
+	var convex := shape as ConvexPolygonShape2D
+
+	if convex != null:
+		return convex.points
+
+	var rect := shape.get_rect()
+	return PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
 
 
 # True if an arm tool's shape is in this box (ship space).
@@ -349,6 +482,7 @@ func _find_fetch_targets(bay: MuleBayRoom) -> Array[Asteroid]:
 	var in_hold := hangar.get_chunks_inside()
 	var taken := _get_taken_chunks()
 	var skipped: Array = bay.get_settings().get("skipped", [])
+	var throat := get_throat_narrowest(hangar) # Chunks too big for it would get stuck on the way in
 
 	for chunk in Asteroid.find_near(get_tree(), ship.global_position, FETCH_RANGE):
 		if chunk.field_id >= 0 or chunk.cells.size() > hangar.max_chunk_cells or chunk.is_queued_for_deletion():
@@ -358,6 +492,9 @@ func _find_fetch_targets(bay: MuleBayRoom) -> Array[Asteroid]:
 			continue
 
 		if chunk.get_global_center().distance_to(ship.global_position) > FETCH_RANGE:
+			continue
+
+		if chunk.get_bound_radius() + THROAT_SLACK > throat:
 			continue
 
 		if _is_wanted(chunk, skipped):

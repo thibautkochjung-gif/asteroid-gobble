@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="CellMaterial" format=3]
+
+[ext_resource type="Script" path="res://Asteroids/Materials/cell_material.gd" id="1_mat"]
+
+[resource]
+script = ExtResource("1_mat")
+display_name = "Capacitor banks"
+color = Color(0.93, 0.66, 0.33, 1)
+hardness = 3.0
+is_ore = true
+value = 70.0
+dark_chance = 0.25
+light_chance = 0.15
+is_salvage = true
+parts_metals = Dictionary[int, float]({4: 0.5, 3: 0.3, 5: 0.2})

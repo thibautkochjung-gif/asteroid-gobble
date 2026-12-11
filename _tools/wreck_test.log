@@ -1,0 +1,11 @@
+1. commuter lit: 1666 cells, 191 salvage, 23 parts, worth whole 25310 cr
+   parts of kind 0: 4
+   parts of kind 1: 1
+   parts of kind 2: 12
+   parts of kind 3: 6
+2. cut through half of Room 2: factor 1.00 -> 0.55 (expected 0.55)
+3. drill tore out Thruster Right Tip Fore: 5 salvage cells -> 1 survived (expect ~30 %)
+4. 18 plasma cells lost, 5 pops, hull 4030078 -> 3791266 of 4030078, destroyed: false
+5. nav core 290 cr whole, 160 cr smelted for parts ({ 6: 0.7975, 5: 1.32916666666667 }), 87 cr ground on average
+   save round trip: 1358 cells, live true, worth 17210 cr (was 17210 cr)
+   hulls by depth: depth 0.05: { &"crab": 31, &"harrier": 33, &"commuter": 42, &"lyre": 16, &"bucket": 39, &"bulwark": 13, &"harvester": 12, &"sparrowhawk": 14 } | depth 0.50: { &"lyre": 39, &"bulwark": 29, &"harrier": 18, &"sparrowhawk": 40, &"crab": 10, &"collier": 14, &"harvester": 30, &"commuter": 11, &"bucket": 9 } | depth 0.95: { &"collier": 105, &"bucket": 7, &"crab": 4, &"sparrowhawk": 18, &"lyre": 20, &"bulwark": 18, &"harvester": 18, &"harrier": 8, &"commuter": 2 }

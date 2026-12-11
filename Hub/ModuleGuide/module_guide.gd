@@ -108,21 +108,56 @@ const HARDPOINTS := {
 		"use": "Hold {use} to aim, release to fire.",
 		"tip": "The pieces are sized for a big hold. On a small ship, they're too big.",
 	},
-	HardpointWeapon.Type.DEFLECTOR_PROW: {
-		"does": "An armoured plate held out in front. Rocks glance off it without hurting the ship.",
-		"use": "Press {use} to deploy it, again to stow it.",
-		"tip": "It covers the doors: stow it to load the hold.",
+	HardpointWeapon.Type.PARTING_BEAM: {
+		"does": "Unfastens a module from a wreck so it comes off whole. Tow it home or keep it in a specimen room.",
+		"use": "Hold {use} on a module. Red cells are in its way out: hold the beam on them to peel them off.",
+		"tip": "Big rooms take a while. Plasma cells never pop under the beam.",
+	},
+	HardpointWeapon.Type.APPRAISAL_SCANNER: {
+		"does": "Reads a wreck: outlines each module in the colour of its condition and lists them when you point at the wreck.",
+		"use": "Hold {use} and sweep the line over a wreck until it's appraised.",
+		"tip": "Green is good, yellow fair, orange poor, red bad. Black modules have cells missing: they're only good for parts.",
+	},
+	HardpointWeapon.Type.GAS_STRAW: {
+		"does": "A straw on an arm. It bores into a rock and drains a gas pocket without opening it.",
+		"use": "Press {use} to switch it on. It goes for the nearest pocket you know of: scanned, or hissing.",
+		"tip": "Needs a gas bladder. Stay close: if the nozzle loses the rock, the needle comes out.",
+	},
+	HardpointWeapon.Type.PUMP_STRAW: {
+		"does": "A gas straw with a longer needle and a stronger pump.",
+		"use": "Press {use} to switch it on. It goes for the nearest pocket you know of.",
+		"tip": "The long needle reaches pockets the basic straw can't.",
+	},
+	HardpointWeapon.Type.SIPHON_HARPOON: {
+		"does": "Fires a harpoon on a hose. It taps the gas pocket it goes through and drains it while you fly.",
+		"use": "Hold {use} to aim, release to fire. Press again to let go.",
+		"tip": "The circle around the harpoon is the hose's length. Leave it and the harpoon lets go.",
+	},
+	HardpointWeapon.Type.TAPROOT_SIPHON: {
+		"does": "A siphon harpoon that bores through the rock by itself and drains every pocket in it.",
+		"use": "Hold {use} to aim, release to fire at a rock with gas. Press again to let go.",
+		"tip": "It finds pockets you haven't scanned. A long hose, too.",
 	},
 }
 
 const SOFT_POINTS := {
+	SoftPoint.Type.FACET_FINDER: {
+		"does": "Listens for gems in the rocks around the ship. It beeps faster as you get closer, and the terminal says which gem and roughly where.",
+		"use": "Works on its own. Tap {use} to switch it off or on.",
+		"tip": "It tells you which rock, not where in it. Scan it before you cut.",
+	},
+	SoftPoint.Type.DEFLECTOR_PROW: {
+		"does": "An armoured plate on a folding arm. Deployed, it covers the whole bow and rocks glance off it without hurting the ship. Stowed, it lies flat along the hull.",
+		"use": "Tap {use} to deploy it, tap again to stow it.",
+		"tip": "It covers the doors: stow it to load the hold. Only big rocks hitting hard wear it down.",
+	},
 	SoftPoint.Type.DROP_TANK: {
 		"does": "Extra fuel outside the hull. The engines burn it first.",
 		"use": "Hold {use} to drop it.",
 		"tip": "A full tank on one side pulls the ship off balance. Drop it once it's empty.",
 	},
 	SoftPoint.Type.ROCK_BOLTER: {
-		"does": "Bolts the ship to a rock with a strut and two cables. Ship and rock become one object.",
+		"does": "Bolts the ship to a rock with a strut and two cables. Ship and rock become one object. Dock with a rock still bolted on and it's sold with the cargo: ore, traces and gems, stones whole.",
 		"use": "Next to a rock, press {use} then {click} to bolt on. {use} and {click} again to let go. {swing_in} and {swing_out} swing the ship around the strut.",
 		"tip": "Match the rock's speed first ({match}), or the bolts bounce off.",
 	},
@@ -137,9 +172,9 @@ const SOFT_POINTS := {
 		"tip": "Mounted on a side, a heavy catch also turns the ship.",
 	},
 	SoftPoint.Type.CHARGE_RACK: {
-		"does": "Charges that stick to rock. Each one blows a crater; several in a row cut along the line between them.",
+		"does": "Charges that stick to rock. Plant two or more on one rock: when they go off, the rock splits clean along the line through them.",
 		"use": "Press {use} to aim, {click} to throw a charge. Hold {use} to set them all off.",
-		"tip": "Throw one into a laser tunnel to blow the rock from the inside.",
+		"tip": "Put one on each end of a rock to cut it in two. The line follows the order you threw them in.",
 	},
 	SoftPoint.Type.MAGNETIC_CLAMP: {
 		"does": "Two magnet pads that grip a rock. Quicker than the bolter, but weaker.",
@@ -172,9 +207,9 @@ const SOFT_POINTS := {
 		"tip": "Ore is heavy. Leave a load next to a beacon and come back for it.",
 	},
 	SoftPoint.Type.ORE_CANISTER: {
-		"does": "A canister for raw cells from the ore bins.",
-		"use": "Press {use}, then {click}: it fills from the bins and goes overboard. Touch it gently to take it back.",
-		"tip": "The fastest way to lighten a full ship.",
+		"does": "A canister for raw cells. On its rack it's extra room for the ore bins: cells go in once the bins are full, and sell with the rest when you dock.",
+		"use": "Press {use}, then {click}: it fills from the bins and goes overboard. Touch it gently to take it back, or bring it in through the hold: the grinder unpacks it and each cell goes wherever it fits.",
+		"tip": "Leave it near a beacon and retrieve it later. Also the fastest way to lighten a full ship.",
 	},
 	SoftPoint.Type.AMMO_BOX: {
 		"does": "Extra rounds outside the hull. The launcher reloads from it first.",
@@ -185,9 +220,9 @@ const SOFT_POINTS := {
 
 const ROOMS := {
 	Room.Type.SMELTER: {
-		"does": "Melts chunks from the hold, then refines the melt into ore for the ingot holds.",
-		"use": "Works on its own. Choose what it smelts in the ship menu ({menu}).",
-		"tip": "Melting is quick, refining is slow. Rock gives a little ore too, about a tenth.",
+		"does": "Melts chunks from the hold, then refines the melt into ore for the ingot holds. It runs on water: one ice cell for every ten cells it melts.",
+		"use": "Works on its own. Bring in ice to fill its tank. Choose what it smelts in the ship menu ({menu}).",
+		"tip": "The tank starts every run empty. Melting is quick, refining is slow, and rock gives about a tenth of the ore.",
 	},
 	Room.Type.FLASH_SMELTER: {
 		"does": "A smelter that works twice as fast, but gets half as much out of plain rock.",
@@ -232,7 +267,7 @@ const ROOMS := {
 	Room.Type.ICE_STILL: {
 		"does": "Turns water ice into fuel, as long as the tanks aren't full.",
 		"use": "Works on its own. Keep ice with the grinder's settings ({menu}).",
-		"tip": "With a smelter aboard, untick ice there, or it gets smelted first.",
+		"tip": "A smelter's water tank gets the ice first. Turn its filling off in the ship menu to send the ice here.",
 	},
 	Room.Type.SOUNDING: {
 		"does": "Sends out a pulse every few seconds. Rocks with ore in range show on the map, even ones you haven't seen.",
@@ -254,10 +289,43 @@ const ROOMS := {
 		"use": "Send canisters from the ship menu ({menu}). Grab or tow them into the hold to unpack.",
 		"tip": "Canisters left next to a beacon are still there on your next trip.",
 	},
+	Room.Type.GAS_BLADDER: {
+		"does": "Stores one kind of gas. A second kind pumped in spoils the whole bladder into cheap mixed gas.",
+		"use": "Fly the open hold through a gas cloud, then shut the doors with the hold empty: the gas goes to the bladders.",
+		"tip": "Carry one bladder per gas you want to keep. Vitriol eats at the hull, inside and out.",
+	},
 	Room.Type.MULE_BAY: {
 		"does": "Houses small drones. They fetch loose chunks for you, or dig where you tell them.",
 		"use": "Hold {drones} to mark cells for them to dig. Set what they fetch in the ship menu ({menu}).",
 		"tip": "Mules wear out as they work. Replace them at undock.",
+	},
+}
+
+const GRINDERS := {
+	GrinderModel.Type.BASIC: {
+		"does": "The hull's own grinder. It cuts chunks too big for your rooms and mills small ones into cells for the ore bin.",
+		"use": "Works on its own. Pick what it keeps or throws out in the ship menu ({menu}).",
+		"tip": "Cut big rocks down outside: it only takes what's behind the doors.",
+	},
+	GrinderModel.Type.HAMMERMILL: {
+		"does": "Grinds two and a half times faster than the stock grinder. Heavier.",
+		"use": "Works on its own, with the same triage ({menu}).",
+		"tip": "The hold empties fast: keep the rock coming.",
+	},
+	GrinderModel.Type.FINES_RECLAIMER: {
+		"does": "Recovers the ore dust around each ore cell: 120 cells stored for 100 milled. Kept rock gives twice the ore traces. Heavier.",
+		"use": "Works on its own, with the same triage ({menu}).",
+		"tip": "Keep rock in the triage to cash in on the traces, if the bin has room.",
+	},
+	GrinderModel.Type.TEARDOWN_DRUM: {
+		"does": "Grinds a wreck gently: 65% of its salvage survives, against 30%. Crushed gems give twice the grit. Heavier.",
+		"use": "Works on its own, with the same triage ({menu}).",
+		"tip": "Keep salvage in the triage, or the drum throws it out with the rest.",
+	},
+	GrinderModel.Type.TWIN_DRUM: {
+		"does": "Two drums: three times faster, rocks twice as big, 115% ore, half the salvage kept, more gem grit. Much heavier.",
+		"use": "Works on its own, with the same triage ({menu}).",
+		"tip": "Its weight slows the ship: better engines make up for it.",
 	},
 }
 
@@ -306,6 +374,8 @@ static func get_entry(kind: int, type: int, slot_index: int, hardpoints_per_ship
 			entry = ROOMS.get(type, {}).duplicate()
 		ModuleCatalog.Kind.COMPUTER:
 			entry = COMPUTERS.get(type, {}).duplicate()
+		ModuleCatalog.Kind.GRINDER:
+			entry = GRINDERS.get(type, {}).duplicate()
 		ModuleCatalog.Kind.MAIN_THRUSTER, ModuleCatalog.Kind.RCS_THRUSTER:
 			entry = _get_thruster_entry(kind, type)
 
@@ -343,7 +413,9 @@ static func _get_key_texts(kind: int, slot_index: int) -> Dictionary:
 
 	match kind:
 		ModuleCatalog.Kind.HARDPOINT:
-			var action := ShipHardpoints.LEFT_ACTION if slot_index % 2 == 0 else ShipHardpoints.RIGHT_ACTION
+			var lefts: Array = GameState.get_hull_layout().get("left_hardpoints", [])
+			var is_left: bool = lefts[slot_index] if slot_index < lefts.size() else slot_index % 2 == 0
+			var action := ShipHardpoints.LEFT_ACTION if is_left else ShipHardpoints.RIGHT_ACTION
 			keys["use"] = get_key_text(action)
 		ModuleCatalog.Kind.SOFT_POINT:
 			keys["use"] = get_key_text(StringName("soft_point_%d" % [slot_index + 1]))

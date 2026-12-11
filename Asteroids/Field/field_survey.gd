@@ -10,7 +10,7 @@ extends RefCounted
 #
 # What the player knows about a rock's ore (OreState):
 # - KNOWN: ore cells seen, by eye or with the precision scanner. Type and amount are exact.
-# - POSSIBLE: a basic scanner picked up ore. Only its one to three guesses are known (Scanner.guess_ores).
+# - POSSIBLE: a basic scanner picked up ore or a gem. Only its guesses are known (Scanner.guess_ores).
 # - NONE: a scanner covered the whole rock and found nothing.
 # - SIGNAL: a sounding room's pulse picked up ore in it. No type, no amount.
 # - UNKNOWN: nothing seen.

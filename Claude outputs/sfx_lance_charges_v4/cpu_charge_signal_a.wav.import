@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://xcoirlj8e0u4"
+path="res://.godot/imported/cpu_charge_signal_a.wav-89f240ecbf150d7e362d0a900604b7a1.sample"
+
+[deps]
+
+source_file="res://Claude outputs/sfx_lance_charges_v4/cpu_charge_signal_a.wav"
+dest_files=["res://.godot/imported/cpu_charge_signal_a.wav-89f240ecbf150d7e362d0a900604b7a1.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

@@ -34,6 +34,13 @@ extends Resource
 @export_group("Gems")
 @export_range(0.0, 1.0) var gem_chance: float = 0.0167 # Was 0.05. Fields without a belt (tests): chance a rock holds a gem. Belt fields go by depth (BeltSettings)
 
+@export_group("Gas")
+## Fields without a belt (tests). Belt fields use BeltSettings, by depth.
+@export_range(0.0, 1.0) var gas_chance: float = 0.027
+@export var gas_size_scale: float = 1.5
+@export_range(0.0, 1.0) var helium_share: float = 0.25
+@export_range(0.0, 1.0) var vitriol_share: float = 0.15
+
 @export_group("Ore in big rocks")
 @export var ore_reference_radius: float = 24.0 # Cells. Rocks up to this size keep the base ore rules
 @export var ore_cluster_growth: float = 0.75 # Ore clusters × (radius / reference) ^ this

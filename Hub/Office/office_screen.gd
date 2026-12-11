@@ -13,6 +13,10 @@ extends Control
 # tube from time to time. They're drawn in stage px from points saved with the art (office.json):
 # the window and the chart are flat on their walls, given as an origin and the ends of two axes.
 #
+# office.png is wider than the stage (padding on both sides, see _tools/office_art/office.py) and
+# centred on it, so a window wider than 16:9 shows more of the station rather than bars. The other
+# layers are stage-sized.
+#
 # Layers, back to front: the space behind the window and the ships passing it, the room (its window
 # glass is transparent), the strip's flicker, the chart and tube animations, hover highlights,
 # click areas, callouts.
@@ -35,6 +39,7 @@ const TAGS := {
 
 const NOTES_TAG := Rect2(24, 548, 330, 58)
 
+const BACKDROP_COLOR := Color8(7, 6, 11) # The darkest colour of the art, along its edges
 const SHIP_COUNT: int = 3
 const SWEEP_PERIOD: float = 7.0 # s for the chart's scan line to cross the chart
 const CAPSULE_FALL_TIME: float = 1.1 # s
@@ -68,9 +73,9 @@ func _ready() -> void:
 	_meta = JSON.parse_string(FileAccess.get_file_as_string(ART_PATH + "office.json"))
 
 	var backdrop := ColorRect.new()
-	backdrop.color = Color(0.07, 0.068, 0.082)
+	backdrop.color = BACKDROP_COLOR
 	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Covers the whole screen, wide windows included
+	# Covers the whole screen, even past the art's padding (wider than about 2.7:1)
 	backdrop.position = Vector2(-2000.0, -2000.0)
 	backdrop.size = STAGE_SIZE + Vector2(4000.0, 4000.0)
 	add_child(backdrop)
@@ -174,6 +179,7 @@ func _art(file: String) -> TextureRect:
 	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	rect.stretch_mode = TextureRect.STRETCH_SCALE
 	rect.size = texture.get_size() * ART_SCALE
+	rect.position.x = (STAGE_SIZE.x - rect.size.x) * 0.5 # Centred: only office.png is wider than the stage
 	rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	rect.material = _pixel_material
 	return rect

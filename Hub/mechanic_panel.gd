@@ -9,8 +9,14 @@ extends HubPanel
 # box that scrolls on its own. The panel as a whole never scrolls (scrolls_body), so there's never a
 # scroll box inside another: the left column sets the panel's height, the lists share what's left.
 #
-# Rooms take the size of their slot: they're bought for a slot (price scaled by its area) and the
-# old one is sold back when replaced. Hardpoints and soft points move to and from the spares.
+# Rooms are made of room equipment, one unit per cell of their slot (GameState.get_room_units): a
+# room takes its units from storage and the mechanic sells the missing ones; a room taken out puts
+# its units back. Hardpoints, soft points, computers and grinders move to and from the spares, each
+# spare with its own condition (salvaged ones come in worn).
+# Condition: a worn module shows its percentage in the slot list; "Repair modules" brings every
+# fitted one back to 100% (GameState.repair_modules).
+# Disassembly (the tab over the right column): spares, room equipment and the salvage locker's
+# modules are taken apart into ores and salvage parts for the storage bay (GameState.get_disassembly_yield).
 # All the rules (prices, what goes where) are in GameState; this panel only shows and asks.
 #
 # Module previews: click a module's row (not its button) to see it at work. The ship view turns into
@@ -19,7 +25,7 @@ extends HubPanel
 # The fitted module has its own Preview button, next to its name.
 
 const BalanceMath := preload("res://Ship/balance_math.gd")
-const KIND_NAMES := ["Room slot", "Hardpoint", "Soft point mount", "Computer", "Main engine", "RCS set"]
+const KIND_NAMES := ["Room slot", "Hardpoint", "Soft point mount", "Computer", "Main engine", "RCS set", "Grinder"]
 const BALANCE_TIP := "Show balance: each input's lever arm, how far its push misses the centre of mass"
 const PREVIEW_SIZE := Vector2(600.0, 300.0) # Kept short so the panel fits the stage
 const OPTIONS_MIN_HEIGHT: float = 200.0
@@ -34,6 +40,12 @@ var _slot_group := ButtonGroup.new()
 var _stats: Label
 var _hull_label: Label
 var _repair: Button
+var _repair_modules: Button
+var _view_group := ButtonGroup.new()
+var _fitting_view: VBoxContainer # Options, then spares
+var _disassembly_view: VBoxContainer
+var _disassembly_list: VBoxContainer
+var _is_disassembling: bool = false
 var _slot_caption: Label
 var _slot_title: Label
 var _options: VBoxContainer
@@ -104,7 +116,6 @@ func _build_ship_column() -> VBoxContainer:
 	_stats = HubStyle.figure("", HubStyle.SMALL_SIZE, HubStyle.MUTED)
 	_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_stats.mouse_filter = Control.MOUSE_FILTER_PASS # For its tooltip
-	_stats.tooltip_text = "Grinder: one model for now."
 	left.add_child(_stats)
 
 	var repair_row := HBoxContainer.new()
@@ -117,14 +128,47 @@ func _build_ship_column() -> VBoxContainer:
 	_repair.custom_minimum_size.x = HubPanel.MAIN_BUTTON_WIDTH
 	_repair.pressed.connect(func() -> void: GameState.repair_hull())
 	repair_row.add_child(_repair)
+	_repair_modules = HubStyle.button("", HubStyle.BUTTON_SIZE)
+	_repair_modules.tooltip_text = "Brings every fitted module back to 100%"
+	_repair_modules.pressed.connect(func() -> void: GameState.repair_modules())
+	repair_row.add_child(_repair_modules)
 	return left
 
 
 # Right: what can go in the selected slot, then the spares.
 func _build_list_column() -> VBoxContainer:
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override(&"separation", 8)
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override(&"separation", 18)
+	column.add_child(tabs)
+
+	for view in [["Fitting", false], ["Disassembly", true]]:
+		var tab := HubStyle.tab(view[0], _view_group)
+		tab.set_pressed_no_signal(view[1] == _is_disassembling)
+		tab.pressed.connect(_on_view_pressed.bind(view[1]))
+		tabs.add_child(tab)
+
 	var right := VBoxContainer.new()
 	right.add_theme_constant_override(&"separation", 8)
-	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(right)
+	_fitting_view = right
+
+	_disassembly_view = VBoxContainer.new()
+	_disassembly_view.add_theme_constant_override(&"separation", 8)
+	_disassembly_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_disassembly_view.visible = false
+	column.add_child(_disassembly_view)
+	var disassembly_title := HBoxContainer.new()
+	_disassembly_view.add_child(disassembly_title)
+	var disassembly_caption := HubStyle.caption("Take modules apart")
+	disassembly_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	disassembly_title.add_child(disassembly_caption)
+	disassembly_title.add_child(HubStyle.label("ores and parts go to your bay, worth about %d%% of the module" % roundi(GameState.ECONOMY.disassembly_share * 100.0), HubStyle.SMALL_SIZE, HubStyle.DIM))
+	_disassembly_list = _add_list(_disassembly_view, OPTIONS_MIN_HEIGHT + SPARES_MIN_HEIGHT, 1.0)
 
 	var slot_name := VBoxContainer.new()
 	slot_name.add_theme_constant_override(&"separation", 0)
@@ -148,9 +192,16 @@ func _build_list_column() -> VBoxContainer:
 	var spares_caption := HubStyle.caption("Spares in storage")
 	spares_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spares_title.add_child(spares_caption)
-	spares_title.add_child(HubStyle.label("sell for %d%% of the price" % roundi(GameState.ECONOMY.sell_back_rate * 100.0), HubStyle.SMALL_SIZE, HubStyle.DIM))
+	spares_title.add_child(HubStyle.label("sell for %d%% of the price, by condition" % roundi(GameState.ECONOMY.sell_back_rate * 100.0), HubStyle.SMALL_SIZE, HubStyle.DIM))
 	_spares = _add_list(right, SPARES_MIN_HEIGHT, 1.0)
-	return right
+	return column
+
+
+func _on_view_pressed(is_disassembly: bool) -> void:
+	_is_disassembling = is_disassembly
+	_fitting_view.visible = not is_disassembly
+	_disassembly_view.visible = is_disassembly
+	refresh()
 
 
 # A list in a recessed box (HubStyle.well) that scrolls on its own. It takes `share` of the column's
@@ -240,9 +291,15 @@ func refresh() -> void:
 	else:
 		_repair.tooltip_text = ""
 
+	var module_repairs := GameState.get_module_repair_cost()
+	_repair_modules.visible = module_repairs > 0
+	_repair_modules.text = "Repair modules · %s" % HubStyle.format_credits(module_repairs)
+	_repair_modules.disabled = not GameState.can_afford(module_repairs)
+
 	_refresh_slot_list()
 	_refresh_options()
 	_refresh_spares()
+	_refresh_disassembly()
 	_refresh_balance()
 
 
@@ -281,6 +338,7 @@ func _refresh_slot_list() -> void:
 		[ModuleCatalog.Kind.COMPUTER, "COMPUTER"],
 		[ModuleCatalog.Kind.MAIN_THRUSTER, "MAIN ENGINE"],
 		[ModuleCatalog.Kind.RCS_THRUSTER, "RCS"],
+		[ModuleCatalog.Kind.GRINDER, "GRINDER"],
 	]
 
 	for row_info in rows:
@@ -308,6 +366,10 @@ func _refresh_slot_list() -> void:
 		for index in slots.size():
 			var type: int = slots[index]
 			var type_name := "empty" if type == ShipLoadout.EMPTY else ModuleCatalog.get_type_name(kind, type)
+			var condition := GameState.get_condition(kind, index)
+
+			if type != ShipLoadout.EMPTY and condition < 0.995:
+				type_name += " %d%%" % roundi(condition * 100.0)
 			# Text with a line under it, green once picked: a tab, but in the normal text colour.
 			var button := HubStyle.tab("%s%d  %s" % [ShipPreview.KIND_LETTERS[kind], index + 1, type_name], _slot_group)
 			button.custom_minimum_size = Vector2(0.0, 28.0)
@@ -355,12 +417,19 @@ func _refresh_options() -> void:
 
 	if ModuleCatalog.is_thruster_kind(_kind):
 		_options.add_child(_note(_get_thruster_text(current)))
+	elif _kind == ModuleCatalog.Kind.GRINDER:
+		_options.add_child(_note("Fitted: %s. Better grinders are heavier: the ship's mass goes up by the share shown." % GrinderModel.load_type(current).get_summary()))
 
-	var always_fitted := _kind == ModuleCatalog.Kind.COMPUTER or ModuleCatalog.is_thruster_kind(_kind) # Swapped, never taken off
+	var always_fitted := ModuleCatalog.is_always_fitted(_kind) # Swapped, never taken off
+
+	if current != ShipLoadout.EMPTY and GameState.get_condition(_kind, _index) < 0.995:
+		var condition := GameState.get_condition(_kind, _index)
+		var repair_cost := GameState.get_slot_repair_cost(_kind, _index)
+		_options.add_child(_note("Fitted at %d%%: it works at that share (nothing under %d%%). Repair modules brings it to 100%% for %s." % [roundi(condition * 100.0), roundi(PartHealth.BROKEN_RATIO * 100.0), HubStyle.format_credits(repair_cost)]))
 
 	if current != ShipLoadout.EMPTY and not always_fitted:
 		if _kind == ModuleCatalog.Kind.ROOM:
-			_add_option("Sell it back", "+%s" % HubStyle.format_credits(GameState.get_module_sell_price(_kind, current, _index)), "Sell", ShipLoadout.EMPTY, true)
+			_add_option("Take it out", "%d units to storage" % GameState.get_room_units(_index), "Remove", ShipLoadout.EMPTY, true)
 		else:
 			_add_option("Take it off", "to the spares", "Remove", ShipLoadout.EMPTY, true)
 
@@ -500,7 +569,9 @@ func _add_ballast_controls(current: int) -> void:
 # Types the mechanic lists for the selected slot: not the fitted one, and not sold here.
 # The ballast pod has its own controls below the list.
 func _is_listed(type: int, current: int) -> bool:
-	if type == current or not GameState.is_for_sale(_kind, type):
+	var has_spare := _kind == ModuleCatalog.Kind.ROOM and GameState.get_equipment_units(type) > 0 or _kind != ModuleCatalog.Kind.ROOM and GameState.get_spare_count(_kind, type) > 0
+
+	if type == current or not GameState.is_for_sale(_kind, type) and not has_spare:
 		return false
 
 	return _kind != ModuleCatalog.Kind.SOFT_POINT or type != SoftPoint.Type.BALLAST
@@ -510,8 +581,10 @@ func _add_type_option(type: int) -> void:
 	var cost := GameState.get_fit_cost(_kind, _index, type)
 	var type_name := ModuleCatalog.get_type_name(_kind, type)
 
-	if not GameState.can_fit_in_slot(_kind, _index, type):
-		HubStyle.add_action_row(_options, type_name, "needs a slot on the hull's edge", "", "")
+	var refusal := GameState.get_fit_refusal(_kind, _index, type)
+
+	if not refusal.is_empty():
+		HubStyle.add_action_row(_options, type_name, refusal, "", "")
 		_make_previewable(_options.get_child(_options.get_child_count() - 1), type)
 		return
 
@@ -522,11 +595,32 @@ func _add_type_option(type: int) -> void:
 		var model := ThrusterModel.load_type(type)
 		detail = model.get_summary()
 		tooltip = _get_thruster_text(type)
+	elif _kind == ModuleCatalog.Kind.GRINDER:
+		detail = GrinderModel.load_type(type).get_summary()
 
 	var button: Button
 
-	if not ModuleCatalog.is_sold_back(_kind) and GameState.get_spare_count(_kind, type) > 0:
-		button = _add_option(type_name, "from the spares", "Fit", type, false, detail)
+	if _kind == ModuleCatalog.Kind.ROOM:
+		var units := GameState.get_room_units(_index)
+		var stored := GameState.get_equipment_units(type)
+
+		if stored >= units:
+			button = _add_option(type_name, "%d units stored · %d%%" % [units, roundi(GameState.get_equipment_condition(type) * 100.0)], "Fit", type, false, detail)
+		elif stored > 0:
+			button = _add_option(type_name, HubStyle.format_credits(cost), "Fit", type, false, "%d stored + %d new" % [stored, units - stored])
+		elif not GameState.is_for_sale(_kind, type):
+			HubStyle.add_action_row(_options, type_name, "%d units needed, not sold here" % units, "", "")
+		else:
+			button = _add_option(type_name, HubStyle.format_credits(cost), "Fit", type, false, "%d units" % units)
+	elif not ModuleCatalog.is_sold_back(_kind) and GameState.get_spare_count(_kind, type) > 0:
+		var best: float = GameState.get_spare_conditions(_kind, type)[0]
+		button = _add_option(type_name, "spare · %d%%" % roundi(best * 100.0), "Fit", type, false, detail)
+
+		if GameState.is_for_sale(_kind, type):
+			var new_cost := GameState.get_fit_cost(_kind, _index, type, false)
+			var new_button := HubStyle.add_action_row(_options, type_name + " (new)", detail, HubStyle.format_credits(new_cost), "Fit")
+			new_button.disabled = new_cost > 0 and not GameState.can_afford(new_cost)
+			new_button.pressed.connect(func() -> void: GameState.fit(_kind, _index, type, -1.0, false))
 	elif cost < 0:
 		button = _add_option(type_name, "+%s back" % HubStyle.format_credits(-cost), "Fit", type, false, detail)
 	else:
@@ -595,25 +689,88 @@ func _note(text: String) -> Label:
 	return result
 
 
+const SPARE_KINDS: Array[int] = [ModuleCatalog.Kind.HARDPOINT, ModuleCatalog.Kind.SOFT_POINT, ModuleCatalog.Kind.COMPUTER, ModuleCatalog.Kind.GRINDER]
+
+
+# One row per spare (each with its condition), then one per type of room equipment.
 func _refresh_spares() -> void:
 	for child in _spares.get_children():
 		child.queue_free()
 
-	if GameState.spares.is_empty():
+	if GameState.spares.is_empty() and GameState.room_equipment.is_empty():
 		_spares.add_child(_note("Nothing in storage."))
 		return
 
-	for kind in [ModuleCatalog.Kind.HARDPOINT, ModuleCatalog.Kind.SOFT_POINT, ModuleCatalog.Kind.COMPUTER]:
+	for kind in SPARE_KINDS:
 		for type in ModuleCatalog.get_types(kind):
-			var count := GameState.get_spare_count(kind, type)
+			var conditions := GameState.get_spare_conditions(kind, type)
 
-			if count <= 0:
-				continue
+			for i in conditions.size():
+				var text := "%s · %d%%" % [ModuleCatalog.get_type_name(kind, type), roundi(float(conditions[i]) * 100.0)]
+				var price := HubStyle.format_credits(GameState.get_module_sell_price(kind, type, 0, conditions[i]))
+				var button := HubStyle.add_action_row(_spares, text, "", price, "Sell")
+				button.pressed.connect(GameState.sell_spare.bind(kind, type, i))
 
-			var text := "%s ×%d" % [ModuleCatalog.get_type_name(kind, type), count]
-			var price := HubStyle.format_credits(GameState.get_module_sell_price(kind, type))
-			var button := HubStyle.add_action_row(_spares, text, "", price, "Sell one")
-			button.pressed.connect(func() -> void: GameState.sell_spare(kind, type))
+	for type in GameState.room_equipment:
+		var text := "%s equipment ×%d · %d%%" % [Room.TYPE_NAMES.get(type, "?"), GameState.get_equipment_units(type), roundi(GameState.get_equipment_condition(type) * 100.0)]
+		var button := HubStyle.add_action_row(_spares, text, "", HubStyle.format_credits(GameState.get_equipment_sell_price(type)), "Sell")
+		button.pressed.connect(GameState.sell_equipment.bind(type))
+
+
+# --- Disassembly: everything that can be taken apart, with what it gives at today's prices.
+
+
+func _refresh_disassembly() -> void:
+	if _disassembly_list == null:
+		return
+
+	for child in _disassembly_list.get_children():
+		child.queue_free()
+
+	var any := false
+
+	for kind in SPARE_KINDS:
+		for type in ModuleCatalog.get_types(kind):
+			var conditions := GameState.get_spare_conditions(kind, type)
+
+			for i in conditions.size():
+				any = true
+				var parts := GameState.get_spare_disassembly(kind, type, conditions[i])
+				var text := "%s · %d%%" % [ModuleCatalog.get_type_name(kind, type), roundi(float(conditions[i]) * 100.0)]
+				_add_disassembly_row(text, "spare", parts, GameState.disassemble_spare.bind(kind, type, i))
+
+	for type in GameState.room_equipment:
+		any = true
+		var text := "%s equipment ×%d · %d%%" % [Room.TYPE_NAMES.get(type, "?"), GameState.get_equipment_units(type), roundi(GameState.get_equipment_condition(type) * 100.0)]
+		_add_disassembly_row(text, "room equipment", GameState.get_equipment_disassembly(type), GameState.disassemble_equipment.bind(type))
+
+	for i in GameState.salvaged.size():
+		any = true
+		var entry: Dictionary = GameState.salvaged[i]
+		var state := "%d%%" % roundi(float(entry.get("condition", 1.0)) * 100.0) if GameState.is_locker_whole(entry) else "cells missing"
+		_add_disassembly_row("%s · %s" % [entry.get("name", "Module"), state], "locker", GameState.get_locker_disassembly(entry), GameState.disassemble_locker_item.bind(i))
+
+	if not any:
+		_disassembly_list.add_child(_note("Nothing to take apart. Spares, room equipment and the salvage locker's modules show up here."))
+
+
+func _add_disassembly_row(text: String, source: String, parts: Dictionary, action: Callable) -> void:
+	var button := HubStyle.add_action_row(_disassembly_list, text, source, "~" + HubStyle.format_credits(GameState.get_parts_quote(parts)), "Take apart", true)
+	button.tooltip_text = _describe_parts(parts)
+	button.pressed.connect(action)
+
+
+# "Electronics 1.2 u, Iron 3.4 u, …": what a disassembly gives, biggest first.
+func _describe_parts(parts: Dictionary) -> String:
+	var ids: Array = parts.keys()
+	ids.sort_custom(func(a: int, b: int) -> bool: return parts[a] > parts[b])
+	var words := PackedStringArray()
+
+	for id in ids:
+		if float(parts[id]) >= 0.05:
+			words.append("%s %.1f u" % [CellMaterials.get_material(int(id)).display_name, float(parts[id])])
+
+	return "Gives " + ", ".join(words) if not words.is_empty() else "Gives next to nothing"
 
 
 # --- Module previews

@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://bs2y7fswplcrs"
+path="res://.godot/imported/main_thruster_full_sequence.wav-4257e6df5a45374bb677a6772911e4f8.sample"
+
+[deps]
+
+source_file="res://Claude outputs/main_thruster_full_sequence.wav"
+dest_files=["res://.godot/imported/main_thruster_full_sequence.wav-4257e6df5a45374bb677a6772911e4f8.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

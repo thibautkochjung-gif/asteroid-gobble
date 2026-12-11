@@ -11,7 +11,8 @@ extends Node2D
 #    is blown out the back as dust, whole, in discard_time. No need to grind rock nobody wants.
 # 2. Mill: with an ore bin aboard, a too-big chunk of mill_threshold cells or less is eaten one cell
 #    at a time (mill_rate cells per second), from the end nearest the drum. Kept cells go where loose
-#    cells go (ShipRooms.store_loose_cell: water ice to an ice still first, then the ore bins),
+#    cells go (ShipRooms.store_loose_cell: water ice to the smelters' tanks, then an ice still,
+#    then the ore bins),
 #    discarded ones go out as dust.
 # 3. Cut: the largest too-big chunk is cut into two halves every cut_time seconds
 #    (Asteroid.split_in_halves). It repeats as often as needed.
@@ -26,6 +27,14 @@ extends Node2D
 # When the ore bins are full (and there's no smelter to feed), the grinder stops cutting and milling.
 # It still throws out unwanted chunks.
 # With no room taking chunks, nothing is too big, and the grinder stays idle.
+# A wreck section waits for no one: if no specimen room can take it now, it's ground like rock when
+# the triage keeps plating or salvage (_is_stranded_salvage), and thrown out when it keeps neither.
+# Whole wreck modules (ship menu, "Keep whole modules", keeps_whole_modules): a chunk holding a
+# module with no cell missing (WreckSalvage.holds_whole_module) is never cut, milled or thrown out.
+# It waits in the hold for a specimen room, or for the player to clear the hold or tow it.
+# Unless no specimen room aboard could ever take it (too big, or the wrong shape, even with its floor
+# empty: ShipRooms.keeps_whole). Then it's ground like any stranded section, and the terminal says
+# which module is lost (_warn_module_loss).
 # A chunk with a gem in it is never discarded. With a specimen room aboard it's never cut or milled
 # either: it waits for room there, or for the player to clear the hold (Hangar.clear_hold).
 # Without one (ShipRooms.grinds_gems), it's ground like any other chunk and the gem cells go to the
@@ -41,8 +50,15 @@ extends Node2D
 # ship, so the ship gets the opposite force: the pull alone doesn't move the ship.
 # Visuals: a toothed drum on the back wall of the hold. Seen from above, each tooth comes out and
 # goes back in as the drum turns. It only turns while grinding.
+# Crusher rollers line both side walls too, teeth pointing into the hold, so it reads at a glance
+# that anything in there gets ground. Purely visual: chunks still move freely in the whole hold.
 # The chunk being ground shakes a little (Asteroid.draw_offset: visual only, the body doesn't move),
 # more and more as the cut gets near.
+# Model (GrinderModel, fitted at the mechanic): the hull's scene sets the stock grinder (cut_time,
+# mill_rate, max_grind_cells); the model speeds it up and lets it take bigger rocks. It also stores
+# more than it eats: ore_yield and rock traces add extra ore cells, gem_grit extra grit, all added up
+# per material (_bonus) until they make a whole cell. And it keeps more of a wreck's salvage.
+# Its extra weight is counted by ShipMass (get_extra_mass).
 # This node sits at the ship's origin, so its local space is the ship's space.
 
 signal message(text: String) # For the cockpit terminal
@@ -51,6 +67,9 @@ enum Mode { IDLE, TRIMMING, DISCARDING, MILLING, CUTTING, BIN_FULL }
 
 const TEXEL: float = 2.0
 const GEM_WARNING_REPEAT: float = 20.0 # Real s between two "crushing gems" lines in the terminal
+const MODULE_WARNING_REPEAT: float = 20.0 # Real s between two "module too big" lines. Each cut hands the grinder a new piece
+const BONUS_EPSILON: float = 0.0001 # Five 0.2 shares add up to 0.9999...: still a whole cell
+const ROCK_TRACE_SHARE: float = 0.1 # Keep equal to OreBinRoom.rock_trace_yield: a kept rock cell is worth this much of its ore
 
 @export var ship: RigidBody2D
 @export var hangar: Hangar
@@ -62,6 +81,7 @@ const GEM_WARNING_REPEAT: float = 20.0 # Real s between two "crushing gems" line
 @export var max_grind_cells: int = 300 # Bigger rocks touching the hold are left alone
 @export var feed_acceleration: float = 30.0 # px/s², toward the back of the hold
 @export var discarded_materials: Array[int] = [CellMaterials.Id.SOFT_ROCK, CellMaterials.Id.TOUGH_ROCK] # CellMaterials.Id. Set from the ship's loadout (triage)
+@export var keeps_whole_modules: bool = true # Set from the ship's loadout (ship menu): see the header
 
 @export_group("Visuals")
 @export var drum_depth: float = 4.0 # px, from the back wall of the hold
@@ -74,6 +94,16 @@ const GEM_WARNING_REPEAT: float = 20.0 # Real s between two "crushing gems" line
 @export var tooth_color: Color = Color(0.59, 0.59, 0.63)
 @export var tooth_shade_color: Color = Color(0.36, 0.34, 0.31)
 @export var tooth_tip_color: Color = Color(0.86, 0.86, 0.89)
+@export var side_roller_depth: float = 4.0 # px, the rollers' housing along each side wall
+@export var side_roller_length: float = 8.0 # px, one roller along the wall
+@export var side_tooth_max_length: float = 4.0 # px, a side tooth fully out
+@export var side_front_margin: float = 6.0 # px left free before the door line, so the doors stay clear
+@export var roller_hub_color: Color = Color(0.86, 0.66, 0.16) # Hazard yellow on each roller's hub
+
+var model: GrinderModel = null: # Null until fitted: the basic drum
+	set(value):
+		model = value
+		_apply_model()
 
 var mode: Mode = Mode.IDLE
 var is_working: bool = false # True while the drum turns: discarding, milling or cutting
@@ -85,9 +115,15 @@ var _drum_angle: float = 0.0
 var _was_drawn_working: bool = false
 var _rng := RandomNumberGenerator.new()
 var _last_gem_warning: float = -INF # Real s, for GEM_WARNING_REPEAT
+var _last_module_warning: float = -INF # Real s, for MODULE_WARNING_REPEAT
+var _stock: Dictionary = {} # The hull's own cut_time, mill_rate and max_grind_cells, read before the first model
+var _bonus: Dictionary[int, float] = {} # CellMaterials.Id -> extra cells owed by the model's yields, below 1
 
 
 func _ready() -> void:
+	if model == null:
+		model = GrinderModel.load_type(GrinderModel.Type.BASIC)
+
 	z_index = 1 # Over the chunks, which are drawn over the ship: the teeth bite into the rock
 	hangar.grinder = self # So the hangar never hands a room a chunk we're about to throw out
 
@@ -106,6 +142,9 @@ func _physics_process(delta: float) -> void:
 		if _target != null:
 			_reveal(_target)
 			_warn_gem_loss(_target)
+
+			if mode == Mode.TRIMMING or mode == Mode.MILLING or mode == Mode.CUTTING:
+				_warn_module_loss(_target) # Not when it's thrown out: the triage keeps nothing in it
 
 	if not is_working:
 		return
@@ -159,6 +198,8 @@ func _draw() -> void:
 		return
 
 	_draw_drum(hold)
+	_draw_side_rollers(hold, -1.0)
+	_draw_side_rollers(hold, 1.0)
 
 
 func get_status_text() -> String:
@@ -185,14 +226,42 @@ func is_crushing_gems() -> bool:
 	return is_working and is_instance_valid(_target) and _target.has_gem_cells()
 
 
+# The model's speed and size, on top of the hull's stock grinder. The scene's values are read once,
+# the first time: they're set when the ship is instantiated, before anything can fit a model.
+func _apply_model() -> void:
+	if _stock.is_empty():
+		_stock = { "cut_time": cut_time, "mill_rate": mill_rate, "max_grind_cells": max_grind_cells }
+
+	var speed := model.speed if model != null else 1.0
+	var size_ratio := model.size_ratio if model != null else 1.0
+	cut_time = _stock.cut_time / speed
+	mill_rate = _stock.mill_rate * speed
+	max_grind_cells = roundi(_stock.max_grind_cells * size_ratio)
+
+
+# Mass the model adds to a hull of this empty mass (ShipMass).
+func get_extra_mass(hull_mass: float) -> float:
+	return hull_mass * model.mass_ratio if model != null else 0.0
+
+
 # Gems are never discarded: the triage has no gem chips, but its presets can list them.
+# Water ice is kept while a smelter's tank wants it, whatever the triage says: the furnaces need it.
+# Once the tanks are full (or not filling), the triage decides, and ice with nowhere else to go (no
+# ice still, no ore bin: ShipRooms.has_other_water_use) is dust.
 func is_discarded(material_id: int) -> bool:
+	if material_id == CellMaterials.Id.WATER_ICE and hangar != null:
+		if hangar.rooms.smelters_want_water():
+			return false
+
+		if not hangar.rooms.has_other_water_use():
+			return true
+
 	return discarded_materials.has(material_id) and not CellMaterials.is_gem(material_id)
 
 
 # True if every cell of the chunk is a discarded material. Goes by what the cells really are.
 func should_discard(chunk: Asteroid) -> bool:
-	if discarded_materials.is_empty() or chunk.has_gem_cells():
+	if chunk.has_gem_cells():
 		return false
 
 	for cell in chunk.cells:
@@ -229,7 +298,7 @@ func _pick_work() -> Mode:
 	chunks.assign(hangar.get_chunks_inside().filter(func(chunk: Asteroid) -> bool: return not hangar.is_ignored(chunk))) # Not the ones on their way out
 
 	for chunk in chunks:
-		if _is_in_reach(chunk) and should_discard(chunk) and hangar.has_cell_in_hold(chunk):
+		if _is_in_reach(chunk) and should_discard(chunk) and hangar.has_cell_in_hold(chunk) and not is_kept_whole(chunk):
 			_target = chunk
 			return Mode.TRIMMING if _sticks_out(chunk) else Mode.DISCARDING
 
@@ -262,10 +331,10 @@ func _find_largest_too_big(chunks: Array[Asteroid], previous: Asteroid) -> Aster
 	var grinds_gems := hangar.rooms.grinds_gems()
 
 	for chunk in chunks:
-		if not _is_in_reach(chunk) or chunk.has_gem_cells() and not grinds_gems:
+		if not _is_in_reach(chunk) or chunk.has_gem_cells() and not grinds_gems or is_kept_whole(chunk):
 			continue
 
-		if not hangar.is_too_big(chunk) or not _has_cell_to_keep(chunk):
+		if not hangar.is_too_big(chunk) and not _is_stranded_salvage(chunk) or not _has_cell_to_keep(chunk):
 			continue
 
 		if not hangar.has_cell_in_hold(chunk):
@@ -277,6 +346,18 @@ func _find_largest_too_big(chunks: Array[Asteroid], previous: Asteroid) -> Aster
 			largest = chunk
 
 	return largest
+
+
+# A wreck section the specimen rooms can't take right now (full, or no room for its shape). Unlike a
+# gem, it doesn't wait for room: the grinder grinds it if the triage keeps plating or salvage
+# (_has_cell_to_keep), with the usual loss (WreckSalvage.get_ground_material).
+func _is_stranded_salvage(chunk: Asteroid) -> bool:
+	return chunk.salvage != null and not chunk.has_gem_cells() and hangar.rooms.find_receiver_for(chunk) == null
+
+
+# A whole wreck module the ship keeps whole: left alone (see the header).
+func is_kept_whole(chunk: Asteroid) -> bool:
+	return keeps_whole_modules and chunk.salvage != null and hangar.rooms.keeps_whole(chunk)
 
 
 # Small enough to work on, or secured to the deck (then it's aboard, whatever its size).
@@ -323,15 +404,30 @@ func _warn_gem_loss(chunk: Asteroid) -> void:
 	_last_gem_warning = now
 	var whole := 0.0
 	var grit := 0.0
-	var grit_yield := _get_gem_grit_yield()
+	var grit_yield := _get_gem_grit_yield() * (model.gem_grit if model != null else 1.0)
 
 	for stone in chunk.get_gem_stones():
 		whole += CellMaterials.get_gem_value(stone.x, stone.y)
 		grit += CellMaterials.get_material(stone.x).value * stone.y * grit_yield
 
-	var lost := roundi((1.0 - grit / whole) * 100.0) if whole > 0.0 else 0
+	var lost := maxi(roundi((1.0 - grit / whole) * 100.0), 0) if whole > 0.0 else 0
 	var gem_name := CellMaterials.get_material(chunk.get_main_gem()).display_name.to_lower()
 	message.emit("Grinder: crushing %s, %d%% of its value lost. A specimen room keeps gems whole" % [gem_name, lost])
+
+
+# When the grinder takes in a whole module the ship would keep, but that no specimen room can hold.
+func _warn_module_loss(chunk: Asteroid) -> void:
+	if not keeps_whole_modules or chunk.salvage == null or not WreckSalvage.holds_whole_module(chunk):
+		return
+
+	var now := Time.get_ticks_msec() / 1000.0
+
+	if now - _last_module_warning < MODULE_WARNING_REPEAT:
+		return
+
+	_last_module_warning = now
+	var section_name: String = chunk.salvage.describe_section(chunk).name
+	message.emit("Grinder: %s is too big for the specimen room. Grinding it for salvage" % section_name)
 
 
 func _get_gem_grit_yield() -> float:
@@ -360,12 +456,49 @@ func _mill(chunk: Asteroid) -> void:
 	var cell := _find_cell_nearest_drum(chunk)
 	var material_id: int = chunk.cells[cell]
 
+	if CellMaterials.is_gas(material_id):
+		chunk.remove_cell(cell) # A pocket's cell: the pocket pops, and its gas fills the hold (HangarGas)
+		return
+
+	if chunk.salvage != null:
+		var keep := model.salvage_keep if model != null else WreckSalvage.GRIND_KEEP
+		material_id = chunk.salvage.get_ground_material(chunk, cell, keep) # Most salvage doesn't survive the drum
+
 	if is_discarded(material_id):
 		_puff(chunk.get_cell_global_position(cell), chunk.get_cell_color(cell), chunk.linear_velocity)
 	elif not hangar.rooms.store_loose_cell(material_id, chunk.ore_type):
 		return # Filled up since _pick_work(): try again next step
+	else:
+		_add_bonus(material_id, chunk.ore_type)
 
 	chunk.remove_cell(cell)
+
+
+# The model's extra yield for a cell just stored: ore dust (ore_yield), traces from kept rock
+# (rock_trace_bonus, as cells of the rock's ore), gem grit (gem_grit). Owed in fractions, stored
+# as whole cells. A full bin keeps the debt for later.
+func _add_bonus(material_id: int, ore_type: int) -> void:
+	if model == null:
+		return
+
+	var target := material_id
+	var amount := 0.0
+
+	if CellMaterials.is_gem(material_id):
+		amount = model.gem_grit - 1.0
+	elif CellMaterials.is_ore(material_id):
+		amount = model.ore_yield - 1.0
+	elif CellMaterials.is_rock(material_id) and CellMaterials.is_ore(ore_type):
+		target = ore_type
+		amount = model.rock_trace_bonus * ROCK_TRACE_SHARE
+
+	if amount <= 0.0:
+		return
+
+	_bonus[target] = _bonus.get(target, 0.0) + amount
+
+	while _bonus[target] >= 1.0 - BONUS_EPSILON and hangar.rooms.store_loose_cell(target, ore_type):
+		_bonus[target] -= 1.0
 
 
 # The cell with the smallest x in the ship's space (this node's space): the drum is at the back.
@@ -469,6 +602,47 @@ func _draw_drum(hold: Rect2) -> void:
 		var reach := sin(_drum_angle + i * 2.3) * 0.5 + 0.5
 		var length := snappedf(lerpf(TEXEL, tooth_max_length, reach), TEXEL)
 		_draw_tooth(Vector2(front_x, first_y + i * tooth_pitch), length)
+
+
+# Rollers along one side wall (side -1: the wall at the hold's top edge, +1: the bottom edge), teeth
+# pointing inward. They ripple out and back like the drum's teeth while it turns.
+func _draw_side_rollers(hold: Rect2, side: float) -> void:
+	var start_x := hold.position.x + drum_depth
+	var end_x := hold.end.x - side_front_margin
+	var length := end_x - start_x
+
+	if length < side_roller_length:
+		return
+
+	var wall_y := hold.position.y if side < 0.0 else hold.end.y - side_roller_depth
+	draw_rect(Rect2(start_x, wall_y, length, side_roller_depth), drum_color)
+
+	var roller_count := floori(length / side_roller_length)
+	var inner_y := wall_y + side_roller_depth if side < 0.0 else wall_y
+
+	for i in roller_count:
+		var roller_x := start_x + i * side_roller_length
+		var hub := Vector2(roller_x + snappedf((side_roller_length - TEXEL) * 0.5, TEXEL), wall_y + snappedf((side_roller_depth - TEXEL) * 0.5, TEXEL))
+		draw_rect(Rect2(hub, Vector2(TEXEL, TEXEL)), roller_hub_color)
+
+		# Two teeth per roller, out of step with each other and with the neighbours.
+		for k in 2:
+			var reach := sin(_drum_angle + i * 1.7 + k * PI + side) * 0.5 + 0.5
+			var tooth_length := snappedf(lerpf(TEXEL, side_tooth_max_length, reach), TEXEL)
+			var tooth_x := roller_x + k * side_roller_length * 0.5
+			_draw_side_tooth(Vector2(tooth_x, inner_y), tooth_length, -side)
+
+
+# A tooth pointing along y (direction +1: down, -1: up), from base: lit column ending in a bright
+# tip, shaded column one texel shorter.
+func _draw_side_tooth(base: Vector2, length: float, direction: float) -> void:
+	var top := base.y if direction > 0.0 else base.y - length
+	var shaft := length - TEXEL
+	var shaft_top := top if direction > 0.0 else top + TEXEL
+	draw_rect(Rect2(base.x, shaft_top, TEXEL, shaft), tooth_color)
+	draw_rect(Rect2(base.x + TEXEL, shaft_top if direction > 0.0 else shaft_top + TEXEL, TEXEL, maxf(shaft - TEXEL, 0.0)), tooth_shade_color)
+	var tip_y := top + length - TEXEL if direction > 0.0 else top
+	draw_rect(Rect2(base.x, tip_y, TEXEL, TEXEL), tooth_tip_color)
 
 
 # A sawtooth: lit top row ending in a bright tip, shaded bottom row one texel shorter.

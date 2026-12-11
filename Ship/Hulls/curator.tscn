@@ -1,0 +1,619 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Ship/Hulls/curator_hull.gd" id="1_hull"]
+[ext_resource type="Script" path="res://Camera/camera_2d.gd" id="2_cam"]
+[ext_resource type="Script" path="res://Ship/ship_movement.gd" id="3_move"]
+[ext_resource type="Script" path="res://Ship/thruster.gd" id="4_thr"]
+[ext_resource type="Shader" path="res://Ship/FX/thruster_flame.gdshader" id="5_flame"]
+[ext_resource type="PackedScene" path="res://Ship/FX/main_thruster_fx.tscn" id="6_mainfx"]
+[ext_resource type="PackedScene" path="res://Ship/FX/rcs_thruster_fx.tscn" id="7_rcsfx"]
+[ext_resource type="Script" path="res://Ship/Modules/ship_rooms.gd" id="11_rooms"]
+[ext_resource type="Script" path="res://Ship/Modules/hangar.gd" id="12_hangar"]
+[ext_resource type="Script" path="res://Ship/ship_mass.gd" id="14_mass"]
+[ext_resource type="Script" path="res://Ship/Weapons/ship_hardpoints.gd" id="17_hardpoints"]
+[ext_resource type="Script" path="res://Ship/Damage/ship_damage.gd" id="18_damage"]
+[ext_resource type="Script" path="res://Ship/Modules/room_slot.gd" id="18_slot"]
+[ext_resource type="Script" path="res://Ship/Damage/damage_marks.gd" id="19_marks"]
+[ext_resource type="Script" path="res://Ship/Modules/grinder.gd" id="20_grinder"]
+[ext_resource type="Script" path="res://Ship/Computer/ship_computer.gd" id="20_computer"]
+[ext_resource type="Script" path="res://Ship/SoftPoints/ship_soft_points.gd" id="21_softpoints"]
+[ext_resource type="Script" path="res://Ship/SoftPoints/soft_point_mount.gd" id="22_mount"]
+[ext_resource type="Script" path="res://Ship/balance_view.gd" id="23_balance"]
+[ext_resource type="Resource" path="res://Ship/Computer/basic_computer.tres" id="24_basic"]
+
+[sub_resource type="ShaderMaterial" id="Mat_Main_Big"]
+resource_local_to_scene = true
+shader = ExtResource("5_flame")
+shader_parameter/strength = 1.0
+shader_parameter/time_offset = 0.0
+shader_parameter/burn = 0.0
+shader_parameter/core_color = Color(1, 0.95, 0.92, 1)
+shader_parameter/mid_color = Color(0.95, 0.6, 0.82, 1)
+shader_parameter/outer_color = Color(0.55, 0.22, 0.72, 1)
+shader_parameter/brightness = 1.3
+shader_parameter/cold_size = 1.0
+shader_parameter/hot_mid_color = Color(1, 0.55, 0.15, 1)
+shader_parameter/hot_outer_color = Color(0.85, 0.12, 0.04, 1)
+shader_parameter/nozzle_width = 0.32
+shader_parameter/flare = 2.7
+shader_parameter/swell_end = 0.35
+shader_parameter/swell_round = 2.0
+shader_parameter/taper = 0.8
+shader_parameter/min_length = 0.3
+shader_parameter/flicker = 0.12
+shader_parameter/flicker_speed = 20.0
+shader_parameter/scroll_speed = 2.0
+shader_parameter/distortion = 0.35
+
+[sub_resource type="ShaderMaterial" id="Mat_Main_Small"]
+resource_local_to_scene = true
+shader = ExtResource("5_flame")
+shader_parameter/strength = 1.0
+shader_parameter/time_offset = 0.0
+shader_parameter/burn = 0.0
+shader_parameter/core_color = Color(1, 0.95, 0.92, 1)
+shader_parameter/mid_color = Color(0.95, 0.6, 0.82, 1)
+shader_parameter/outer_color = Color(0.55, 0.22, 0.72, 1)
+shader_parameter/brightness = 1.3
+shader_parameter/cold_size = 1.0
+shader_parameter/hot_mid_color = Color(1, 0.55, 0.15, 1)
+shader_parameter/hot_outer_color = Color(0.85, 0.12, 0.04, 1)
+shader_parameter/nozzle_width = 0.32
+shader_parameter/flare = 2.7
+shader_parameter/swell_end = 0.35
+shader_parameter/swell_round = 2.0
+shader_parameter/taper = 0.8
+shader_parameter/min_length = 0.3
+shader_parameter/flicker = 0.12
+shader_parameter/flicker_speed = 20.0
+shader_parameter/scroll_speed = 2.0
+shader_parameter/distortion = 0.35
+
+[sub_resource type="ShaderMaterial" id="Mat_Left_Nose"]
+resource_local_to_scene = true
+shader = ExtResource("5_flame")
+shader_parameter/strength = 1.0
+shader_parameter/time_offset = 0.0
+shader_parameter/burn = 0.0
+shader_parameter/core_color = Color(1, 1, 1, 1)
+shader_parameter/mid_color = Color(0.92, 0.86, 1, 1)
+shader_parameter/outer_color = Color(0.6, 0.48, 0.78, 1)
+shader_parameter/brightness = 0.9
+shader_parameter/cold_size = 1.0
+shader_parameter/hot_mid_color = Color(1, 0.55, 0.15, 1)
+shader_parameter/hot_outer_color = Color(0.85, 0.12, 0.04, 1)
+shader_parameter/nozzle_width = 0.3
+shader_parameter/flare = 2.5
+shader_parameter/swell_end = 1.0
+shader_parameter/swell_round = 1.0
+shader_parameter/taper = 0.5
+shader_parameter/min_length = 0.6
+shader_parameter/flicker = 0.15
+shader_parameter/flicker_speed = 35.0
+shader_parameter/scroll_speed = 4.0
+shader_parameter/distortion = 0.5
+
+[sub_resource type="ShaderMaterial" id="Mat_Right_Nose"]
+resource_local_to_scene = true
+shader = ExtResource("5_flame")
+shader_parameter/strength = 1.0
+shader_parameter/time_offset = 0.0
+shader_parameter/burn = 0.0
+shader_parameter/core_color = Color(1, 1, 1, 1)
+shader_parameter/mid_color = Color(0.92, 0.86, 1, 1)
+shader_parameter/outer_color = Color(0.6, 0.48, 0.78, 1)
+shader_parameter/brightness = 0.9
+shader_parameter/cold_size = 1.0
+shader_parameter/hot_mid_color = Color(1, 0.55, 0.15, 1)
+shader_parameter/hot_outer_color = Color(0.85, 0.12, 0.04, 1)
+shader_parameter/nozzle_width = 0.3
+shader_parameter/flare = 2.5
+shader_parameter/swell_end = 1.0
+shader_parameter/swell_round = 1.0
+shader_parameter/taper = 0.5
+shader_parameter/min_length = 0.6
+shader_parameter/flicker = 0.15
+shader_parameter/flicker_speed = 35.0
+shader_parameter/scroll_speed = 4.0
+shader_parameter/distortion = 0.5
+
+[sub_resource type="ShaderMaterial" id="Mat_Left_Tail"]
+resource_local_to_scene = true
+shader = ExtResource("5_flame")
+shader_parameter/strength = 1.0
+shader_parameter/time_offset = 0.0
+shader_parameter/burn = 0.0
+shader_parameter/core_color = Color(1, 1, 1, 1)
+shader_parameter/mid_color = Color(0.92, 0.86, 1, 1)
+shader_parameter/outer_color = Color(0.6, 0.48, 0.78, 1)
+shader_parameter/brightness = 0.9
+shader_parameter/cold_size = 1.0
+shader_parameter/hot_mid_color = Color(1, 0.55, 0.15, 1)
+shader_parameter/hot_outer_color = Color(0.85, 0.12, 0.04, 1)
+shader_parameter/nozzle_width = 0.3
+shader_parameter/flare = 2.5
+shader_parameter/swell_end = 1.0
+shader_parameter/swell_round = 1.0
+shader_parameter/taper = 0.5
+shader_parameter/min_length = 0.6
+shader_parameter/flicker = 0.15
+shader_parameter/flicker_speed = 35.0
+shader_parameter/scroll_speed = 4.0
+shader_parameter/distortion = 0.5
+
+[sub_resource type="ShaderMaterial" id="Mat_Right_Tail"]
+resource_local_to_scene = true
+shader = ExtResource("5_flame")
+shader_parameter/strength = 1.0
+shader_parameter/time_offset = 0.0
+shader_parameter/burn = 0.0
+shader_parameter/core_color = Color(1, 1, 1, 1)
+shader_parameter/mid_color = Color(0.92, 0.86, 1, 1)
+shader_parameter/outer_color = Color(0.6, 0.48, 0.78, 1)
+shader_parameter/brightness = 0.9
+shader_parameter/cold_size = 1.0
+shader_parameter/hot_mid_color = Color(1, 0.55, 0.15, 1)
+shader_parameter/hot_outer_color = Color(0.85, 0.12, 0.04, 1)
+shader_parameter/nozzle_width = 0.3
+shader_parameter/flare = 2.5
+shader_parameter/swell_end = 1.0
+shader_parameter/swell_round = 1.0
+shader_parameter/taper = 0.5
+shader_parameter/min_length = 0.6
+shader_parameter/flicker = 0.15
+shader_parameter/flicker_speed = 35.0
+shader_parameter/scroll_speed = 4.0
+shader_parameter/distortion = 0.5
+
+[sub_resource type="ShaderMaterial" id="Mat_Left_Strafe"]
+resource_local_to_scene = true
+shader = ExtResource("5_flame")
+shader_parameter/strength = 1.0
+shader_parameter/time_offset = 0.0
+shader_parameter/burn = 0.0
+shader_parameter/core_color = Color(1, 1, 1, 1)
+shader_parameter/mid_color = Color(0.92, 0.86, 1, 1)
+shader_parameter/outer_color = Color(0.6, 0.48, 0.78, 1)
+shader_parameter/brightness = 0.9
+shader_parameter/cold_size = 1.0
+shader_parameter/hot_mid_color = Color(1, 0.55, 0.15, 1)
+shader_parameter/hot_outer_color = Color(0.85, 0.12, 0.04, 1)
+shader_parameter/nozzle_width = 0.3
+shader_parameter/flare = 2.5
+shader_parameter/swell_end = 1.0
+shader_parameter/swell_round = 1.0
+shader_parameter/taper = 0.5
+shader_parameter/min_length = 0.6
+shader_parameter/flicker = 0.15
+shader_parameter/flicker_speed = 35.0
+shader_parameter/scroll_speed = 4.0
+shader_parameter/distortion = 0.5
+
+[sub_resource type="ShaderMaterial" id="Mat_Right_Strafe"]
+resource_local_to_scene = true
+shader = ExtResource("5_flame")
+shader_parameter/strength = 1.0
+shader_parameter/time_offset = 0.0
+shader_parameter/burn = 0.0
+shader_parameter/core_color = Color(1, 1, 1, 1)
+shader_parameter/mid_color = Color(0.92, 0.86, 1, 1)
+shader_parameter/outer_color = Color(0.6, 0.48, 0.78, 1)
+shader_parameter/brightness = 0.9
+shader_parameter/cold_size = 1.0
+shader_parameter/hot_mid_color = Color(1, 0.55, 0.15, 1)
+shader_parameter/hot_outer_color = Color(0.85, 0.12, 0.04, 1)
+shader_parameter/nozzle_width = 0.3
+shader_parameter/flare = 2.5
+shader_parameter/swell_end = 1.0
+shader_parameter/swell_round = 1.0
+shader_parameter/taper = 0.5
+shader_parameter/min_length = 0.6
+shader_parameter/flicker = 0.15
+shader_parameter/flicker_speed = 35.0
+shader_parameter/scroll_speed = 4.0
+shader_parameter/distortion = 0.5
+
+[sub_resource type="ShaderMaterial" id="Mat_Left_Fore"]
+resource_local_to_scene = true
+shader = ExtResource("5_flame")
+shader_parameter/strength = 1.0
+shader_parameter/time_offset = 0.0
+shader_parameter/burn = 0.0
+shader_parameter/core_color = Color(1, 1, 1, 1)
+shader_parameter/mid_color = Color(0.92, 0.86, 1, 1)
+shader_parameter/outer_color = Color(0.6, 0.48, 0.78, 1)
+shader_parameter/brightness = 0.9
+shader_parameter/cold_size = 1.0
+shader_parameter/hot_mid_color = Color(1, 0.55, 0.15, 1)
+shader_parameter/hot_outer_color = Color(0.85, 0.12, 0.04, 1)
+shader_parameter/nozzle_width = 0.3
+shader_parameter/flare = 2.5
+shader_parameter/swell_end = 1.0
+shader_parameter/swell_round = 1.0
+shader_parameter/taper = 0.5
+shader_parameter/min_length = 0.6
+shader_parameter/flicker = 0.15
+shader_parameter/flicker_speed = 35.0
+shader_parameter/scroll_speed = 4.0
+shader_parameter/distortion = 0.5
+
+[sub_resource type="ShaderMaterial" id="Mat_Right_Fore"]
+resource_local_to_scene = true
+shader = ExtResource("5_flame")
+shader_parameter/strength = 1.0
+shader_parameter/time_offset = 0.0
+shader_parameter/burn = 0.0
+shader_parameter/core_color = Color(1, 1, 1, 1)
+shader_parameter/mid_color = Color(0.92, 0.86, 1, 1)
+shader_parameter/outer_color = Color(0.6, 0.48, 0.78, 1)
+shader_parameter/brightness = 0.9
+shader_parameter/cold_size = 1.0
+shader_parameter/hot_mid_color = Color(1, 0.55, 0.15, 1)
+shader_parameter/hot_outer_color = Color(0.85, 0.12, 0.04, 1)
+shader_parameter/nozzle_width = 0.3
+shader_parameter/flare = 2.5
+shader_parameter/swell_end = 1.0
+shader_parameter/swell_round = 1.0
+shader_parameter/taper = 0.5
+shader_parameter/min_length = 0.6
+shader_parameter/flicker = 0.15
+shader_parameter/flicker_speed = 35.0
+shader_parameter/scroll_speed = 4.0
+shader_parameter/distortion = 0.5
+
+[sub_resource type="ConvexPolygonShape2D" id="Shape_spine"]
+points = PackedVector2Array(-172, -14, -160, -22, 40, -22, 40, 22, -160, 22, -172, 14)
+
+[sub_resource type="ConvexPolygonShape2D" id="Shape_throat"]
+points = PackedVector2Array(34, -34, 86, -34, 86, 34, 34, 34)
+
+[sub_resource type="ConvexPolygonShape2D" id="Shape_top_cheek"]
+points = PackedVector2Array(34, -26, 56, -46, 130, -46, 140, -38, 140, -34, 34, -34)
+
+[sub_resource type="ConvexPolygonShape2D" id="Shape_bottom_cheek"]
+points = PackedVector2Array(34, 34, 140, 34, 140, 38, 130, 46, 56, 46, 34, 26)
+
+[sub_resource type="ConvexPolygonShape2D" id="Shape_port_leaf"]
+points = PackedVector2Array(-150, -14, 20, -14, -6, -84, -160, -84)
+
+[sub_resource type="ConvexPolygonShape2D" id="Shape_starboard_leaf"]
+points = PackedVector2Array(-136, 14, -14, 14, -32, 60, -144, 60)
+
+[sub_resource type="ConvexPolygonShape2D" id="Shape_bells"]
+points = PackedVector2Array(-190, -22, -166, -22, -166, 20, -184, 20, -190, 6)
+
+[sub_resource type="RectangleShape2D" id="Shape_door"]
+size = Vector2(30, 4)
+
+[sub_resource type="RectangleShape2D" id="Shape_intake"]
+size = Vector2(48, 60)
+
+[node name="Curator" type="RigidBody2D"]
+mass = 48.0
+gravity_scale = 0.0
+center_of_mass_mode = 1
+center_of_mass = Vector2(-60, -4)
+linear_damp_mode = 1
+angular_damp_mode = 1
+
+[node name="Camera2D" type="Camera2D" parent="."]
+script = ExtResource("2_cam")
+
+[node name="ShipMovement" type="Node" parent="." node_paths=PackedStringArray("thruster_group", "fuel_source", "drop_tanks", "computer")]
+script = ExtResource("3_move")
+thruster_group = NodePath("../Thrusters")
+fuel_source = NodePath("../Rooms")
+drop_tanks = NodePath("../SoftPoints")
+computer = NodePath("../Computer")
+
+[node name="Thrusters" type="Node2D" parent="."]
+
+[node name="Main Big" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
+position = Vector2(-186, -10)
+rotation = 3.1415927
+script = ExtResource("4_thr")
+thrust_force = 9000.0
+fuel_per_second = 0.7
+roles = Array[StringName]([&"forward_thrust"])
+ship = NodePath("../..")
+fx = NodePath("FX")
+toughness = 3.6
+
+[node name="FX" parent="Thrusters/Main Big" instance=ExtResource("6_mainfx")]
+material = SubResource("Mat_Main_Big")
+
+[node name="Main Small" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
+position = Vector2(-180, 12)
+rotation = 3.1415927
+script = ExtResource("4_thr")
+thrust_force = 3000.0
+fuel_per_second = 0.25
+roles = Array[StringName]([&"forward_thrust"])
+ship = NodePath("../..")
+fx = NodePath("FX")
+toughness = 3.6
+
+[node name="FX" parent="Thrusters/Main Small" instance=ExtResource("6_mainfx")]
+material = SubResource("Mat_Main_Small")
+
+[node name="Left Nose" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
+position = Vector2(72, -48)
+rotation = 4.712389
+script = ExtResource("4_thr")
+thrust_force = 1500.0
+fuel_per_second = 0.2
+roles = Array[StringName]([&"right_turn", &"right_thrust"])
+ship = NodePath("../..")
+fx = NodePath("FX")
+toughness = 1.2
+
+[node name="FX" parent="Thrusters/Left Nose" instance=ExtResource("7_rcsfx")]
+material = SubResource("Mat_Left_Nose")
+
+[node name="Right Nose" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
+position = Vector2(72, 48)
+rotation = 1.5707964
+script = ExtResource("4_thr")
+thrust_force = 1500.0
+fuel_per_second = 0.2
+roles = Array[StringName]([&"left_turn", &"left_thrust"])
+ship = NodePath("../..")
+fx = NodePath("FX")
+toughness = 1.2
+
+[node name="FX" parent="Thrusters/Right Nose" instance=ExtResource("7_rcsfx")]
+material = SubResource("Mat_Right_Nose")
+
+[node name="Left Tail" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
+position = Vector2(-168, -20)
+rotation = 4.712389
+script = ExtResource("4_thr")
+thrust_force = 1500.0
+fuel_per_second = 0.2
+roles = Array[StringName]([&"left_turn", &"right_thrust"])
+ship = NodePath("../..")
+fx = NodePath("FX")
+toughness = 1.2
+
+[node name="FX" parent="Thrusters/Left Tail" instance=ExtResource("7_rcsfx")]
+material = SubResource("Mat_Left_Tail")
+
+[node name="Right Tail" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
+position = Vector2(-168, 20)
+rotation = 1.5707964
+script = ExtResource("4_thr")
+thrust_force = 1500.0
+fuel_per_second = 0.2
+roles = Array[StringName]([&"right_turn", &"left_thrust"])
+ship = NodePath("../..")
+fx = NodePath("FX")
+toughness = 1.2
+
+[node name="FX" parent="Thrusters/Right Tail" instance=ExtResource("7_rcsfx")]
+material = SubResource("Mat_Right_Tail")
+
+[node name="Left Strafe" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
+position = Vector2(-60, -86)
+rotation = 4.712389
+script = ExtResource("4_thr")
+thrust_force = 1400.0
+fuel_per_second = 0.2
+roles = Array[StringName]([&"right_thrust"])
+ship = NodePath("../..")
+fx = NodePath("FX")
+toughness = 1.2
+
+[node name="FX" parent="Thrusters/Left Strafe" instance=ExtResource("7_rcsfx")]
+material = SubResource("Mat_Left_Strafe")
+
+[node name="Right Strafe" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
+position = Vector2(-60, 62)
+rotation = 1.5707964
+script = ExtResource("4_thr")
+thrust_force = 1400.0
+fuel_per_second = 0.2
+roles = Array[StringName]([&"left_thrust"])
+ship = NodePath("../..")
+fx = NodePath("FX")
+toughness = 1.2
+
+[node name="FX" parent="Thrusters/Right Strafe" instance=ExtResource("7_rcsfx")]
+material = SubResource("Mat_Right_Strafe")
+
+[node name="Left Fore" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
+position = Vector2(144, -40)
+script = ExtResource("4_thr")
+thrust_force = 1500.0
+fuel_per_second = 0.2
+roles = Array[StringName]([&"backward_thrust", &"left_turn"])
+ship = NodePath("../..")
+fx = NodePath("FX")
+toughness = 1.2
+
+[node name="FX" parent="Thrusters/Left Fore" instance=ExtResource("7_rcsfx")]
+material = SubResource("Mat_Left_Fore")
+
+[node name="Right Fore" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
+position = Vector2(144, 40)
+script = ExtResource("4_thr")
+thrust_force = 1500.0
+fuel_per_second = 0.2
+roles = Array[StringName]([&"backward_thrust", &"right_turn"])
+ship = NodePath("../..")
+fx = NodePath("FX")
+toughness = 1.2
+
+[node name="FX" parent="Thrusters/Right Fore" instance=ExtResource("7_rcsfx")]
+material = SubResource("Mat_Right_Fore")
+
+[node name="Hull" type="Node2D" parent="." node_paths=PackedStringArray("hardpoints", "main_engines", "intake", "rooms", "hangar", "thrusters")]
+script = ExtResource("1_hull")
+hardpoints = NodePath("../Hardpoints")
+main_engines = [NodePath("../Thrusters/Main Big"), NodePath("../Thrusters/Main Small")]
+intake = NodePath("../Hangar/Intake")
+rooms = NodePath("../Rooms")
+hangar = NodePath("../Hangar")
+thrusters = NodePath("../Thrusters")
+grime_seed = 67
+berth_class = "M"
+
+[node name="SpineCollision" type="CollisionShape2D" parent="."]
+shape = SubResource("Shape_spine")
+
+[node name="ThroatCollision" type="CollisionShape2D" parent="."]
+shape = SubResource("Shape_throat")
+
+[node name="TopCheekCollision" type="CollisionShape2D" parent="."]
+shape = SubResource("Shape_top_cheek")
+
+[node name="BottomCheekCollision" type="CollisionShape2D" parent="."]
+shape = SubResource("Shape_bottom_cheek")
+
+[node name="PortLeafCollision" type="CollisionShape2D" parent="."]
+shape = SubResource("Shape_port_leaf")
+
+[node name="StarboardLeafCollision" type="CollisionShape2D" parent="."]
+shape = SubResource("Shape_starboard_leaf")
+
+[node name="BellsCollision" type="CollisionShape2D" parent="."]
+shape = SubResource("Shape_bells")
+
+[node name="LeftDoorCollision" type="CollisionShape2D" parent="."]
+position = Vector2(136, -15)
+rotation = 1.5707964
+shape = SubResource("Shape_door")
+
+[node name="RightDoorCollision" type="CollisionShape2D" parent="."]
+position = Vector2(136, 15)
+rotation = -1.5707964
+shape = SubResource("Shape_door")
+
+[node name="Rooms" type="Node2D" parent="." node_paths=PackedStringArray("ship")]
+script = ExtResource("11_rooms")
+ship = NodePath("..")
+starting_layout = Array[int]([4, 2, 4, 12, 12])
+built_in_fuel_capacity = 70.0
+built_in_fuel_center = Vector2(-100, 0)
+
+[node name="Slot1" type="Marker2D" parent="Rooms"]
+position = Vector2(-122, 0)
+script = ExtResource("18_slot")
+size = Vector2(40, 36)
+
+[node name="Slot2" type="Marker2D" parent="Rooms"]
+position = Vector2(-74, 0)
+script = ExtResource("18_slot")
+size = Vector2(44, 36)
+
+[node name="Slot3" type="Marker2D" parent="Rooms"]
+position = Vector2(-26, 0)
+script = ExtResource("18_slot")
+size = Vector2(40, 36)
+
+[node name="Slot4" type="Marker2D" parent="Rooms"]
+position = Vector2(-78, -51)
+script = ExtResource("18_slot")
+size = Vector2(128, 54)
+fixed = true
+vitrine = true
+
+[node name="Slot5" type="Marker2D" parent="Rooms"]
+position = Vector2(-84, 39)
+script = ExtResource("18_slot")
+size = Vector2(88, 30)
+fixed = true
+vitrine = true
+
+[node name="Hangar" type="Node2D" parent="." node_paths=PackedStringArray("ship", "rooms", "intake", "left_door_collision", "right_door_collision")]
+script = ExtResource("12_hangar")
+ship = NodePath("..")
+rooms = NodePath("../Rooms")
+intake = NodePath("Intake")
+left_door_collision = NodePath("../LeftDoorCollision")
+right_door_collision = NodePath("../RightDoorCollision")
+door_line_x = 136.0
+doorway_half_width = 30.0
+max_chunk_cells = 900
+door_color = Color(0.89, 0.81, 0.62, 1)
+door_stripe_color = Color(0.29, 0.21, 0.38, 1)
+
+[node name="Intake" type="Area2D" parent="Hangar"]
+position = Vector2(112, 0)
+collision_layer = 0
+monitorable = false
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Hangar/Intake"]
+shape = SubResource("Shape_intake")
+
+[node name="Grinder" type="Node2D" parent="." node_paths=PackedStringArray("ship", "hangar")]
+script = ExtResource("20_grinder")
+ship = NodePath("..")
+hangar = NodePath("../Hangar")
+
+[node name="Hardpoints" type="Node2D" parent="." node_paths=PackedStringArray("ship", "hangar", "rooms", "soft_points")]
+script = ExtResource("17_hardpoints")
+ship = NodePath("..")
+hangar = NodePath("../Hangar")
+rooms = NodePath("../Rooms")
+soft_points = NodePath("../SoftPoints")
+starting_layout = Array[int]([16, -1])
+
+[node name="PortHardpoint" type="Node2D" parent="Hardpoints"]
+position = Vector2(124, -50)
+
+[node name="StarboardHardpoint" type="Node2D" parent="Hardpoints"]
+position = Vector2(124, 50)
+
+[node name="SoftPoints" type="Node2D" parent="." node_paths=PackedStringArray("ship", "rooms")]
+script = ExtResource("21_softpoints")
+ship = NodePath("..")
+rooms = NodePath("../Rooms")
+starting_layout = Array[int]([-1, -1, 17])
+fixed_slots = Array[int]([2])
+
+[node name="PortCheek" type="Marker2D" parent="SoftPoints"]
+position = Vector2(96, -46)
+rotation = -1.5707964
+script = ExtResource("22_mount")
+display_name = "Port cheek"
+
+[node name="StarboardCheek" type="Marker2D" parent="SoftPoints"]
+position = Vector2(96, 46)
+rotation = 1.5707964
+script = ExtResource("22_mount")
+display_name = "Starboard cheek"
+
+[node name="CoreReaderMount" type="Marker2D" parent="SoftPoints"]
+position = Vector2(20, 22)
+rotation = 1.5707964
+script = ExtResource("22_mount")
+display_name = "Core reader"
+
+[node name="ShipMass" type="Node" parent="." node_paths=PackedStringArray("ship", "rooms", "soft_points", "hardpoints")]
+script = ExtResource("14_mass")
+ship = NodePath("..")
+rooms = NodePath("../Rooms")
+soft_points = NodePath("../SoftPoints")
+hardpoints = NodePath("../Hardpoints")
+hull_mass = 48.0
+hull_center_of_mass = Vector2(-60, -4)
+
+[node name="BalanceView" type="Node2D" parent="." node_paths=PackedStringArray("ship", "thrusters", "ship_mass", "soft_points")]
+script = ExtResource("23_balance")
+ship = NodePath("..")
+thrusters = NodePath("../Thrusters")
+ship_mass = NodePath("../ShipMass")
+soft_points = NodePath("../SoftPoints")
+
+[node name="ShipDamage" type="Node" parent="." node_paths=PackedStringArray("ship")]
+script = ExtResource("18_damage")
+ship = NodePath("..")
+
+[node name="DamageMarks" type="Node2D" parent="." node_paths=PackedStringArray("ship_damage")]
+script = ExtResource("19_marks")
+ship_damage = NodePath("../ShipDamage")
+
+[node name="Computer" type="Node" parent="." node_paths=PackedStringArray("ship")]
+script = ExtResource("20_computer")
+ship = NodePath("..")
+module = ExtResource("24_basic")

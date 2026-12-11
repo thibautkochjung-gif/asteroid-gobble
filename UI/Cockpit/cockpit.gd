@@ -51,8 +51,15 @@ const HALCYON_SCENE_PATH := "res://UI/Cockpit/Halcyon/halcyon_cockpit.tscn"
 @export_range(0.0, 0.1) var impact_min_share: float = 0.0025 # Share of the hull a hit must take to rattle the cockpit, light IMPACT and log. Slow bumps stay quiet
 @export var max_garble: float = 0.5 # Share of terminal characters scrambled at full disturbance
 
+@export_group("Sound")
+## Plays whenever a new line appears on the terminal log. None yet: the sound is still to be made.
+@export var log_sound: AudioStream
+@export var log_sound_volume_db: float = -8.0
+@export var log_sound_min_gap: float = 0.12 # s. Lines arriving closer together share one blip
+
 var _log: PackedStringArray = []
 var _impact_time_left: float = 0.0
+var _was_corroding: bool = false
 var _last_hull: float = -1.0
 var _was_grinding: bool = false
 var _terminal_text: String = ""
@@ -61,6 +68,8 @@ var _run_time: float = 0.0 # s since the cockpit appeared. Stops while the game 
 var _base_position: Vector2 # Where the layout put us; the rattle shakes around it
 var _key_hints: HudKeyHints
 var _uppercase: bool = true # Garrow shouts its labels; other brands write them in sentence case (see _label())
+var _log_player: AudioStreamPlayer
+var _last_log_sound_time: float = -INF # _run_time of the last blip
 
 @onready var disturbance: CockpitDisturbance = %Disturbance
 
@@ -175,14 +184,21 @@ func _ready() -> void:
 		dispatch.message.connect(_add_log)
 
 	GameState.factory_message.connect(_add_log) # The station's factories, over the radio
+	GameState.radio_message.connect(_add_log) # Other pilots (CommsChannel)
 
 	_last_hull = ship_damage.hull
 	_setup_disturbance()
+	_setup_log_sound()
 
 
 func _process(delta: float) -> void:
 	_run_time += delta
 	_impact_time_left = maxf(_impact_time_left - delta, 0.0)
+
+	if ship_damage.is_corroding() and not _was_corroding:
+		_add_log("Toxic gas: the hull is corroding")
+
+	_was_corroding = ship_damage.is_corroding()
 
 	if grinder.is_working and not _was_grinding:
 		_add_log("Grinder: cutting")
@@ -408,6 +424,10 @@ func _get_low_fuel_warning() -> HudAnnunciator.State:
 
 func _get_impact_warning() -> HudAnnunciator.State:
 	var is_hit := ship_damage.is_destroyed or _impact_time_left > 0.0
+
+	if not is_hit and ship_damage.is_corroding():
+		return HudAnnunciator.State.CAUTION
+
 	return HudAnnunciator.State.ALARM if is_hit else HudAnnunciator.State.OFF
 
 
@@ -557,6 +577,22 @@ func _get_alert_lines() -> PackedStringArray:
 	if grinder.is_crushing_gems(): # No specimen room: gems go to the ore bin as grit
 		lines.append("CRUSHING GEMS: VALUE LOST")
 
+	if ship_damage.is_corroding(): # A toxic gas cloud, outside or in the open hold
+		lines.append("TOXIC GAS: HULL CORRODING")
+
+	var hold_gas := hangar.gas.get_units() if hangar.gas != null else 0.0
+
+	if hold_gas >= 1.0:
+		match hangar.gas.holdup:
+			HangarGas.Holdup.OPEN:
+				lines.append("HOLD GAS %d: SHUT DOORS TO STORE" % floori(hold_gas))
+			HangarGas.Holdup.CHUNKS:
+				lines.append("HOLD GAS %d: CLEAR HOLD TO STORE" % floori(hold_gas))
+			HangarGas.Holdup.NO_BLADDER:
+				lines.append("HOLD GAS %d: NO GAS BLADDER" % floori(hold_gas))
+			HangarGas.Holdup.FULL:
+				lines.append("HOLD GAS %d: BLADDERS FULL" % floori(hold_gas))
+
 	return lines
 
 
@@ -579,7 +615,9 @@ func _dim(line: String) -> String:
 	return "[color=#%s]%s[/color]" % [log_dim_color.to_html(false), line]
 
 
+# Every line also goes to the feedback event trail (Feedback): it's what the player read.
 func _add_log(text: String) -> void:
+	Feedback.log_event("terminal", text)
 	_log.append(text)
 	var seconds := floori(_run_time)
 	_history.append("%02d:%02d  %s" % [floori(_run_time / 60.0), seconds % 60, text])
@@ -589,6 +627,28 @@ func _add_log(text: String) -> void:
 
 	while _log.size() > log_lines:
 		_log.remove_at(0)
+
+	_play_log_sound()
+
+
+func _setup_log_sound() -> void:
+	_log_player = AudioStreamPlayer.new()
+	_log_player.bus = &"SFX"
+	_log_player.volume_db = log_sound_volume_db
+	add_child(_log_player)
+
+
+# A new line on the log. Silent until log_sound is set.
+func _play_log_sound() -> void:
+	if log_sound == null or _log_player == null:
+		return
+
+	if _run_time - _last_log_sound_time < log_sound_min_gap:
+		return
+
+	_last_log_sound_time = _run_time
+	_log_player.stream = log_sound
+	_log_player.play()
 
 
 # --- Signals

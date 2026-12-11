@@ -81,6 +81,15 @@ func _physics_process(delta: float) -> void:
 		bay.lose(self)
 
 
+# Its bay is gone: drops its job and disappears, without landing anywhere.
+func detach() -> void:
+	_let_go()
+	job = Job.NONE
+	bay = null
+	set_physics_process(false)
+	queue_free()
+
+
 func is_idle() -> bool:
 	return job == Job.NONE
 

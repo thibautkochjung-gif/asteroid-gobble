@@ -1,0 +1,20 @@
+room: OreBinRoom, size (40.0, 36.0), vitrine false
+room: FuelTankRoom, size (44.0, 36.0), vitrine false
+room: OreBinRoom, size (40.0, 36.0), vitrine false
+room: SpecimenRoom, size (128.0, 54.0), vitrine true, 330 cells
+room: SpecimenRoom, size (88.0, 30.0), vitrine true, 100 cells
+soft point: empty
+soft point: empty
+soft point: Core reader
+mass 59.1, centre (-61.87961, -3.001353)
+wreck: 709 cells, holds core true, core at (78.0, 136.4848), 123 px from the pivot (reach 180)
+reader target found: true, hold action true
+after reading: core read true, leads 1 -> 2
+lead: Wreck of a The Keg, 18 km deep, from Bucket, expires after run 11 (now 8), name 'the data core of a Bucket'
+note: Last contact in the log: a The Keg, holding station. Transponder dead since.
+second look, target: false
+second wreck: 570 cells, fits whole false
+cockpit section: 48 cells, fits true, can accept true, holds core true
+vitrine says: Kept: Ore bin (broken), Basic computer (broken)
+vitrine says: Core read: last contact, a The Keg, 38 km deep. On the drop map
+received: true, leads now 3

@@ -1,7 +1,8 @@
 extends RefCounted
 
 # Developer menu: the pause menu's DEV page, in the field. Swaps any module in flight (rooms,
-# hardpoints, soft points, computer, thrusters), refuels, repairs and empties the cargo.
+# hardpoints, soft points, computer, thrusters), refuels, repairs and empties the cargo, and turns on the
+# clean view (no HUD, no mouse look: clean_view.gd) for screenshots.
 # Swaps only last for this sortie: the saved loadout isn't touched, so docking brings back the
 # ship's real fit.
 # Developer tool, never in a release build: it lives in res://_dev/, the pause menu loads it by
@@ -11,6 +12,9 @@ extends RefCounted
 const EMPTY_ID: int = 9999 # Picker id for "nothing fitted". OptionButton ids can't be negative
 const LIST_HEIGHT: float = 300.0
 const PICKER_WIDTH: float = 230.0
+const ASTEROID_SCENE: PackedScene = preload("res://Asteroids/asteroid.tscn")
+const GAS_ROCK_SIZE_SCALE: float = 2.0 # Pocket sizes, like the belt's at its reference depth (BeltSettings)
+const CLEAN_VIEW: GDScript = preload("res://_dev/clean_view.gd")
 
 
 # Fills `parent`. `refresh` rebuilds the page after a change. Returns the module list's scroll box,
@@ -30,6 +34,7 @@ static func build(parent: Container, run_link: RunLink, refresh: Callable) -> Sc
 	_build_hardpoints(list, run_link.hardpoints, refresh)
 	_build_soft_points(list, run_link.get_soft_points(), refresh)
 	_build_computer(list, ship.get_node_or_null(^"Computer") as ShipComputer, refresh)
+	_build_grinder(list, ship.get_node_or_null(^"Grinder") as Grinder, refresh)
 	_build_thrusters(list, ship.get_node_or_null(^"Thrusters"), refresh)
 	return scroll
 
@@ -40,6 +45,8 @@ static func _build_actions(parent: Container, run_link: RunLink, ship: Node, ref
 	rows.add_theme_constant_override(&"v_separation", 8)
 	parent.add_child(rows)
 
+	var clean_state := "on" if _find_clean_view(ship.get_tree()) != null else "off"
+	_add_action(rows, "Clean view: %s" % clean_state, _toggle_clean_view.bind(ship.get_tree()), refresh)
 	_add_action(rows, "Refuel & restock", run_link.refill_for_testing, refresh)
 	_add_action(rows, "Repair all", run_link.ship_damage.repair_all, refresh)
 	_add_action(rows, "Empty cargo rooms", run_link.ship_rooms.empty_cargo, refresh)
@@ -50,6 +57,95 @@ static func _build_actions(parent: Container, run_link: RunLink, ship: Node, ref
 		_add_action(rows, "Eject hold", func() -> void: hangar.clear_hold(), refresh)
 
 	_add_action(rows, "+10,000 cr", GameState.earn.bind(10000), refresh)
+	_add_action(rows, "Spawn wreck", _spawn_wreck.bind(ship), refresh)
+
+	for kind: StringName in EncounterDirector.KINDS:
+		_add_action(rows, "Encounter: %s" % String(kind).capitalize(), _start_encounter.bind(ship, kind), refresh)
+
+	for gas in CellMaterials.GASES:
+		var gas_name := CellMaterials.get_material(gas).display_name
+		_add_action(rows, "Gas rock: %s" % gas_name, _spawn_gas_rock.bind(ship, gas), refresh)
+
+
+# No HUD, no mouse look (clean_view.gd). Off again on the next press, or when the scene changes.
+static func _toggle_clean_view(tree: SceneTree) -> void:
+	var running := _find_clean_view(tree)
+
+	if running != null:
+		running.get_parent().remove_child(running) # Out of the tree now, so the page rebuilt right after reads "off"
+		running.queue_free()
+		return
+
+	if tree.current_scene == null:
+		return
+
+	var view: Node = CLEAN_VIEW.new()
+	view.name = CLEAN_VIEW.NODE_NAME
+	tree.current_scene.add_child(view)
+
+
+static func _find_clean_view(tree: SceneTree) -> Node:
+	if tree.current_scene == null:
+		return null
+
+	return tree.current_scene.get_node_or_null(NodePath(String(CLEAN_VIEW.NODE_NAME)))
+
+
+# Starts an encounter now, whatever the rest levels and the run's count say. Prints why if it can't.
+static func _start_encounter(ship: Node, kind: StringName) -> void:
+	var director := EncounterDirector.find(ship.get_tree())
+
+	if director == null:
+		push_warning("Dev menu: no EncounterDirector in this scene")
+		return
+
+	if director.active != null:
+		director.active.finish()
+
+	if not director.start(kind):
+		push_warning("Dev menu: %s can't start here (no rock to use?)" % kind)
+
+
+# A random wreck 450 px ahead of the ship, any hull, any condition (WreckSalvage).
+static func _spawn_wreck(ship: Node) -> void:
+	var body := ship as Node2D
+	var field := AsteroidField.find(ship.get_tree())
+	var parent: Node = field if field != null else ship.get_parent()
+	var at := body.global_position + body.global_transform.x.normalized() * 450.0
+	var rolls := RandomNumberGenerator.new()
+	rolls.randomize()
+	var hull := WreckSalvage.pick_hull(rolls.randf(), rolls)
+
+	if field != null:
+		at = field.find_clear_spot(at, 200.0)
+
+	var local := (parent as Node2D).to_local(at) if parent is Node2D else at
+	WreckSalvage.spawn(parent, local, hull, rolls.randi(), rolls.randf())
+
+
+# A rock 450 px ahead of the ship, sure to hold pockets of this gas (AsteroidBlueprint._place_gas_pockets).
+# The pockets stay hidden, as in the field: a scanner or the hiss finds them.
+static func _spawn_gas_rock(ship: Node, gas: int) -> void:
+	var body := ship as Node2D
+	var field := AsteroidField.find(ship.get_tree())
+	var parent: Node = field if field != null else ship.get_parent()
+	var at := body.global_position + body.global_transform.x.normalized() * 450.0
+
+	if field != null:
+		at = field.find_clear_spot(at, 200.0)
+
+	var rock := ASTEROID_SCENE.instantiate() as Asteroid
+	rock.gas_chance = 1.0
+	var plan := rock.make_blueprint()
+	plan.vitriol_share = 1.0 if gas == CellMaterials.Id.VITRIOL else 0.0
+	plan.helium_share = 1.0 if gas == CellMaterials.Id.HELIUM_3 else 0.0
+	plan.gas_size_scale = GAS_ROCK_SIZE_SCALE
+	plan.build()
+
+	rock.blueprint = plan
+	rock.was_cut = true # Not a field rock: the field must never swap it for a blueprint
+	rock.position = (parent as Node2D).to_local(at) if parent is Node2D else at
+	parent.add_child(rock)
 
 
 static func _add_action(parent: Container, text: String, action: Callable, refresh: Callable) -> void:
@@ -113,6 +209,16 @@ static func _build_computer(list: Container, computer: ShipComputer, refresh: Ca
 	list.add_child(_heading("Computer"))
 	var current := _find_type(ModuleCatalog.Kind.COMPUTER, computer.module, func(type: int) -> Resource: return ComputerModule.load_type(type))
 	_add_picker(list, "Model", ModuleCatalog.Kind.COMPUTER, current, false, func(type: int) -> void: computer.module = ComputerModule.load_type(type), refresh)
+
+
+# Swapping the grinder changes the ship's mass: ShipMass reads it every frame.
+static func _build_grinder(list: Container, grinder: Grinder, refresh: Callable) -> void:
+	if grinder == null:
+		return
+
+	list.add_child(_heading("Grinder"))
+	var current := _find_type(ModuleCatalog.Kind.GRINDER, grinder.model, func(type: int) -> Resource: return GrinderModel.load_type(type))
+	_add_picker(list, "Model", ModuleCatalog.Kind.GRINDER, current, false, func(type: int) -> void: grinder.model = GrinderModel.load_type(type), refresh)
 
 
 # Main engines and RCS each get one model for the whole set, like at the mechanic.

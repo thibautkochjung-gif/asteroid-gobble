@@ -6,6 +6,9 @@ extends Control
 # Each step fires once on the way down. It can fire again only after the fuel has climbed back
 # above it (an ice still, a fresh drop tank). Starting a run below a step fires it right away.
 # The same warning goes to the cockpit terminal, so it's still there once the banner is gone.
+# Dry tanks (MothershipDispatch.can_call_recovery): a red banner offering the recovery tug, its fee
+# and the loss of the cargo. It takes over from the steps and stays up for as long as the tug can be
+# called: it goes when the fuel comes back (an ice still), the tug is called, or the ship is lost.
 # Sits full screen in the HUD and draws itself; the banner never gets wider than the screen.
 
 const MARGIN: float = 12.0 # px kept clear on each side of the banner
@@ -20,6 +23,7 @@ const LINE_FONT: Font = preload("res://UI/Fonts/ibm_plex_mono_bold.ttf")
 
 @export var rooms: ShipRooms
 @export var soft_points: ShipSoftPoints # Optional: drop tanks count too
+@export var dispatch: MothershipDispatch # Optional: without it, no dry-tanks banner
 @export var steps: Array[float] = [0.5, 0.2, 0.1] # Highest first
 @export var titles: Array[String] = ["FUEL 50%", "FUEL 20%", "FUEL 10%"]
 @export var lines: Array[String] = [
@@ -32,11 +36,14 @@ const LINE_FONT: Font = preload("res://UI/Fonts/ibm_plex_mono_bold.ttf")
 @export var blink_time: float = 1.5 # s of blinking at the start
 @export var open_time: float = 0.18 # s for the banner to slam open
 @export var fade_time: float = 0.6
+@export var dry_title: String = "TANKS DRY"
+@export var dry_color: Color = Color(1.0, 0.12, 0.22)
 
 var _fired: Array[bool] = []
 var _warmup: int = WARMUP_FRAMES
 var _showing: int = -1 # Index in steps, -1: hidden
 var _time: float = 0.0
+var _is_dry: bool = false # The dry-tanks banner is up
 
 
 func _ready() -> void:
@@ -51,16 +58,34 @@ func _process(delta: float) -> void:
 		return
 
 	_check_fuel()
+	_check_dry()
 
-	if _showing < 0:
+	if _showing < 0 and not _is_dry:
 		return
 
 	_time += delta
 
-	if _time >= show_time:
+	if not _is_dry and _time >= show_time:
 		_showing = -1
 
 	queue_redraw()
+
+
+func _check_dry() -> void:
+	var is_dry := dispatch != null and dispatch.can_call_recovery()
+
+	if is_dry == _is_dry:
+		return
+
+	_is_dry = is_dry
+	_showing = -1
+	_time = 0.0
+	queue_redraw()
+
+
+func _get_dry_line() -> String:
+	var key := Cockpit.get_key_text(dispatch.call_action)
+	return "%s: call the recovery tug · %s · cargo lost" % [key, MenuSkin.format_credits(dispatch.get_recovery_fee())]
 
 
 func _check_fuel() -> void:
@@ -109,7 +134,7 @@ func _show(step: int) -> void:
 
 
 func _draw() -> void:
-	if _showing < 0:
+	if _showing < 0 and not _is_dry:
 		return
 
 	var scale_factor := minf(1.0, (size.x - MARGIN * 2.0) / DESIGN_WIDTH)
@@ -117,10 +142,16 @@ func _draw() -> void:
 	var height := DESIGN_HEIGHT * scale_factor
 	var opened := ease(clampf(_time / open_time, 0.0, 1.0), 0.4)
 	var width := full_width * lerpf(0.15, 1.0, opened)
-	var alpha := clampf(_time / open_time, 0.0, 1.0) * clampf((show_time - _time) / fade_time, 0.0, 1.0)
+	var alpha := clampf(_time / open_time, 0.0, 1.0)
+
+	if not _is_dry:
+		alpha *= clampf((show_time - _time) / fade_time, 0.0, 1.0)
+
 	var center := Vector2(size.x * 0.5, size.y * 0.28)
 	var band := Rect2(center - Vector2(width, height) * 0.5, Vector2(width, height)).abs()
-	var color := colors[_showing]
+	var color := dry_color if _is_dry else colors[_showing]
+	var title := dry_title if _is_dry else titles[_showing]
+	var line := _get_dry_line() if _is_dry else lines[_showing]
 	var lit := _time > blink_time or fmod(_time, 0.3) < 0.2 or Settings.reduce_flashing
 
 	draw_rect(band, Color(0.04, 0.04, 0.05, 0.88 * alpha))
@@ -140,9 +171,9 @@ func _draw() -> void:
 	var title_pos := Vector2(band.position.x, title_base)
 	var line_pos := Vector2(band.position.x, line_base)
 
-	draw_string_outline(TITLE_FONT, title_pos, titles[_showing], HORIZONTAL_ALIGNMENT_CENTER, band.size.x, title_size, roundi(6.0 * scale_factor), Color(0.0, 0.0, 0.0, alpha))
-	draw_string(TITLE_FONT, title_pos, titles[_showing], HORIZONTAL_ALIGNMENT_CENTER, band.size.x, title_size, Color(title_color, alpha))
-	draw_string(LINE_FONT, line_pos, lines[_showing], HORIZONTAL_ALIGNMENT_CENTER, band.size.x, line_size, Color(0.92, 0.9, 0.85, alpha))
+	draw_string_outline(TITLE_FONT, title_pos, title, HORIZONTAL_ALIGNMENT_CENTER, band.size.x, title_size, roundi(6.0 * scale_factor), Color(0.0, 0.0, 0.0, alpha))
+	draw_string(TITLE_FONT, title_pos, title, HORIZONTAL_ALIGNMENT_CENTER, band.size.x, title_size, Color(title_color, alpha))
+	draw_string(LINE_FONT, line_pos, line, HORIZONTAL_ALIGNMENT_CENTER, band.size.x, line_size, Color(0.92, 0.9, 0.85, alpha))
 
 
 # Black and colour diagonal stripes filling `rect`.

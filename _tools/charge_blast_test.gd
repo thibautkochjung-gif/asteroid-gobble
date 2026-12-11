@@ -61,7 +61,7 @@ func _run_case(charge_count: int) -> void:
 
 	var blast_at := rack._get_planted()[0].global_position
 	var started := Time.get_ticks_usec()
-	rack._on_hold_started()
+	rack.detonate() # Straight to the blast: the hold adds the signal beep first
 
 	if charge_count == 1:
 		await _shot("charge_explosion_a", blast_at, 3.0)

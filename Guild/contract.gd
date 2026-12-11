@@ -9,7 +9,10 @@ extends RefCounted
 #   Partial deliveries count and are kept between runs.
 # - Rush delivery: the same, all at once, by the end of the next run (`runs_left`).
 # - Speed trial: reach `target` m/s during a run.
-# - Survey: fully scan `target` rocks of at least `min_cells` cells during a run.
+# - Survey, two kinds. Giants (ore_id -1): fully scan `target` giants (Asteroid.is_giant) during a
+#   run. Ore (ore_id set): fully scan rocks of that ore holding `target` of its cells in all, during
+#   a run. A rock's cells count once fully scanned, all of them, seen or not: the guild reads the scan.
+#   Saves from before: a survey with min_cells becomes a one-giant survey.
 # - Specimen tow: dock with an uncut rock of at least `target` cells near the ship.
 # - Claim markers: dock with `target` beacons each left next to a different rock that holds ore.
 # - Core sample: dock with a chunk in a specimen room holding at least `target` seen cells of
@@ -31,9 +34,8 @@ const TYPE_NAMES: Dictionary[Type, String] = {
 }
 
 var type: Type = Type.DELIVERY
-var ore_id: int = -1 # Deliveries and core samples
-var target: float = 0.0 # Units, m/s, rocks, cells or beacons, depending on the type
-var min_cells: int = 0 # Survey: the smallest rock that counts
+var ore_id: int = -1 # Deliveries, core samples and ore surveys
+var target: float = 0.0 # Units, m/s, giants, cells or beacons, depending on the type
 var reward: int = 0
 var runs_left: int = -1 # Rush delivery: runs before it expires. -1 = no limit
 var progress: float = 0.0
@@ -41,6 +43,10 @@ var progress: float = 0.0
 
 func is_delivery() -> bool:
 	return type == Type.DELIVERY or type == Type.RUSH_DELIVERY
+
+
+func is_giant_survey() -> bool:
+	return type == Type.SURVEY and ore_id < 0
 
 
 func is_done() -> bool:
@@ -60,7 +66,10 @@ func get_goal_text() -> String:
 		Type.SPEED_TRIAL:
 			return "Reach %d m/s during a run" % roundi(target)
 		Type.SURVEY:
-			return "Fully scan %d rocks of %d+ cells in one run" % [roundi(target), min_cells]
+			if is_giant_survey():
+				return "Fully scan %d giant rock%s in one run" % [roundi(target), "" if roundi(target) == 1 else "s"]
+
+			return "Scan %d %s cells in one run: fully scan rocks of that ore" % [roundi(target), _ore_name()]
 		Type.SPECIMEN_TOW:
 			return "Dock with an uncut rock of %d+ cells next to your ship" % roundi(target)
 		Type.CLAIM_MARKERS:
@@ -94,7 +103,10 @@ func get_progress_text() -> String:
 		Type.SPEED_TRIAL:
 			return "%d/%d m/s" % [floori(progress), roundi(target)]
 		Type.SURVEY:
-			return "%d/%d rocks" % [floori(progress), roundi(target)]
+			if is_giant_survey():
+				return "%d/%d giants" % [floori(progress), roundi(target)]
+
+			return "%d/%d %s cells" % [floori(progress), roundi(target), _ore_name()]
 		Type.SPECIMEN_TOW:
 			return "%d/%d cells nearby" % [floori(progress), roundi(target)]
 		Type.CLAIM_MARKERS:
@@ -110,7 +122,6 @@ func to_dict() -> Dictionary:
 		"type": type,
 		"ore_id": ore_id,
 		"target": target,
-		"min_cells": min_cells,
 		"reward": reward,
 		"runs_left": runs_left,
 		"progress": progress,
@@ -122,10 +133,15 @@ static func from_dict(data: Dictionary) -> Contract:
 	contract.type = int(data.get("type", 0)) as Type
 	contract.ore_id = int(data.get("ore_id", -1))
 	contract.target = float(data.get("target", 0.0))
-	contract.min_cells = int(data.get("min_cells", 0))
 	contract.reward = int(data.get("reward", 0))
 	contract.runs_left = int(data.get("runs_left", -1))
 	contract.progress = float(data.get("progress", 0.0))
+
+	if contract.type == Type.SURVEY and int(data.get("min_cells", 0)) > 0: # The old "scan N rocks of M+ cells"
+		contract.ore_id = -1
+		contract.target = 1.0
+		contract.progress = 0.0
+
 	return contract
 
 

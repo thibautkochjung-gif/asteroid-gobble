@@ -10,6 +10,17 @@ extends Room
 #   One sample per contract: once a stored chunk fills a contract, the next ones go to the grinder.
 #   At docking the guild takes the sample (hand_in_samples); a sample no contract took is credited
 #   as the ore in it, like raw cells (get_ore_value).
+# - wreck sections: a chunk of a wreck with some of a module in it (WreckSalvage.has_module_cells),
+#   named after its biggest module (WreckSalvage.describe_section). At docking its modules go home
+#   (WreckSalvage.extract_modules, GameState._receive_salvaged_modules): whole ones to the spares,
+#   whole thrusters to the salvage locker, broken ones taken apart for their parts (to storage).
+#   The rest of the piece (frame salvage, plating)
+#   counts as ore aboard (get_ore_value).
+#   No room for it here: the grinder may grind it (its triage decides), with the usual loss, unless
+#   it holds a whole module and the ship keeps whole modules (ShipRooms.keeps_whole_modules).
+# In a vitrine (is_vitrine, the Curator's glass leaves): drawn as a glass case, no walls, the
+# specimens seen through violet glass. A wreck section holding a wreck's data core
+# (DataCore.holds_core) is read as it comes in: the player gets a lead to another wreck.
 # Chunks are stored as they are, rock included, packed on the room's floor (a grid of cells): each
 # goes to the first spot from the top-left corner where its shape fits, turned by quarter turns if
 # that helps (the turn closest to how it came in is tried first). A chunk that fits nowhere stays
@@ -32,6 +43,9 @@ const FIT_CACHE_SIZE: int = 64
 @export_group("Visuals")
 @export var shelf_color: Color = Color(0.2, 0.2, 0.24)
 @export var glass_color: Color = Color(0.55, 0.7, 0.8, 0.25)
+@export var vitrine_glass_color: Color = Color("1c1628")
+@export var vitrine_tint_color: Color = Color(0.43, 0.35, 0.55, 0.28)
+@export var vitrine_glint_color: Color = Color(0.43, 0.35, 0.55, 0.45)
 
 # { "data": rock dict, "cells": all its cells, "gem": main gem id (-1: a sample), "gem_cells": its gem
 #   cells, "stones": Array[Vector2i] one per stone (x gem id, y cells: twins are two stones), "seen": { ore id: seen cells }, "ore": { ore id: units it sells for as raw cells },
@@ -92,6 +106,16 @@ func get_stones() -> Array[Vector2i]:
 
 
 # "Ruby 14 (star)", "Tanzanite 6 + 3": the stones of a specimen, for messages and the hold tab.
+# "Drill 72%, Fuel tank (broken)": what a wreck piece brings home.
+static func _describe_modules(modules: Array[Dictionary]) -> String:
+	var words := PackedStringArray()
+
+	for module in modules:
+		words.append("%s %d%%" % [module.name, roundi(float(module.condition) * 100.0)] if module.complete else "%s (broken)" % module.name)
+
+	return ", ".join(words) if not words.is_empty() else "wreck plating"
+
+
 static func describe_stones(stones: Array[Vector2i]) -> String:
 	if stones.is_empty():
 		return ""
@@ -117,7 +141,8 @@ func get_best_sample(ore_id: int) -> int:
 	return best
 
 
-# Ore in the samples (not the stones), as raw cells would sell. CellMaterials.Id -> units.
+# Ore in the samples (not the stones, not the wreck sections), as raw cells would sell.
+# CellMaterials.Id -> units.
 func get_ore_value() -> Dictionary[int, float]:
 	var value: Dictionary[int, float] = {}
 
@@ -172,6 +197,21 @@ func get_sample_contract(chunk: Asteroid) -> Contract:
 	return null
 
 
+# The wreck modules stored here, for the station (WreckSalvage.list_modules entries).
+func get_salvaged_modules() -> Array[Dictionary]:
+	var modules: Array[Dictionary] = []
+
+	for specimen in specimens:
+		for module: Dictionary in specimen.get("modules", []):
+			modules.append(module.duplicate(true))
+
+	return modules
+
+
+static func is_wreck_section(chunk: Asteroid) -> bool:
+	return WreckSalvage.has_module_cells(chunk)
+
+
 static func count_seen(chunk: Asteroid, ore_id: int) -> int:
 	var count := 0
 
@@ -194,7 +234,7 @@ func fits_chunk(chunk: Asteroid) -> bool:
 	if chunk.cells.size() > get_capacity_cells():
 		return false
 
-	if not chunk.has_gem_cells() and get_sample_contract(chunk) == null:
+	if not chunk.has_gem_cells() and get_sample_contract(chunk) == null and not is_wreck_section(chunk):
 		return false
 
 	return not _get_cached_placement(chunk, false).is_empty()
@@ -216,6 +256,7 @@ func receive_chunk(chunk: Asteroid) -> bool:
 		return false
 
 	var sample := get_sample_contract(chunk) # Before storing: once stored, it fills the contract
+	var core_text := DataCore.read(chunk) if is_vitrine and DataCore.holds_core(chunk) else "" # Before the chunk is freed
 	var data := FieldChanges.rock_to_dict(chunk, ship_rooms.ship, Vector3.ZERO)
 	data.id = -1 # Back in space later, it's a chunk like any other, not a field rock
 	var seen := {}
@@ -227,11 +268,21 @@ func receive_chunk(chunk: Asteroid) -> bool:
 		if chunk.revealed_ore.has(cell):
 			seen[id] = seen.get(id, 0) + 1
 
+		if chunk.salvage != null:
+			continue # Valued as a whole below
+
 		var counts_as := id if CellMaterials.is_ore(id) else chunk.ore_type
 		var units := 1.0 if CellMaterials.is_ore(id) else ROCK_TRACE_YIELD
 
 		if not CellMaterials.is_gem(id):
 			ore[counts_as] = ore.get(counts_as, 0.0) + units
+
+	var modules: Array[Dictionary] = []
+
+	if chunk.salvage != null: # Its modules go home as modules, the rest as ore
+		var extracted := chunk.salvage.extract_modules(chunk, ROCK_TRACE_YIELD)
+		modules.assign(extracted.modules)
+		ore = extracted.rest
 
 	var placed: Dictionary[Vector2i, int] = {}
 
@@ -242,6 +293,11 @@ func receive_chunk(chunk: Asteroid) -> bool:
 	var gem := chunk.get_main_gem() if chunk.has_gem_cells() else -1
 	var stones := chunk.get_gem_stones()
 	var specimen := { "data": data, "cells": chunk.cells.size(), "gem": gem, "gem_cells": chunk.get_gem_cell_count(), "stones": stones, "seen": seen, "ore": ore, "placed": placed, "arrived": false }
+
+	if chunk.salvage != null and gem < 0:
+		var section := chunk.salvage.describe_section(chunk)
+		specimen.module = { "name": section.name, "intact": section.intact } # For the hold tab
+		specimen.modules = modules
 	specimens.append(specimen)
 	_carry_in(chunk, placement, specimen)
 	chunk.remove_from_group(Asteroid.GROUP) # No more laser hits or second capture this frame
@@ -252,6 +308,11 @@ func receive_chunk(chunk: Asteroid) -> bool:
 		message.emit("Specimen in: " + describe_stones(stones).to_lower())
 	elif sample != null:
 		message.emit("Sample kept: %s contract" % CellMaterials.get_material(sample.ore_id).display_name.to_lower())
+	elif specimen.has("module"):
+		message.emit("Kept: %s" % _describe_modules(modules))
+
+	if not core_text.is_empty():
+		message.emit(core_text)
 
 	return true
 
@@ -438,9 +499,28 @@ static func _turn_shape(chunk_cells: Array, turns: int) -> Dictionary:
 
 
 # The stored chunks on their shelf, as they came in, behind glass. Gems glint now and then.
+# A vitrine has no walls: the hull's gilt frame is around it.
+func _draw_shell() -> void:
+	if not is_vitrine:
+		super()
+		return
+
+	draw_rect(get_room_rect(), vitrine_glass_color)
+
+
 func _draw_contents() -> void:
+	if is_vitrine:
+		_draw_vitrine_contents()
+		return
+
 	var inner := get_inner_rect().grow(-TEXEL)
 	draw_rect(inner, shelf_color)
+	_draw_specimens()
+	draw_rect(inner, glass_color)
+
+
+# The stored chunks on the floor, the gems glinting now and then.
+func _draw_specimens() -> void:
 	var origin := _get_floor_origin()
 	var time := Time.get_ticks_msec() / 1000.0
 
@@ -457,4 +537,20 @@ func _draw_contents() -> void:
 
 			draw_rect(Rect2(origin + Vector2(floor_cell) * cell_size, Vector2.ONE * cell_size), color)
 
-	draw_rect(inner, glass_color)
+
+# The specimens on dark glass, under a violet tint, with the same diagonal glints as the hull's glass.
+func _draw_vitrine_contents() -> void:
+	var rect := get_room_rect()
+	_draw_specimens()
+	draw_rect(rect, vitrine_tint_color)
+	var x := rect.position.x - rect.size.y
+
+	while x < rect.end.x:
+		for i in int(rect.size.y / TEXEL):
+			var at := Vector2(x + i * TEXEL, rect.end.y - (i + 1) * TEXEL)
+
+			if rect.has_point(at):
+				draw_rect(Rect2(at, Vector2.ONE * TEXEL), vitrine_glint_color)
+
+		x += 70.0
+

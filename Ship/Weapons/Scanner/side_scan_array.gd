@@ -112,6 +112,8 @@ func _scan_ray(rocks: Array[Asteroid], from: Vector2, to: Vector2) -> void:
 		else:
 			rock.add_heat(crossed)
 
+		Scanner.mark_full_find(rock, full_coverage)
+
 		if rock.scan_found_ore:
 			readout_rocks[rock] = readout_linger
 

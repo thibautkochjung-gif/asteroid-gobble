@@ -13,6 +13,7 @@ func refresh() -> void:
 	clear()
 
 	var left := add_column()
+	_add_contacts(left)
 	_add_mothership(left)
 	_add_insurance(left)
 	_add_factories(left)
@@ -44,6 +45,17 @@ func _add_mothership(column: VBoxContainer) -> void:
 	card.body.add_child(call_button)
 	card.body.add_child(make_line("Pickup fee", MenuSkin.format_credits(dispatch.call_fee), style.accent))
 
+	# Dry tanks: the recovery tug. The button is explicit about the cargo, so no prompt here.
+	if dispatch.is_stranded:
+		var recovery_button := Button.new()
+		recovery_button.theme_type_variation = &"MenuBig"
+		recovery_button.text = style.shout("Call the recovery tug")
+		recovery_button.disabled = not dispatch.can_call_recovery()
+		recovery_button.focus_mode = Control.FOCUS_NONE
+		recovery_button.pressed.connect(_on_recovery_pressed)
+		card.body.add_child(recovery_button)
+		card.body.add_child(make_line("Recovery fee, cargo lost", MenuSkin.format_credits(dispatch.get_recovery_fee()), style.bad))
+
 	var stats := HBoxContainer.new()
 	stats.add_theme_constant_override("separation", 10)
 	var distance := "-"
@@ -58,6 +70,30 @@ func _add_mothership(column: VBoxContainer) -> void:
 	stats.add_child(_make_stat("Waits", time_left))
 	stats.add_child(_make_stat("Status", status.text))
 	card.body.add_child(stats)
+
+
+# Other pilots on the channel (CommsChannel): who, what they last said, whether they wait for an
+# answer. Answering happens in flight, on the comms panel: this menu pauses the game.
+func _add_contacts(column: VBoxContainer) -> void:
+	var comms := CommsChannel.find(menu.get_tree())
+
+	if comms == null or comms.contacts.is_empty():
+		return
+
+	var card := add_card(column)
+	var key := Cockpit.get_key_text(CommsPanel.ACTION)
+	var tip := "Other pilots talking to you. Close this menu and press %s to answer them: the radio doesn't wait for a paused game." % key
+	card.body.add_child(style.make_heading_row("On the channel", tip))
+
+	for contact in comms.contacts:
+		var state := "Hostile" if contact.is_hostile else "Waits for an answer" if not contact.replies.is_empty() else "Talking"
+		var color := style.bad if contact.is_hostile else style.warn if not contact.replies.is_empty() else style.accent
+		card.body.add_child(make_line(contact.callsign, state, color))
+
+		if not contact.lines.is_empty():
+			var last := style.make_label(contact.lines[contact.lines.size() - 1], &"MenuSmall")
+			last.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			card.body.add_child(last)
 
 
 func _get_status(dispatch: MothershipDispatch, pickup: Mothership) -> Dictionary:
@@ -86,6 +122,11 @@ func _make_stat(title: String, value: String) -> MenuCard:
 
 func _on_call_pressed() -> void:
 	menu.dispatch.call_pickup()
+	refresh()
+
+
+func _on_recovery_pressed() -> void:
+	menu.dispatch.call_recovery()
 	refresh()
 
 

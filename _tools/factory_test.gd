@@ -9,9 +9,9 @@ const BACKUP_PATH: String = "user://save_factory_test_backup.json"
 
 
 func _ready() -> void:
-	DirAccess.copy_absolute(ProjectSettings.globalize_path(GameState.SAVE_PATH), ProjectSettings.globalize_path(BACKUP_PATH))
+	DirAccess.copy_absolute(ProjectSettings.globalize_path(GameState.get_save_path()), ProjectSettings.globalize_path(BACKUP_PATH))
 	_run_checks()
-	DirAccess.copy_absolute(ProjectSettings.globalize_path(BACKUP_PATH), ProjectSettings.globalize_path(GameState.SAVE_PATH))
+	DirAccess.copy_absolute(ProjectSettings.globalize_path(BACKUP_PATH), ProjectSettings.globalize_path(GameState.get_save_path()))
 	print("FACTORY TEST: save restored")
 	_show_panel()
 

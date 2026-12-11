@@ -12,6 +12,7 @@ const WARP_PLUME_GROWTH: float = 2.5 # Plume length × (1 + this) at full spool
 const STREAK_LENGTH: float = 9000.0 # px, the longest the streak behind the train gets
 const STREAK_LINES: Array[float] = [-470.0, -300.0, -140.0, 0.0, 140.0, 300.0, 470.0] # y of the thin streaks
 
+var model: Mothership # The train to draw. Null: the parent. The loading screen (DropLoader) sets a stand-in that isn't in the world
 var _time: float = 0.0
 
 
@@ -21,7 +22,7 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	var train := get_parent() as Mothership
+	var train := _get_train()
 
 	if train == null:
 		return
@@ -30,6 +31,14 @@ func _draw() -> void:
 	_draw_plumes(train.warp_glow)
 	_draw_emitters()
 	_draw_slot_lights(train)
+
+
+# The train to draw: the model if one is set, else the parent.
+func _get_train() -> Mothership:
+	if model != null:
+		return model
+
+	return get_parent() as Mothership
 
 
 func _draw_plumes(glow: float) -> void:

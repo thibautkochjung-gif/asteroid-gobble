@@ -50,9 +50,13 @@ const SECTIONS := [
 	] },
 	{ "name": "Ship", "actions": [
 		[&"call_mothership", "Call mothership"],
+		[&"comms", "Comms (open, answer with 1-4)"],
 		[&"ship_menu", "Ship menu"],
 		[&"map", "Map"],
 		[&"toggle_balance_view", "Balance view"],
+	] },
+	{ "name": "General", "actions": [
+		[&"feedback", "Send feedback"],
 	] },
 ]
 

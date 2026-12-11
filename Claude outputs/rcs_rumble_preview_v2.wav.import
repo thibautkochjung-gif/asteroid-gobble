@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://dyeibqy8mneb8"
+path="res://.godot/imported/rcs_rumble_preview_v2.wav-de5b7a6a7334de11ef8595bec7583d66.sample"
+
+[deps]
+
+source_file="res://Claude outputs/rcs_rumble_preview_v2.wav"
+dest_files=["res://.godot/imported/rcs_rumble_preview_v2.wav-de5b7a6a7334de11ef8595bec7583d66.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

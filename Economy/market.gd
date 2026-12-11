@@ -266,7 +266,8 @@ func _start_swing(ore_id: int, run: int) -> Dictionary:
 	}
 	swings[ore_id] = swing
 
-	if run >= 0 and _rng.randf() < ECONOMY.rumour_chance:
+	# Edition.is_traded: the demo hears nothing about gas or salvage, which it doesn't have
+	if run >= 0 and Edition.is_traded(ore_id) and _rng.randf() < ECONOMY.rumour_chance:
 		var rumours := SURGE_RUMOURS if is_surge else SLUMP_RUMOURS
 		var ore_name := CellMaterials.get_material(ore_id).display_name.to_lower()
 		_add_news(run, rumours[_rng.randi() % rumours.size()] % ore_name)

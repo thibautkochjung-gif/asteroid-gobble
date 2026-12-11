@@ -14,6 +14,7 @@ extends Control
 # (survey_contours.gdshader), the Overlay child the route, the pin and the legends.
 
 signal point_picked(km: Vector2)
+signal clicked # The player clicked a point (point_picked also comes from pick() in code)
 
 const STATION_KM: float = 4.0 # Width of the station's strip, left of depth 0
 const RULER_HEIGHT: float = 20.0 # px, depth labels along the top
@@ -138,6 +139,7 @@ func _gui_input(event: InputEvent) -> void:
 		MOUSE_BUTTON_LEFT:
 			if button.pressed:
 				pick(px_to_km(button.position))
+				clicked.emit()
 				accept_event()
 		MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE:
 			_is_panning = button.pressed
@@ -241,7 +243,7 @@ func _apply_view() -> void:
 
 func _clamp_to_belt(km: Vector2) -> Vector2:
 	var half := _belt.width_km * 0.5
-	return Vector2(clampf(km.x, 0.5, _belt.depth_km), clampf(km.y, -half, half))
+	return Vector2(clampf(km.x, 0.5, Edition.get_max_depth_km(_belt)), clampf(km.y, -half, half))
 
 
 # --- Survey
@@ -368,6 +370,7 @@ func _draw_overlay() -> void:
 
 	_draw_route()
 	_draw_leads()
+	_draw_locked_depths()
 
 	if _has_hover:
 		_draw_hover()
@@ -377,6 +380,24 @@ func _draw_overlay() -> void:
 
 	_draw_legends()
 	_draw_tag("WHEEL: ZOOM · RIGHT-DRAG: SCROLL", size - Vector2(230.0, 26.0))
+
+
+# The demo's belt ends early: what lies deeper is shaded and can't be picked.
+func _draw_locked_depths() -> void:
+	var max_depth := Edition.get_max_depth_km(_belt)
+
+	if max_depth >= _belt.depth_km:
+		return
+
+	var top_left := km_to_px(Vector2(max_depth, -_belt.width_km * 0.5))
+	var bottom_right := km_to_px(Vector2(_belt.depth_km, _belt.width_km * 0.5))
+	_overlay.draw_rect(Rect2(top_left, bottom_right - top_left), Color(BACKGROUND, 0.8))
+	_overlay.draw_line(top_left, Vector2(top_left.x, bottom_right.y), HubStyle.DIM, 2.0)
+
+	if top_left.x > size.x - 40.0:
+		return # Its edge is off to the right: no tag, it would land on something else
+
+	_draw_tag("DEEPER BELT · FULL GAME", Vector2(top_left.x + 10.0, (top_left.y + bottom_right.y) * 0.5))
 
 
 func _draw_station() -> void:
@@ -495,7 +516,7 @@ func _draw_leads() -> void:
 		_overlay.draw_polyline(diamond, CockpitPalette.OUTLINE, 5.0)
 		_overlay.draw_polyline(diamond, HubStyle.WARN, 2.5) # Bought tips: amber, apart from the drop point
 		_overlay.draw_circle(at, 2.5, HubStyle.WARN)
-		var ore := CellMaterials.get_material(lead.get_find()).display_name.to_upper()
+		var ore := "WRECK" if lead.is_wreck_tip() else CellMaterials.get_material(lead.get_find()).display_name.to_upper()
 		_draw_tag("TIP: %s · %d RUN%s" % [ore, runs_left, "S" if runs_left > 1 else ""], at + Vector2(-40.0, 14.0))
 
 

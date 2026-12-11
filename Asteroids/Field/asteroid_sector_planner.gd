@@ -21,10 +21,18 @@ extends RefCounted
 # richer areas roll more ore clusters and more lone ore-bearing rocks. Without a belt (null),
 # the profile's values apply as they are.
 
+const PEBBLE_MAX_RADIUS: float = 8.0 # Cells. Rocks this small or smaller may carry a speck of ore (_roll_pebble_ore)
+const PEBBLE_SHALLOW_CHANCE: float = 0.3 # Of those, the share with a speck at the station's lane...
+const PEBBLE_DEEP_CHANCE: float = 0.08 # ...and at the belt's far edge
 const REACH_SECTORS: int = 2 # Sectors looked at on each side. Holds as long as a formation reaches less than one sector
 const PLACEMENT_TRIES: int = 8 # Spots tried for a formation's rock before it settles on one that overlaps
 const MAX_VALUABLE_CHANCE: float = 0.95 # Deep and rich: some rocks still hold no ore
 const FORCED_MAIN_SHARE: float = 0.85 # Forced ores (a tip): share of the ore-bearing rocks that hold the first one
+# A giant's heart (_add_heart): always worth more than the area usually gives.
+const HEART_DEPTH_BONUS_KM: float = 80.0 # Its ore, gem and gas are drawn from what the belt holds this much deeper
+const HEART_ORE_CHANCE: float = 0.6
+const HEART_GEM_CHANCE: float = 0.25 # The rest: gas
+const NO_BELT_HEART_SIZE: float = 2.0 # Fields without a belt (tests): gem and gas hearts × this
 
 var profile: AsteroidFieldProfile
 var world_seed: int = 1
@@ -50,9 +58,18 @@ class Spec:
 	var linear_velocity := Vector2.ZERO
 	var angular_velocity: float = 0.0
 	var gem_chance: float = 0.0 # From the depth. The roll itself is the blueprint's (AsteroidBlueprint._place_gems)
+	var ice_chance: float = AsteroidBlueprint.ICE_CHANCE # Lower deeper, so ice per sector stays the same (BeltSettings.get_ice_factor)
 	var gem_size_scale: float = 1.0
 	var ruby_share: float = 0.0
+	var gas_chance: float = 0.0 # The roll is the blueprint's (AsteroidBlueprint._place_gas_pockets)
+	var gas_size_scale: float = 1.0
+	var helium_share: float = 0.0
+	var vitriol_share: float = 0.0
 	var fleck_type: int = -1 # Spall: flecks of a giant's ore on this small neighbour. -1: none
+	var pebble_ore_cells: int = 0 # A small rock's few cells of ore_type (_roll_pebble_ore). 0: none
+	var heart_kind: int = AsteroidBlueprint.Heart.NONE # Giants only: the find at the centre (_add_heart)
+	var heart_material: int = -1
+	var heart_size_scale: float = 1.0
 
 	# Bigger rocks win. Same size: the id decides, so every sector agrees.
 	func outranks(other: Spec) -> bool:
@@ -99,8 +116,7 @@ func plan_sector(sector: Vector2i) -> Array[Spec]:
 		var pin_sector := get_sector(pin.center)
 
 		if absi(pin_sector.x - sector.x) <= REACH_SECTORS and absi(pin_sector.y - sector.y) <= REACH_SECTORS:
-			var key := Vector3i(-2000000, pin.key_id, 0) if pin.key_id >= 0 else Vector3i(-1000000, i, 0)
-			nearby.append_array(_spawn_formation(pin.formation, pin.center, pin.formation_seed, key, pin.ores))
+			nearby.append_array(plan_pin(i))
 
 	var rect := get_sector_rect(sector)
 	var neighbours: Array[Spec] = []
@@ -124,6 +140,14 @@ func plan_sector(sector: Vector2i) -> Array[Spec]:
 			kept.append(spec)
 
 	return kept
+
+
+# The rocks pinned formation `index` puts in the field, before plan_sector() weeds out the ones
+# crowded out by others. With a core (a giant), the core comes first.
+func plan_pin(index: int) -> Array[Spec]:
+	var pin := pinned[index]
+	var key := Vector3i(-2000000, pin.key_id, 0) if pin.key_id >= 0 else Vector3i(-1000000, index, 0)
+	return _spawn_formation(pin.formation, pin.center, pin.formation_seed, key, pin.ores)
 
 
 func _is_crowded_out(spec: Spec, others: Array[Spec]) -> bool:
@@ -199,6 +223,7 @@ func _spawn_formation(formation: AsteroidFormation, center: Vector2, formation_s
 	if formation.has_core():
 		var core_radius := rng.randf_range(formation.min_core_radius, formation.max_core_radius)
 		var core := _make_spec(rng, center, core_radius, hash(Vector4i(key.x, key.y, key.z, -1)), formation, ores, drift, is_forced, 0.0)
+		_add_heart(core, is_forced)
 		specs.append(core)
 		inner = core.bound
 		fleck = _get_spall(core)
@@ -241,15 +266,92 @@ func _spawn_formation(formation: AsteroidFormation, center: Vector2, formation_s
 # What a giant's small neighbours show flecks of: its ore if it holds some and that ore spalls, else
 # its ice if it has some. -1: nothing.
 func _get_spall(core: Spec) -> int:
-	if core.ore_ratio > 0.0 and OreTraits.has_spall(core.ore_type):
+	var holds_ore := core.ore_ratio > 0.0 or core.heart_kind == AsteroidBlueprint.Heart.ORE
+
+	if holds_ore and OreTraits.has_spall(core.ore_type):
 		return core.ore_type
 
 	var ice := CellMaterials.Id.WATER_ICE
 
-	if OreTraits.has_spall(ice) and AsteroidBlueprint.rolls_ice(core.generation_seed, core.radius_in_cells, AsteroidBlueprint.ICE_CHANCE):
+	if OreTraits.has_spall(ice) and AsteroidBlueprint.rolls_ice(core.generation_seed, core.radius_in_cells, core.ice_chance):
 		return ice
 
 	return -1
+
+
+# A giant always holds something worth more than the area usually gives, at its centre: a big lump of
+# ore (most often), a big stone or a big gas pocket, drawn from the belt HEART_DEPTH_BONUS_KM deeper.
+# An ore heart becomes the giant's ore_type (one ore per rock): its clusters and the traces in its rock
+# follow it. A tip's giant (is_forced) keeps the tip's ore.
+# Rolled on the rock's own seed, so it moves no other roll in the sector.
+func _add_heart(core: Spec, is_forced: bool) -> void:
+	var heart_rng := RandomNumberGenerator.new()
+	heart_rng.seed = hash([core.generation_seed, "heart"])
+	var depth := get_depth(core.position)
+	var deeper := depth + HEART_DEPTH_BONUS_KM
+	var roll := heart_rng.randf()
+
+	if not Edition.has_feature(Edition.Feature.GAS):
+		roll *= HEART_ORE_CHANCE + HEART_GEM_CHANCE # No gas in this edition: ore and gems share the whole roll
+
+	if roll < HEART_ORE_CHANCE:
+		core.heart_kind = AsteroidBlueprint.Heart.ORE
+
+		if not is_forced:
+			core.ore_type = _pick_heart_ore(heart_rng, depth, deeper)
+
+		core.heart_material = core.ore_type
+	elif roll < HEART_ORE_CHANCE + HEART_GEM_CHANCE:
+		core.heart_kind = AsteroidBlueprint.Heart.GEM
+		var ruby_share := belt.settings.get_ruby_share(deeper) if belt != null else 0.0
+		ruby_share = minf(ruby_share * OreTraits.GIANT_RUBY_FACTOR, 1.0)
+		core.heart_material = CellMaterials.Id.RUBY if heart_rng.randf() < ruby_share else CellMaterials.Id.TANZANITE
+		core.heart_size_scale = belt.settings.get_gem_size_factor(deeper) if belt != null else NO_BELT_HEART_SIZE
+	else:
+		core.heart_kind = AsteroidBlueprint.Heart.GAS
+		var vitriol_share := belt.settings.get_vitriol_share(deeper) if belt != null else 0.0
+		core.heart_material = CellMaterials.Id.VITRIOL if heart_rng.randf() < vitriol_share else CellMaterials.Id.HELIUM_3 # Never methane: too cheap
+		core.heart_size_scale = belt.settings.get_gas_size_factor(deeper) if belt != null else NO_BELT_HEART_SIZE
+
+
+# A valuable ore worth more than an average ore-bearing rock at `depth`, weighted by the mix at
+# `deeper`. When none of those can be found there, the dearest ore that can.
+func _pick_heart_ore(rng: RandomNumberGenerator, depth: float, deeper: float) -> int:
+	var usual := _get_usual_ore_value(depth)
+	var dearer: Array[int] = []
+
+	for ore in CellMaterials.VALUABLE_ORES:
+		if CellMaterials.get_material(ore).value > usual:
+			dearer.append(ore)
+
+	var picked := _pick_ore(rng, dearer, deeper)
+
+	if picked >= 0:
+		return picked
+
+	var best := -1
+
+	for ore in CellMaterials.VALUABLE_ORES:
+		if _get_base_weight(ore, deeper) <= 0.0:
+			continue
+
+		if best < 0 or CellMaterials.get_material(ore).value > CellMaterials.get_material(best).value:
+			best = ore
+
+	return best if best >= 0 else CellMaterials.Id.PLATINUM
+
+
+# The value of one ore cell at this depth, averaged over the ore mix found there.
+func _get_usual_ore_value(depth: float) -> float:
+	var total := 0.0
+	var value := 0.0
+
+	for ore in CellMaterials.VALUABLE_ORES:
+		var weight := _get_base_weight(ore, depth)
+		total += weight
+		value += weight * CellMaterials.get_material(ore).value
+
+	return value / total if total > 0.0 else 0.0
 
 
 func _overlaps_any(position: Vector2, bound: float, specs: Array[Spec]) -> bool:
@@ -309,6 +411,13 @@ func _make_spec(rng: RandomNumberGenerator, position: Vector2, radius: float, id
 		if valuable:
 			spec.ore_ratio = rng.randf_range(formation.min_ore_ratio, formation.max_ore_ratio) * ratio_factor
 
+	if not valuable:
+		spec.pebble_ore_cells = _roll_pebble_ore(spec, depth)
+
+	# Ice: odds only, like the gems. The roll is the blueprint's (AsteroidBlueprint._place_ice_veins).
+	if belt != null:
+		spec.ice_chance = AsteroidBlueprint.ICE_CHANCE * belt.settings.get_ice_factor(depth)
+
 	# Gems: no roll here (it would shift every roll after it), only the odds for the blueprint.
 	if belt != null:
 		spec.gem_chance = belt.settings.get_gem_chance(depth)
@@ -316,6 +425,18 @@ func _make_spec(rng: RandomNumberGenerator, position: Vector2, radius: float, id
 		spec.ruby_share = belt.settings.get_ruby_share(depth)
 	else:
 		spec.gem_chance = profile.gem_chance
+
+	# Gas: odds only, the roll is the blueprint's, on a generator of its own.
+	if belt != null:
+		spec.gas_chance = belt.settings.gas_chance if Edition.has_feature(Edition.Feature.GAS) else 0.0
+		spec.gas_size_scale = belt.settings.get_gas_size_factor(depth)
+		spec.helium_share = belt.settings.get_helium_share(depth)
+		spec.vitriol_share = belt.settings.get_vitriol_share(depth)
+	else:
+		spec.gas_chance = profile.gas_chance if Edition.has_feature(Edition.Feature.GAS) else 0.0
+		spec.gas_size_scale = profile.gas_size_scale
+		spec.helium_share = profile.helium_share
+		spec.vitriol_share = profile.vitriol_share
 
 	# Gem traits: a rock carrying a gem's host ore holds that gem more often, and rubies grow in giants.
 	if spec.ore_ratio > 0.0:
@@ -350,6 +471,23 @@ func _make_spec(rng: RandomNumberGenerator, position: Vector2, radius: float, id
 	spin_roll.seed = hash(spec.generation_seed)
 	spec.angular_velocity = spin if spin_roll.randf() < profile.spinning_chance else 0.0
 	return spec
+
+
+# Small rocks often carry a speck of ore: 1 to 3 cells of their ore type, on the surface where
+# it shows. More often near the station's lane than deep in the belt. Rolled on the rock's own
+# seed, so it moves no other roll in the sector. Only for rocks without real ore.
+func _roll_pebble_ore(spec: Spec, depth: float) -> int:
+	if spec.radius_in_cells > PEBBLE_MAX_RADIUS:
+		return 0
+
+	var depth_ratio := belt.settings.get_depth_ratio(depth) if belt != null else 0.0
+	var pebble_rng := RandomNumberGenerator.new()
+	pebble_rng.seed = hash([spec.generation_seed, "pebble ore"])
+
+	if pebble_rng.randf() >= lerpf(PEBBLE_SHALLOW_CHANCE, PEBBLE_DEEP_CHANCE, depth_ratio):
+		return 0
+
+	return pebble_rng.randi_range(1, 3)
 
 
 # The formation's shared ores: distinct, the common ones (at this depth) more likely. Empty if it

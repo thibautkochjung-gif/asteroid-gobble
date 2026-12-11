@@ -5,6 +5,8 @@ extends Control
 # - Bottom strip, left to right: the speed tape (it scrolls, the caret stays in the middle), the
 #   spin tape (fixed, the caret moves), the magazine belt with the active hardpoint pair under it,
 #   the soft point keys, fuel and cargo.
+# - Left, under the radar: damage control. The hull's bar, then the worn parts, worst first. When
+#   they don't all fit, the last line counts the rest.
 # - Top: the status boxes on the left, the warnings in the middle. The radio log (a RichTextLabel)
 #   and the guild contracts sit on the right; the radar (HudRadar) on the left edge, framed here.
 # Everything is laid out from the edges and from fractions of the width, so a wide screen spreads
@@ -34,6 +36,10 @@ const STATUS_GAP: float = 6.0
 const RADAR_RADIUS: float = 72.0
 const RADAR_LEFT: float = 26.0 # From the screen's left edge to the scope's rim
 const RADAR_HEIGHT: float = 0.42 # The scope's centre, as a fraction of the height
+const DAMAGE_GAP: float = 22.0 # From the scope's rim to the damage control block
+const DAMAGE_WIDTH: float = 184.0
+const DAMAGE_ROW: float = 14.0
+const HULL_SEGMENTS: int = 20
 
 @export var heading_font: Font
 @export var font: Font
@@ -66,6 +72,7 @@ func _draw() -> void:
 	_draw_status()
 	_draw_warnings()
 	_draw_scope_frame()
+	_draw_damage_control()
 
 
 func get_strip_top() -> float:
@@ -364,6 +371,50 @@ func _draw_scope_frame() -> void:
 		draw_line(center + direction * inner, center + direction * RADAR_RADIUS, CdsPalette.RED, 1.5)
 
 	_text(heading_font, Vector2(center.x - 80.0, center.y - RADAR_RADIUS - 10.0), "SCOPE " + view["radar_range"], 12, CdsPalette.RED, false, HORIZONTAL_ALIGNMENT_CENTER, 160.0)
+
+
+# Under the scope, down to the strip.
+func _draw_damage_control() -> void:
+	var left := RADAR_LEFT
+	var top := get_radar_center().y + RADAR_RADIUS + DAMAGE_GAP
+	var bottom := get_strip_top() - 12.0
+	var hull: float = view["hull"]
+	var hull_color := _warning_color(view["hull_state"])
+	var parts: Array = view["worn_parts"]
+	var rows_top := top + 46.0
+	var max_rows := maxi(floori((bottom - rows_top) / DAMAGE_ROW), 1)
+	var rows := clampi(parts.size(), 1, max_rows)
+	var panel := Rect2(left - 8.0, top - 6.0, DAMAGE_WIDTH + 16.0, rows_top - top + rows * DAMAGE_ROW + 12.0)
+	draw_rect(panel, CdsPalette.SHADE)
+	_text(heading_font, Vector2(left, top + 10.0), "DMG CONTROL", 12, CdsPalette.RED)
+	_text(heading_font, Vector2(left, top + 28.0), "HULL", 12, hull_color)
+	_text(heading_font, Vector2(left, top + 28.0), "%d%%" % roundi(hull * 100.0), 12, hull_color, false, HORIZONTAL_ALIGNMENT_RIGHT, DAMAGE_WIDTH)
+	var pitch := DAMAGE_WIDTH / HULL_SEGMENTS
+	var lit := ceili(hull * HULL_SEGMENTS) # A scratched hull still lights its last segment
+
+	for i in HULL_SEGMENTS:
+		draw_rect(Rect2(left + i * pitch, top + 34.0, maxf(pitch - 2.0, 1.0), 8.0), hull_color if i < lit else CdsPalette.OFF)
+
+	if parts.is_empty():
+		_text(font, Vector2(left, rows_top + 11.0), "PARTS NOMINAL", 10, CdsPalette.DIM)
+		return
+
+	var shown := parts.size() if parts.size() <= max_rows else max_rows - 1
+
+	for i in shown:
+		var part: Dictionary = parts[i]
+		var baseline := Vector2(left, rows_top + i * DAMAGE_ROW + 11.0)
+		var color := _health_color(part["ratio"], part["broken"])
+		var value := "DEAD" if part["broken"] else "%d%%" % part["percent"]
+		var value_width := 40.0
+		var name_text: String = part["name"]
+		var name_size := HudText.fit_size(font, name_text, DAMAGE_WIDTH - value_width - 6.0, 10)
+		_text(font, baseline, name_text, name_size, color)
+		_text(bold_font, baseline, value, 10, color, false, HORIZONTAL_ALIGNMENT_RIGHT, DAMAGE_WIDTH)
+
+	if shown < parts.size():
+		var baseline := Vector2(left, rows_top + shown * DAMAGE_ROW + 11.0)
+		_text(font, baseline, "+%d MORE WORN" % (parts.size() - shown), 10, CdsPalette.DIM)
 
 
 # --- Drawing helpers

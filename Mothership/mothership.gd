@@ -14,9 +14,15 @@ extends AnimatableBody2D
 # locomotive and the deflector ring do collide. Slot lights: green = slow enough, amber = too fast.
 #
 # Space: +x = the direction of travel. The locomotive's back is at x = 0, the cars trail behind.
-# Rocks: when the train appears, rocks over it or right around it (clear_margin) are moved out
-# sideways, so none ends up stuck between the cars. The AsteroidField does the same for rocks that
-# stream in while a train is there (clear_rock()).
+# Rocks: when the train appears, rocks over it or right around it (clear_margin) are cleared
+# (clear_rock()), so none ends up stuck between the cars: a rock nobody has seen or touched is
+# simply removed (the icebreaker went through it), one the player worked on is moved out sideways,
+# on the side away from the screen. Moving them all used to stack them on top of each other along
+# the train: a pile of overlapping bodies that made the physics crawl. The AsteroidField doesn't
+# spawn rocks over a train (is_over_train()): it waits for the train to pass. Rocks far off screen
+# are parked (frozen) by the field: the deflector can't push them and the train would fly through
+# them, so the ones it reaches are cleared too (_clear_parked_rocks(), a few times a second: a
+# train-sized Area2D watching every rock shape around it was too costly).
 # MothershipArt draws the parts that don't move, once. MothershipLights draws plumes and lights
 # every frame.
 #
@@ -41,6 +47,7 @@ enum State { CARRYING, WAITING, LEAVING, DOCKING, WARPING }
 
 const GROUP: StringName = &"motherships"
 const SPAWN_MARGIN: float = 3500.0 # px. For spawning: a train centred this close to the screen could show
+const PARKED_CHECK_INTERVAL: float = 0.25 # s. The train covers 20 px in that time: parked rocks are far off screen
 
 const LOCO_LENGTH: float = 1000.0
 const CAR_GAP: float = 110.0
@@ -96,6 +103,7 @@ var _too_fast_cooldown: float = 0.0
 var _has_warned: bool = false
 var _off_screen_time: float = 0.0
 var _field: Area2D
+var _parked_check_left: float = 0.0 # s before the next _clear_parked_rocks()
 var _art: Node2D
 
 
@@ -205,6 +213,11 @@ func _physics_process(delta: float) -> void:
 
 	if state != State.WARPING:
 		_push_rocks(delta)
+		_parked_check_left -= delta
+
+		if _parked_check_left <= 0.0:
+			_parked_check_left = PARKED_CHECK_INTERVAL
+			_clear_parked_rocks()
 
 	match state:
 		State.CARRYING:
@@ -226,10 +239,21 @@ func _physics_process(delta: float) -> void:
 			_pull_ship(delta)
 
 
-# Moves a rock out of the train's way if it's over the train or within clear_margin of it: straight
-# out sideways, to the nearer side. Only rocks floating in a field: not ones bolted, netted or held.
+# True if a circle (global centre, radius) is over the train or within clear_margin of it. The
+# AsteroidField holds back rocks that would stream in there.
+func is_over_train(global_center: Vector2, radius: float) -> bool:
+	if state == State.WARPING:
+		return false
+
+	return extent.grow(radius + clear_margin).has_point(to_local(global_center))
+
+
+# Clears a rock out of the train's way if it's over the train or within clear_margin of it. Only
+# rocks floating in a field: not ones bolted, netted or held.
+# A rock the player never touched or scanned, out of sight, is removed: the train went through it.
+# Otherwise it's moved straight out sideways, on the side of the train away from the screen.
 func clear_rock(rock: Asteroid) -> void:
-	if not rock.get_parent() is AsteroidField or rock.cells.is_empty():
+	if not rock.get_parent() is AsteroidField or rock.cells.is_empty() or rock.is_queued_for_deletion():
 		return
 
 	var center := to_local(rock.get_global_center())
@@ -239,10 +263,36 @@ func clear_rock(rock: Asteroid) -> void:
 	if not zone.has_point(center):
 		return
 
+	var field := rock.get_parent() as AsteroidField
+	var view := _get_view_rect()
+	# Behind the loading screen nobody is watching
+	var is_seen := not field.is_loading and view.has_area() and view.grow(rock.get_bound_radius()).has_point(rock.get_global_center())
+
+	if not is_seen and not rock.has_player_changes():
+		rock.queue_free()
+		return
+
 	var side := 1.0 if center.y >= extent.get_center().y else -1.0
+
+	if view.has_area():
+		# Away from the screen: the side whose edge is farther from the view's centre
+		var view_y := to_local(view.get_center()).y
+		side = -1.0 if view_y >= extent.get_center().y else 1.0
+
 	var target_y := extent.end.y + reach if side > 0.0 else extent.position.y - reach
 	var shift := global_transform.basis_xform(Vector2(0.0, target_y - center.y))
 	rock.global_position += shift
+
+
+# The parked rocks the train has reached. Parked rocks are always far off screen.
+func _clear_parked_rocks() -> void:
+	var field := AsteroidField.find(get_tree())
+
+	if field == null:
+		return
+
+	for rock in field.get_parked_rocks():
+		clear_rock(rock)
 
 
 func _clear_rocks() -> void:
@@ -251,6 +301,16 @@ func _clear_rocks() -> void:
 
 	for rock in Asteroid.find_near(get_tree(), center, radius):
 		clear_rock(rock)
+
+
+# What the camera shows, in global coordinates. Empty without a camera.
+func _get_view_rect() -> Rect2:
+	var viewport := get_viewport()
+
+	if viewport == null or viewport.get_camera_2d() == null:
+		return Rect2()
+
+	return viewport.get_canvas_transform().affine_inverse() * viewport.get_visible_rect()
 
 
 # For ShipDamage: the hull moves, it's not a wall at rest.
@@ -267,7 +327,8 @@ func get_marker_text() -> String:
 		return "MOTHERSHIP  LEAVING"
 
 	var seconds := ceili(time_left)
-	return "MOTHERSHIP  %d:%02d" % [floori(seconds / 60.0), seconds % 60]
+	# "Leaving in": a bare time reads like an arrival time
+	return "MOTHERSHIP  LEAVING IN %d:%02d" % [floori(seconds / 60.0), seconds % 60]
 
 
 func get_marker_color() -> Color:

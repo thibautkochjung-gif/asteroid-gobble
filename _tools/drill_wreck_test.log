@@ -1,0 +1,44 @@
+condition Dark, bodies at start 1
+wreck crab: 1207 cells, mass 120.7, ship mass 177.0
+  touching 24/60 materials { "Hull plating": 24 } gaps [-1.0, 0.22520957887173, -1.0, -1.0]
+t+1: lost 0 cells, wreck v 0.0 w 0.000 at (363.0, -24.0) | ship v 0.0 | target wreck tip 60 | touches { "Arm->wreck": 1 }
+  touching 58/60 materials { "Hull plating": 56, "Drive motor": 2 } gaps [0.0, 0.0, 0.0, 0.0]
+t+2: lost 21 cells, wreck v 0.0 w 0.000 at (363.0, -24.0) | ship v 0.0 | target wreck tip 67 | touches {  }
+  touching 60/60 materials { "Hull plating": 60 } gaps [-0.00000608346318, 0.0, 0.0, 0.0]
+t+3: lost 16 cells, wreck v 0.0 w 0.000 at (363.0, -24.0) | ship v 0.0 | target wreck tip 68 | touches {  }
+  touching 3/60 materials { "Hull plating": 3 } gaps [-1.0, -1.0, -1.0, -1.0]
+t+4: lost 0 cells, wreck v 0.6 w 0.006 at (363.0, -25.0) | ship v 0.1 | target wreck tip 72 | touches { "Arm->@RigidBody2D@23": 2 }
+  bodies: @RigidBody2D@21 21c v40 d106, @RigidBody2D@23 13c v2 d77, @RigidBody2D@24 3c v1 d72
+  touching 0/60 materials {  } gaps [-1.0, -1.0, -1.0, -1.0]
+t+5: lost 0 cells, wreck v 0.6 w 0.006 at (363.0, -26.0) | ship v 0.1 | target wreck tip 72 | touches {  }
+  touching 0/60 materials {  } gaps [-1.0, -1.0, -1.0, -1.0]
+t+6: lost 0 cells, wreck v 0.6 w 0.006 at (363.0, -27.0) | ship v 0.1 | target wreck tip 72 | touches { "Arm->@RigidBody2D@24": 1 }
+  bodies: @RigidBody2D@21 21c v40 d174, @RigidBody2D@23 13c v2 d77, @RigidBody2D@24 3c v1 d72
+  touching 0/60 materials {  } gaps [-1.0, -1.0, -1.0, -1.0]
+t+7: lost 0 cells, wreck v 0.6 w 0.006 at (364.0, -28.0) | ship v 0.1 | target wreck tip 72 | touches {  }
+  touching 0/60 materials {  } gaps [-1.0, -1.0, -1.0, -1.0]
+t+8: lost 0 cells, wreck v 0.6 w 0.006 at (364.0, -28.0) | ship v 0.1 | target wreck tip 72 | touches {  }
+  touching 0/60 materials {  } gaps [-1.0, -1.0, -1.0, -1.0]
+t+9: lost 0 cells, wreck v 0.6 w 0.006 at (364.0, -29.0) | ship v 0.1 | target wreck tip 72 | touches {  }
+  touching 0/60 materials {  } gaps [-1.0, -1.0, -1.0, -1.0]
+t+10: lost 0 cells, wreck v 0.6 w 0.006 at (364.0, -30.0) | ship v 0.1 | target wreck tip 72 | touches {  }
+  touching 0/60 materials {  } gaps [-1.0, -1.0, -1.0, -1.0]
+t+11: lost 0 cells, wreck v 0.6 w 0.006 at (364.0, -31.0) | ship v 0.1 | target wreck tip 72 | touches {  }
+  touching 0/60 materials {  } gaps [-1.0, -1.0, -1.0, -1.0]
+t+12: lost 0 cells, wreck v 0.6 w 0.006 at (365.0, -32.0) | ship v 0.1 | target wreck tip 72 | touches {  }
+  touching 0/60 materials {  } gaps [-1.0, -1.0, -1.0, -1.0]
+t+13: lost 0 cells, wreck v 0.6 w 0.006 at (365.0, -33.0) | ship v 0.1 | target wreck tip 72 | touches {  }
+  touching 0/60 materials {  } gaps [-1.0, -1.0, -1.0, -1.0]
+t+14: lost 0 cells, wreck v 0.6 w 0.006 at (365.0, -33.0) | ship v 0.1 | target wreck tip 72 | touches {  }
+  touching 0/60 materials {  } gaps [-1.0, -1.0, -1.0, -1.0]
+t+15: lost 0 cells, wreck v 0.6 w 0.006 at (365.0, -34.0) | ship v 0.1 | target wreck tip 72 | touches {  }
+  touching 0/60 materials {  } gaps [-1.0, -1.0, -1.0, -1.0]
+t+16: lost 0 cells, wreck v 0.6 w 0.006 at (365.0, -34.0) | ship v 0.1 | target wreck tip 72 | touches {  }
+  touching 0/60 materials {  } gaps [-1.0, -1.0, -1.0, -1.0]
+t+17: lost 0 cells, wreck v 0.6 w 0.006 at (365.0, -35.0) | ship v 0.1 | target wreck tip 72 | touches {  }
+  touching 0/60 materials {  } gaps [-1.0, -1.0, -1.0, -1.0]
+t+18: lost 0 cells, wreck v 0.6 w 0.006 at (365.0, -35.0) | ship v 0.1 | target wreck tip 72 | touches {  }
+  touching 0/60 materials {  } gaps [-1.0, -1.0, -1.0, -1.0]
+t+19: lost 0 cells, wreck v 0.6 w 0.006 at (365.0, -36.0) | ship v 0.1 | target wreck tip 72 | touches {  }
+  touching 0/60 materials {  } gaps [-1.0, -1.0, -1.0, -1.0]
+t+20: lost 0 cells, wreck v 0.6 w 0.006 at (365.0, -36.0) | ship v 0.1 | target wreck tip 72 | touches {  }

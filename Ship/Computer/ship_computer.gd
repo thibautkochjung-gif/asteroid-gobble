@@ -14,6 +14,10 @@ extends Node
 # - Trajectory (computers with can_predict_trajectory): handled by the TrajectoryComputer child
 #   this node adds in _ready().
 #
+# Condition (ShipLoadout.conditions, a worn computer salvaged from a wreck): the computer's own burns
+# (kill, match, settling) only go up to its performance. Under PartHealth.BROKEN_RATIO it does
+# nothing at all, auto-trim and trajectory included.
+#
 # The player always wins: any movement input ends the order, and the computer stays quiet while
 # the input lasts. ShipMovement calls steer() every physics frame, after reading the player and
 # before the fuel limit, so the computer's burns are paid for like any other.
@@ -45,6 +49,8 @@ const TRIM_HYSTERESIS: float = 1.25 # Once degraded, a clean burn must beat the 
 @export var kill_action: StringName = &"kill_momentum"
 @export var match_action: StringName = &"match_velocity"
 @export var spin_weight: float = 100.0 # px. Puts spin errors on the same scale as speed errors. Higher = spin gets fixed first
+
+var condition: float = 1.0 # Set by ShipLoadout.apply()
 
 var order: Order = Order.NONE
 var target: Asteroid # The rock being matched (Order.MATCH)
@@ -78,6 +84,12 @@ func _physics_process(_delta: float) -> void:
 
 # Called by ShipMovement every physics frame. Adds the computer's requests to the thrusters.
 func steer(thrusters: Array[Thruster], is_player_steering: bool) -> void:
+	if get_performance() <= 0.0:
+		if order != Order.NONE:
+			_end_order("Computer: too worn to fly")
+
+		return
+
 	if order == Order.MATCH and not _has_match_target():
 		_end_order("Computer: target lost")
 
@@ -117,7 +129,12 @@ func steer(thrusters: Array[Thruster], is_player_steering: bool) -> void:
 
 
 func can_trim() -> bool:
-	return module.can_auto_trim
+	return module.can_auto_trim and get_performance() > 0.0
+
+
+# What the computer's own burns are scaled by: its condition, nothing under PartHealth.BROKEN_RATIO.
+func get_performance() -> float:
+	return 0.0 if condition < PartHealth.BROKEN_RATIO else condition
 
 
 ## The last trimmed burn had to settle for the closest burn instead of a clean one (the cockpit's TRIM light).
@@ -264,8 +281,10 @@ func _fire(thrusters: Array[Thruster], wanted_acceleration: Vector2, wanted_spin
 	var goal := Vector3(wanted_acceleration.x, wanted_acceleration.y, wanted_spin_acceleration * spin_weight)
 	var strengths := _solve_closest(effects, goal)
 
+	var performance := get_performance()
+
 	for i in thrusters.size():
-		thrusters[i].request_thrust(strengths[i])
+		thrusters[i].request_thrust(strengths[i] * performance)
 
 
 # The strengths (0..1) whose summed effects come closest to `goal`, adjusting one thruster at a

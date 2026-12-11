@@ -8,6 +8,7 @@ extends HubPanel
 
 const SHIP_LIST_HEIGHT: float = 380.0
 
+var _hulls: Array[HullDefinition] = Edition.get_hulls(GameState.ECONOMY) # For sale in this edition
 var _hull_buttons: Array[Button] = []
 var _hull_group := ButtonGroup.new()
 var _preview: ShipPreview
@@ -45,8 +46,8 @@ func _build() -> void:
 	list.add_theme_constant_override(&"v_separation", 6)
 	left.add_child(list)
 
-	for i in GameState.ECONOMY.hulls.size():
-		var hull := GameState.ECONOMY.hulls[i]
+	for i in _hulls.size():
+		var hull := _hulls[i]
 		var button := HubStyle.segment("%s · %s" % [hull.display_name, HubStyle.format_credits(hull.price)], _hull_group)
 		button.toggled.connect(func(on: bool) -> void:
 			if on:
@@ -97,7 +98,7 @@ func refresh() -> void:
 	if _ships == null:
 		return
 
-	var hull := GameState.ECONOMY.hulls[_selected_hull]
+	var hull := _hulls[_selected_hull]
 	_buy.text = "BUY %s · %s" % [hull.display_name.to_upper(), HubStyle.format_credits(hull.price)]
 	_buy.disabled = not GameState.can_afford(hull.price)
 	_refresh_ships()
@@ -105,7 +106,7 @@ func refresh() -> void:
 
 func _select_hull(index: int) -> void:
 	_selected_hull = index
-	var hull := GameState.ECONOMY.hulls[index]
+	var hull := _hulls[index]
 	var delivered := GameState.make_ship(hull.id, false)
 	_preview.show_loadout(delivered)
 	var stats := _preview.get_stats()
@@ -171,4 +172,4 @@ func _switch(index: int, move_modules: bool) -> void:
 
 
 func _on_buy() -> void:
-	GameState.buy_hull(GameState.ECONOMY.hulls[_selected_hull].id)
+	GameState.buy_hull(_hulls[_selected_hull].id)

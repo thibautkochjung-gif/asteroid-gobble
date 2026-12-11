@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://cfuoml71rjq0f"
+path="res://.godot/imported/cpu_lance_fuse_b.wav-a114f3dd19b39b67381d77d1e1fa03ed.sample"
+
+[deps]
+
+source_file="res://Claude outputs/sfx_lance_charges_v3/cpu_lance_fuse_b.wav"
+dest_files=["res://.godot/imported/cpu_lance_fuse_b.wav-a114f3dd19b39b67381d77d1e1fa03ed.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

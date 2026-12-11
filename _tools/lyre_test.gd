@@ -4,8 +4,7 @@ extends Node2D
 # captures/lyre_test.log, saves captures/lyre_test_*.png, then quits. Run this scene on its own.
 # 1. Close-up of the hull, drones docked.
 # 2. Straight cut across a round rock: the rock must end up in two big pieces.
-# 3. Lasso round the gold cluster near the edge of the bigger piece: the gold must come out in one
-#    piece of its own.
+# (The lasso phase was dropped along with the lasso cut itself.)
 
 const HULL: PackedScene = preload("res://Ship/Hulls/lyre.tscn")
 const ASTEROID: PackedScene = preload("res://Asteroids/asteroid.tscn")
@@ -69,48 +68,6 @@ func _ready() -> void:
 	var pieces := _get_rocks()
 	_write("straight cut done in %.1f s. Pieces: %s" % [time, _describe(pieces)])
 
-	# --- 3. Lasso round the gold of the biggest piece
-	var biggest := pieces[0]
-
-	for piece in pieces:
-		if piece.cells.size() > biggest.cells.size():
-			biggest = piece
-
-	var gold_cell := Vector2i.MAX
-
-	for cell in biggest.cells:
-		if biggest.cells[cell] == CellMaterials.Id.GOLD:
-			gold_cell = cell
-			break
-
-	if gold_cell == Vector2i.MAX:
-		_write("no gold left in the biggest piece")
-		_finish()
-		return
-
-	var lasso := _rig.plan_lasso(biggest.get_cell_global_position(gold_cell))
-	_write("lasso plan: %d cells" % (lasso.cells.size() if lasso != null else -1))
-	_rig.order(lasso, "no lasso")
-	shot = false
-	time = 0.0
-
-	while time < 60.0:
-		await get_tree().physics_frame
-		time += get_physics_process_delta_time()
-		var pair: CutterRig.Pair = _rig.pairs[0]
-
-		if not shot and pair.state == CutterRig.State.CUTTING and pair.cut.index > pair.cut.cells.size() * 2 / 3:
-			shot = true
-			await _save("lyre_test_lasso")
-
-		if pair.state == CutterRig.State.DOCKED and time > 1.0:
-			break
-
-	for _i in 60:
-		await get_tree().physics_frame
-
-	pieces = _get_rocks()
-	_write("lasso done in %.1f s. Pieces: %s" % [time, _describe(pieces)])
 	await _save("lyre_test_after")
 	_write("wear: %s" % str(_rig.get_wears()))
 	_finish()

@@ -19,7 +19,8 @@ extends Node2D
 #   come closer together as the danger grows. The only effect tied to collisions.
 #
 # Speeds are the ship's own, in the world frame. Asteroids drift slowly, so that stays close to
-# the speed of a hit against them.
+# the speed of a hit against them. A frozen ship (pulled into its mothership slot, then riding
+# the train into the warp) counts as still: that speed isn't the pilot's, and nothing can hit it.
 #
 # Lives in the world at the origin (child of the main scene's root), so it draws in world units.
 # z_index -1 keeps the dust behind the ship and the asteroids.
@@ -83,7 +84,7 @@ func _process(delta: float) -> void:
 	if ship == null or ship_damage == null:
 		return
 
-	var speed := ship.linear_velocity.length()
+	var speed := _get_velocity().length()
 	_speed_ratio = get_speed_ratio(speed)
 	_intensity = _speed_ratio * _speed_ratio * Settings.speed_effects
 	_danger = ship_damage.get_speed_danger(speed)
@@ -93,6 +94,11 @@ func _process(delta: float) -> void:
 	_update_camera()
 	queue_redraw()
 	_near_canvas.queue_redraw()
+
+
+# The ship's velocity, zero while it's frozen (see the header).
+func _get_velocity() -> Vector2:
+	return Vector2.ZERO if ship.freeze else ship.linear_velocity
 
 
 # Where this speed sits on the effects' scale: 0 up to fx_start_speed, 1 from fx_full_speed.
@@ -121,6 +127,7 @@ func _update_alert(delta: float) -> void:
 func _build_overlay() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = OVERLAY_LAYER
+	layer.add_to_group(&"screen_fx") # Part of the picture, not the HUD: the dev clean view keeps it
 	add_child(layer)
 
 	# Added before the overlay: the blur draws over it
@@ -148,7 +155,7 @@ func _update_overlay() -> void:
 	var screen_size := get_viewport().get_visible_rect().size
 	var blur_pixels := max_blur * _intensity
 
-	_overlay_material.set_shader_parameter("blur_vector", ship.linear_velocity.normalized() * blur_pixels / screen_size)
+	_overlay_material.set_shader_parameter("blur_vector", _get_velocity().normalized() * blur_pixels / screen_size)
 	_overlay_material.set_shader_parameter("speed_ratio", _intensity)
 	_overlay_material.set_shader_parameter("danger", alert)
 	_overlay_material.set_shader_parameter("pulse", 1.0)
@@ -175,7 +182,7 @@ func _draw() -> void:
 
 	var zoom := camera.zoom.x
 	var view_size := get_viewport().get_visible_rect().size / zoom
-	var smear := ship.linear_velocity * shutter_time
+	var smear := _get_velocity() * shutter_time
 	var view := Rect2(camera.get_screen_center_position() - view_size / 2.0, view_size).grow(smear.length())
 
 	var first_cell := Vector2i((view.position / dust_cell_size).floor())
@@ -219,9 +226,9 @@ func _draw_near_dust() -> void:
 	if ship == null or _speed_ratio <= 0.0:
 		return
 
-	var speed := ship.linear_velocity.length()
+	var speed := _get_velocity().length()
 	var screen := get_viewport().get_visible_rect()
-	var direction := ship.linear_velocity / speed
+	var direction := _get_velocity() / speed
 	var color := dust_color.lerp(danger_color, _intensity * rush_tint)
 	var alpha := near_alpha * _speed_ratio * Settings.speed_effects
 

@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="EditionConfig" format=3]
+
+[ext_resource type="Script" path="res://Edition/edition_config.gd" id="1_edition"]
+
+[resource]
+script = ExtResource("1_edition")
+hulls = Array[StringName]([&"bucket", &"keg", &"commuter", &"sparrowhawk"])
+rooms = Array[int]([0, 1, 2, 3, 4, 10, 12])
+hardpoints = Array[int]([0, 1, 2, 3, 5, 6, 8, 9])
+soft_points = Array[int]([0, 2, 6, 11, 12, 13, 16])
+computers = Array[int]([0, 2])
+grinders = Array[int]([0, 1])
+thrusters = Array[int]([0, 1, 2])
+max_depth_km = 100.0
+wrecks = false
+gas = false
+factories = false
+encounters = true
+watermark = "DEMO"

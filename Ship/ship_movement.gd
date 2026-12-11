@@ -32,6 +32,35 @@ func _ready() -> void:
 				thrusters_by_role[role] = []
 			thrusters_by_role[role].append(thruster)
 
+	_add_engine_sound()
+
+
+# The main engine's sound (MainThrusterSound), on the first main nozzle, and the RCS set's (RcsSound).
+# Deferred: the thrusters come after this node in the hull scenes and may still be setting up.
+func _add_engine_sound() -> void:
+	var mains: Array[Thruster] = []
+	var rcs: Array[Thruster] = []
+
+	for thruster in thrusters:
+		if thruster.is_main():
+			mains.append(thruster)
+		else:
+			rcs.append(thruster)
+
+	if not rcs.is_empty():
+		var rcs_sound := RcsSound.new()
+		rcs_sound.name = &"RcsSound"
+		rcs_sound.thrusters = rcs
+		add_child.call_deferred(rcs_sound)
+
+	if mains.is_empty():
+		return
+
+	var sound := MainThrusterSound.new()
+	sound.name = &"MainThrusterSound"
+	sound.thrusters = mains
+	mains[0].add_child.call_deferred(sound)
+
 
 func _physics_process(delta: float) -> void:
 	for thruster in thrusters:
@@ -170,6 +199,7 @@ func _swivel_gimbals(delta: float) -> void:
 			var torque := arm.cross(straight.rotated(limit)) - arm.cross(straight)
 			target = limit if signf(torque) == signf(turn) else -limit
 
+		thruster.set_gimbal_target(target)
 		thruster.gimbal_angle = move_toward(thruster.gimbal_angle, target, GIMBAL_SPEED * delta)
 
 

@@ -11,18 +11,20 @@ extends RefCounted
 # doesn't need its blueprint, so it can be placed as soon as the field starts, wherever it drifted.
 # Cells go in a PackedInt32Array (x, y, material, x, y, material...): a giant is ~72 000 cells.
 
-const FOLDER: String = "user://fields"
 const VERSION: int = 1
+
+static var folder: String = "" # The loaded berth's fields folder (GameState). Empty: nothing is read or written
 
 var gone: Array[int] = [] # Field ids (AsteroidSectorPlanner.Spec.id) of rocks that must not come back
 var rocks: Array[Dictionary] = [] # Cut or scanned field rocks, and chunks. See rock_to_dict()
 var canisters: Array[Dictionary] = []
 var buoys: Array[Dictionary] = []
 var survey: Array[Dictionary] = [] # Field rocks the player has seen, for the map (FieldSurvey)
+var wrecks_built: Array[String] = [] # Wrecks the field built (AsteroidField._wrecks_built): in `rocks` now, or gone
 
 
 static func get_file_path(world_seed: int) -> String:
-	return "%s/%d.bin" % [FOLDER, world_seed]
+	return "%s/%d.bin" % [folder, world_seed]
 
 
 # An empty set of changes if the field was never saved, or if the file can't be read.
@@ -30,7 +32,7 @@ static func load_field(world_seed: int) -> FieldChanges:
 	var changes := FieldChanges.new()
 	var path := get_file_path(world_seed)
 
-	if not FileAccess.file_exists(path):
+	if folder.is_empty() or not FileAccess.file_exists(path):
 		return changes
 
 	var file := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
@@ -50,11 +52,15 @@ static func load_field(world_seed: int) -> FieldChanges:
 	changes.canisters.assign(data.get("canisters", []))
 	changes.buoys.assign(data.get("buoys", []))
 	changes.survey.assign(data.get("survey", []))
+	changes.wrecks_built.assign(data.get("wrecks_built", []))
 	return changes
 
 
 func save(world_seed: int) -> void:
-	DirAccess.make_dir_recursive_absolute(FOLDER)
+	if folder.is_empty():
+		return
+
+	DirAccess.make_dir_recursive_absolute(folder)
 	var path := get_file_path(world_seed)
 	var file := FileAccess.open_compressed(path, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
 
@@ -62,23 +68,23 @@ func save(world_seed: int) -> void:
 		push_warning("FieldChanges: can't write %s" % path)
 		return
 
-	file.store_var({ "version": VERSION, "gone": gone, "rocks": rocks, "canisters": canisters, "buoys": buoys, "survey": survey })
+	file.store_var({ "version": VERSION, "gone": gone, "rocks": rocks, "canisters": canisters, "buoys": buoys, "survey": survey, "wrecks_built": wrecks_built })
 
 
 static func erase(world_seed: int) -> void:
 	var path := get_file_path(world_seed)
 
-	if FileAccess.file_exists(path):
+	if not folder.is_empty() and FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
 
 
 # A new game: no field is kept.
 static func erase_all() -> void:
-	if not DirAccess.dir_exists_absolute(FOLDER):
+	if folder.is_empty() or not DirAccess.dir_exists_absolute(folder):
 		return
 
-	for file_name in DirAccess.get_files_at(FOLDER):
-		DirAccess.remove_absolute("%s/%s" % [FOLDER, file_name])
+	for file_name in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute("%s/%s" % [folder, file_name])
 
 
 # --- Rocks
@@ -98,7 +104,7 @@ static func rock_to_dict(rock: Asteroid, space: Node2D, motion: Vector3) -> Dict
 		cells[i + 2] = rock.cells[cell]
 		i += 3
 
-	return {
+	var data := {
 		"id": rock.field_id,
 		"cells": cells,
 		"revealed": _pack(rock.revealed_ore),
@@ -112,6 +118,12 @@ static func rock_to_dict(rock: Asteroid, space: Node2D, motion: Vector3) -> Dict
 		"velocity": Vector2(motion.x, motion.y),
 		"spin": motion.z,
 	}
+
+	if rock.salvage != null:
+		data["wreck"] = rock.salvage.to_dict()
+		data["live"] = rock.is_live
+
+	return data
 
 
 # A rock out of saved data, not in the tree yet. Its transform is in the frame it was saved in:
@@ -138,6 +150,14 @@ static func rock_from_dict(scene: PackedScene, data: Dictionary) -> Asteroid:
 	rock.transform = data.get("transform", Transform2D.IDENTITY)
 	rock.linear_velocity = data.get("velocity", Vector2.ZERO)
 	rock.angular_velocity = data.get("spin", 0.0)
+
+	if data.has("wreck"):
+		rock.salvage = WreckSalvage.from_dict(data["wreck"])
+		rock.is_live = data.get("live", false) and rock.salvage != null
+
+		if rock.is_live:
+			rock.salvage.add_lights(rock)
+
 	return rock
 
 

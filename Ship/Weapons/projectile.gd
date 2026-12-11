@@ -81,7 +81,7 @@ func _explode(hit: Dictionary) -> void:
 		var outward := asteroid.get_outward_direction(part)
 		var direction := outward.rotated(deg_to_rad(randf_range(-spread_degrees, spread_degrees)))
 		var part_velocity := asteroid.get_velocity_at(asteroid.get_part_global_center(part))
-		asteroid.detach_cells(part, part_velocity + direction * chunk_speed)
+		asteroid.detach_cells(part, part_velocity + direction * chunk_speed, true)
 
 		if is_whole_asteroid:
 			break

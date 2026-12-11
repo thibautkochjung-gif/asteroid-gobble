@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="CellMaterial" format=3]
+
+[ext_resource type="Script" path="res://Asteroids/Materials/cell_material.gd" id="1_mat"]
+
+[resource]
+script = ExtResource("1_mat")
+display_name = "Hull plating"
+color = Color(0.45, 0.46, 0.5, 1)
+hardness = 5.0
+dark_chance = 0.1
+draws_from_art = true

@@ -5,6 +5,7 @@
 [ext_resource type="Script" uid="uid://dl7e7plupt0fr" path="res://Asteroids/Field/asteroid_field.gd" id="9_field"]
 [ext_resource type="Resource" uid="uid://d2sydkta7cvl5" path="res://Asteroids/Field/starter_cluster.tres" id="9_starter"]
 [ext_resource type="Script" uid="uid://dtbh5iax1v3ko" path="res://UI/hud.gd" id="10_hud"]
+[ext_resource type="Script" uid="uid://c2ccw5df37ulx" path="res://Encounters/encounter_director.gd" id="16_2cqfq"]
 [ext_resource type="PackedScene" path="res://UI/ship_menu.tscn" id="17_shipmenu"]
 [ext_resource type="Script" uid="uid://bm1m3tlb51anv" path="res://UI/Cockpit/Widgets/hud_velocity.gd" id="24_lswn8"]
 [ext_resource type="Script" uid="uid://p2hgcb3dkhe6" path="res://UI/map_markers.gd" id="24_markers"]
@@ -117,7 +118,7 @@ grow_vertical = 2
 script = ExtResource("28_seu75")
 computer = NodePath("../../Player/Computer")
 
-[node name="FuelAlert" type="Control" parent="HUD" unique_id=1734900121 node_paths=PackedStringArray("rooms", "soft_points")]
+[node name="FuelAlert" type="Control" parent="HUD" unique_id=1734900121 node_paths=PackedStringArray("rooms", "soft_points", "dispatch")]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -128,6 +129,7 @@ mouse_filter = 2
 script = ExtResource("32_fuelalert")
 rooms = NodePath("../../Player/Rooms")
 soft_points = NodePath("../../Player/SoftPoints")
+dispatch = NodePath("../../MothershipDispatch")
 
 [node name="ShipMenu" parent="." unique_id=1952897968 node_paths=PackedStringArray("ship", "grinder", "rooms", "hardpoints", "ship_damage", "dispatch", "cockpit") instance=ExtResource("17_shipmenu")]
 ship = NodePath("../Player")
@@ -149,3 +151,6 @@ ship_damage = NodePath("../Player/ShipDamage")
 script = ExtResource("31_speedfx")
 ship = NodePath("../Player")
 ship_damage = NodePath("../Player/ShipDamage")
+
+[node name="EncounterDirector" type="Node2D" parent="." unique_id=2029017720]
+script = ExtResource("16_2cqfq")

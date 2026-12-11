@@ -5,6 +5,8 @@ extends Cockpit
 # (CdsVignette). Every tape lies flat in one strip along the bottom of the screen, so the view
 # above stays clear (CdsSight draws it all). CDS hulls are surplus warships: the magazine belt sits
 # in the middle of the strip, and the speed tape marks where hits get heavy and where they kill.
+# Damage control sits under the scope: the hull's integrity, then every part below full condition
+# (thrusters, hardpoints, soft points, the doors), worst first.
 # This script reads the ship every frame into `view`, a plain dictionary CdsSight draws.
 
 @export var spin_range: float = 30.0 # °/s at each end of the spin tape. CDS hulls turn slowly
@@ -148,7 +150,40 @@ func _read_view() -> Dictionary:
 		"cargo": _get_cargo_ratio(),
 		"cargo_text": "%d%%" % roundi(_get_cargo_ratio() * 100.0),
 		"cargo_state": _get_cargo_warning(),
+		"hull": ship_damage.get_hull_ratio(),
+		"hull_state": _get_hull_state(),
+		"worn_parts": _read_worn_parts(),
 	}
+
+
+func _get_hull_state() -> HudAnnunciator.State:
+	var hull := ship_damage.get_hull_ratio()
+
+	if hull < 0.25:
+		return HudAnnunciator.State.ALARM
+
+	if hull < 0.5:
+		return HudAnnunciator.State.CAUTION
+
+	return HudAnnunciator.State.OFF
+
+
+# Every part under 100 %, worst first. Rounded like the readout, so a part at 99.6 % doesn't show as 100 %.
+func _read_worn_parts() -> Array[Dictionary]:
+	var parts: Array[Dictionary] = []
+
+	for part in ship_damage.get_parts():
+		var health := ShipDamage.get_health(part)
+		var percent := roundi(health.get_ratio() * 100.0)
+
+		if percent >= 100:
+			continue
+
+		var part_name := ShipDamage.get_part_name(part).to_upper().replace("THRUSTER", "THR")
+		parts.append({ "name": part_name, "ratio": health.get_ratio(), "percent": percent, "broken": health.is_broken() })
+
+	parts.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["ratio"] < b["ratio"])
+	return parts
 
 
 func _read_status() -> Array[Dictionary]:

@@ -10,6 +10,13 @@ extends HubPanel
 # The other way to drop: a kept beacon (BeaconList, the "Beacons" tab over the map). Its fee is the
 # line fare for its depth, with no transfer.
 # Leaving with tanks or racks not full (fuel, ammo, beacons) asks for a second press.
+# First undock (HubGuide.UNDOCK_ID not seen, tips on): a three-step lesson runs on the panel, in a
+# card over it (HubPanel.add_banner):
+# 1. a ghost cursor sweeps the map toward the deep end and the fee follows it, until the player
+#    clicks a point (boarding waits for that click);
+# 2. the fare and transfer rows flash in turn;
+# 3. the insurance plans are outlined until the player boards.
+# Boarding marks the lesson seen, whichever step it got to.
 
 const WIDTH: float = HubStyle.WIDE_WIDTH
 const MAP_SIZE := Vector2(700.0, 520.0)
@@ -20,10 +27,25 @@ static var _kept_pick := Vector2.ZERO
 static var _kept_seed: int = -1
 static var _kept_beacon: BeaconRecord # The last beacon picked, if the Beacons tab was the last one used
 
+enum LessonStep { NONE, SWEEP, PRICE, INSURANCE }
+
+const LESSON_TEXTS := {
+	LessonStep.SWEEP: "Further right is deeper: richer rock, pricier drop. Click a spot.",
+	LessonStep.PRICE: "The fee is the line fare for that depth, times the transfer off the route.",
+	LessonStep.INSURANCE: "Insurance pays you back if you lose the ship. Cargo, never.",
+}
+const SWEEP_TIME: float = 4.0 # s for the ghost to cross the map
+const SWEEP_FROM: float = 0.06 # Share of the map's width (as zoomed) where the ghost starts...
+const SWEEP_TO: float = 0.85 # ...and where it stops
+const SWEEP_REFRESH: float = 0.15 # s between two quotes for the ghost
+const PRICE_TIME: float = 4.5 # s the price rows flash, fare then transfer
+const FLASH_SPEED: float = 6.0 # rad/s
+
 var _route: BeltRoute
 var _drop: DropQuote
 var _plan_group := ButtonGroup.new()
 var _plan_buttons: Array[Button] = []
+var _plan_tips: Array[QuickTip] = [] # One per plan button: opens at once, unlike Godot's tooltips
 var _map: DropMap
 var _map_frame: PanelContainer
 var _beacon_list: BeaconList
@@ -42,12 +64,22 @@ var _fee_value: Label
 var _fare_curve: CostCurve
 var _transfer_curve: CostCurve
 var _plan_info: Label
+var _plan_info_tip: QuickTip
 var _refit: CheckBox
 var _warning: Label
+var _no_contract: Label # Shown, in bold, when no guild contract is taken
 var _total: Label
 var _pickup: Label
 var _office_note: Label # Newsletter bill and debt interest, when there are any
 var _go: Button
+var _plans: HBoxContainer
+var _lesson_step: LessonStep = LessonStep.NONE
+var _lesson_time: float = 0.0
+var _lesson_caption: Label
+var _lesson_text: Label
+var _lesson_card: PanelContainer
+var _ghost: GhostCursor
+var _sweep_timer: float = 0.0
 
 
 func _init() -> void:
@@ -159,6 +191,7 @@ func _build() -> void:
 	var plans := HBoxContainer.new()
 	plans.add_theme_constant_override(&"separation", 0)
 	side.add_child(plans)
+	_plans = plans
 
 	for i in economy.insurance_plans.size():
 		var plan := economy.insurance_plans[i]
@@ -168,11 +201,14 @@ func _build() -> void:
 		button.toggled.connect(func(_on: bool) -> void: refresh())
 		plans.add_child(button)
 		_plan_buttons.append(button)
+		_plan_tips.append(QuickTip.attach(button))
 
 	_plan_buttons[0].button_pressed = true
 	_plan_info = HubStyle.label("", HubStyle.SMALL_SIZE, HubStyle.MUTED)
 	_plan_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_plan_info.mouse_filter = Control.MOUSE_FILTER_PASS # For its tooltip
 	side.add_child(_plan_info)
+	_plan_info_tip = QuickTip.attach(_plan_info)
 
 	_refit = CheckBox.new()
 	_refit.button_pressed = true
@@ -182,6 +218,11 @@ func _build() -> void:
 	_warning = HubStyle.label("", HubStyle.SMALL_SIZE, HubStyle.BAD)
 	_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	side.add_child(_warning)
+
+	_no_contract = HubStyle.strong("NO CONTRACT TAKEN", HubStyle.BODY_SIZE, HubStyle.WARN)
+	_no_contract.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_no_contract.visible = GameState.guild.active.is_empty()
+	side.add_child(_no_contract)
 
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -212,6 +253,9 @@ func _build() -> void:
 		_map_button.button_pressed = true
 		_show_map()
 
+	if GameState.should_tip(HubGuide.UNDOCK_ID):
+		_start_lesson()
+
 
 func refresh() -> void:
 	if _go == null: # Pressing the default choices in _build() calls this before the panel is complete
@@ -241,6 +285,10 @@ func refresh() -> void:
 
 	var plan_index := _get_pressed(_plan_buttons)
 	_plan_info.text = economy.insurance_plans[plan_index].description
+	_plan_info_tip.text = _get_plan_tooltip(plan_index)
+
+	for i in _plan_tips.size():
+		_plan_tips[i].text = _get_plan_tooltip(i)
 
 	var refit_cost := GameState.get_refit_cost()
 	_refit.disabled = refit_cost <= 0
@@ -283,8 +331,34 @@ func refresh() -> void:
 		_total.text = "Pay now %s. Not enough credits: sell some ore first." % HubStyle.format_credits(cost)
 		_go.disabled = true
 
+	if _lesson_step == LessonStep.SWEEP:
+		_go.text = "PICK A DROP POINT"
+		_go.disabled = true
+
 
 # A label and its value, right-aligned in the next column. Returns the label.
+# How a plan is priced and what it covers, with this ship's figures (GameState.get_insured_value).
+func _get_plan_tooltip(plan_index: int) -> String:
+	var plan := GameState.ECONOMY.insurance_plans[plan_index]
+
+	if plan.premium_ratio <= 0.0 and plan.payout_ratio <= 0.0 and not plan.covers_repairs:
+		return "No premium. Lose the ship and nothing is paid back. No free repairs.\nCargo is never covered."
+
+	var value := GameState.get_insured_value(plan)
+	var insured := "hull + fitted modules" if plan.covers_modules else "hull only"
+	var lines := PackedStringArray()
+	lines.append("Insured value: %s (%s)." % [HubStyle.format_credits(value), insured])
+	lines.append("Premium: %d%% of that, %s, paid at undock. Covers this run only." % [roundi(plan.premium_ratio * 100.0), HubStyle.format_credits(GameState.get_premium(plan_index))])
+	lines.append("Ship lost: pays back %d%% of it, %s." % [roundi(plan.payout_ratio * 100.0), HubStyle.format_credits(roundi(value * plan.payout_ratio))])
+
+	if plan.covers_repairs:
+		var floor_percent := roundi(plan.repairs_from * 100.0)
+		lines.append("Repairs: free if the hull comes back at %d%% or more. Below that, you pay to bring it back to %d%% and the insurer does the rest." % [floor_percent, floor_percent])
+
+	lines.append("Cargo is never covered.")
+	return "\n".join(lines)
+
+
 func _add_row(rows: GridContainer, font_size: int, value_color: Color) -> Label:
 	var name_label := HubStyle.label("", font_size)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -456,4 +530,140 @@ func _on_go() -> void:
 		return
 
 	var refit := _refit.button_pressed and GameState.get_refit_cost() > 0
+	GameState.mark_seen(HubGuide.UNDOCK_ID) # Saved by start_run()
 	GameState.start_run(_drop, _get_pressed(_plan_buttons), refit)
+
+
+# --- First undock lesson
+
+
+func _start_lesson() -> void:
+	_lesson_card = PanelContainer.new()
+	_lesson_card.add_theme_stylebox_override(&"panel", HubStyle.box(HubStyle.TAG_BG, HubStyle.WARN, 1, 10))
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override(&"separation", 2)
+	_lesson_card.add_child(column)
+	_lesson_caption = HubStyle.caption("", HubStyle.WARN)
+	column.add_child(_lesson_caption)
+	_lesson_text = HubStyle.label("", HubStyle.BODY_SIZE, HubStyle.TEXT)
+	_lesson_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_lesson_text)
+	add_banner(_lesson_card)
+
+	_ghost = GhostCursor.new()
+	_ghost.map = _map
+	_map.add_child(_ghost)
+	_map.clicked.connect(_on_map_clicked)
+	_set_lesson_step(LessonStep.SWEEP)
+
+
+func _set_lesson_step(step: LessonStep) -> void:
+	_lesson_step = step
+	_lesson_time = 0.0
+	_reset_flashes()
+
+	if step == LessonStep.NONE:
+		return
+
+	_lesson_caption.text = "Union dispatch · %d/3" % step
+	_lesson_text.text = LESSON_TEXTS[step]
+	_ghost.visible = step == LessonStep.SWEEP
+
+	if step != LessonStep.SWEEP:
+		refresh() # The board button comes back
+
+
+func _process(delta: float) -> void:
+	if _lesson_step == LessonStep.NONE:
+		return
+
+	_lesson_time += delta
+
+	match _lesson_step:
+		LessonStep.SWEEP:
+			_sweep(delta)
+		LessonStep.PRICE:
+			var is_fare := _lesson_time < PRICE_TIME * 0.5
+			_flash([_fare_label, _fare_value] if is_fare else [_transfer_label, _transfer_value])
+			_steady([_transfer_label, _transfer_value] if is_fare else [_fare_label, _fare_value])
+
+			if _lesson_time >= PRICE_TIME:
+				_set_lesson_step(LessonStep.INSURANCE)
+		LessonStep.INSURANCE:
+			_flash([_plans])
+
+
+# The ghost crosses the part of the map in view toward the deep end, and the fee shown is the
+# ghost's.
+func _sweep(delta: float) -> void:
+	if not _map_frame.visible:
+		return
+
+	var t := fmod(_lesson_time, SWEEP_TIME) / SWEEP_TIME
+	var share := lerpf(SWEEP_FROM, SWEEP_TO, smoothstep(0.0, 1.0, t))
+	var km := Vector2(maxf(_map.px_to_km(Vector2(_map.size.x * share, 0.0)).x, 0.0), 0.0)
+	_ghost.km = km
+	_ghost.queue_redraw()
+	_sweep_timer -= delta
+
+	if _sweep_timer > 0.0:
+		return
+
+	_sweep_timer = SWEEP_REFRESH
+	_drop = DropQuote.create(_route, km)
+	refresh()
+
+
+func _on_map_clicked() -> void:
+	if _lesson_step == LessonStep.SWEEP:
+		_set_lesson_step(LessonStep.PRICE)
+
+
+func _flash(controls: Array) -> void:
+	var glow := 0.65 if Settings.reduce_flashing else 0.4 + 0.6 * absf(cos(_lesson_time * FLASH_SPEED * 0.5))
+	var tint := Color.WHITE.lerp(HubStyle.WARN, 0.6)
+	tint.a = glow
+
+	for control: Control in controls:
+		control.modulate = tint
+
+
+func _steady(controls: Array) -> void:
+	for control: Control in controls:
+		control.modulate = Color.WHITE
+
+
+func _reset_flashes() -> void:
+	_steady([_fare_label, _fare_value, _transfer_label, _transfer_value, _plans])
+
+
+# The lesson's ghost on the map: a dashed line across the belt at its depth, and the words "deeper".
+class GhostCursor:
+	extends Control
+
+	const DASH: float = 6.0 # px
+	const COLOR := Color(0.95, 0.78, 0.36, 0.85) # HubStyle.WARN, a little see-through
+
+	var map: DropMap
+	var km := Vector2.ZERO
+
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+
+	func _draw() -> void:
+		if map == null:
+			return
+
+		var at := map.km_to_px(km)
+		var y := 0.0
+
+		while y < size.y:
+			draw_line(Vector2(at.x, y), Vector2(at.x, minf(y + DASH, size.y)), COLOR, 2.0)
+			y += DASH * 2.0
+
+		var diamond := PackedVector2Array([at + Vector2(0, -7), at + Vector2(7, 0), at + Vector2(0, 7), at + Vector2(-7, 0)])
+		draw_colored_polygon(diamond, COLOR)
+		draw_string(get_theme_default_font(), at + Vector2(10.0, -10.0), "deeper →", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, COLOR)

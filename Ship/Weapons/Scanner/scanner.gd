@@ -7,7 +7,9 @@ extends HardpointWeapon
 # cells the line has crossed (Asteroid.mark_scanned): that is how far the scan has got.
 # Two builds (precise, set in the scene):
 # - basic: the ore the line crosses shows as a blurry heat map (ScanOverlay). Once it has met
-#   ore, the readout lists one to three possible ores; the real one is always among them.
+#   ore or a gem, the readout lists the possible ores (guess_ores). It may name ores that
+#   aren't there, never leaves out one that is: every gem is named too. Ice isn't. A rock fully
+#   scanned (full_coverage) counts as found if it holds any, even in the cells the line missed.
 # - precision: the ore cells themselves show up (Asteroid.reveal_ore_cells), and a tech readout
 #   gives the ore, how many ore cells have been found and what they are worth.
 # Either way, "no ore detected" only shows once the line has covered the whole rock (full_coverage).
@@ -115,6 +117,7 @@ func _physics_process(delta: float) -> void:
 			else:
 				rock.add_heat(crossed)
 
+			mark_full_find(rock, full_coverage)
 			readout_rocks[rock] = readout_linger
 
 
@@ -132,7 +135,7 @@ func is_fully_scanned(rock: Asteroid) -> bool:
 	return rock.get_scan_coverage() >= full_coverage
 
 
-# One to three ores, the real one among them, sorted so its place gives nothing away.
+# The rock's ores, maybe with a couple that aren't there, sorted so their place gives nothing away.
 func get_probable_ores(rock: Asteroid) -> Array[int]:
 	return guess_ores(rock)
 
@@ -142,34 +145,46 @@ func get_found_value(rock: Asteroid) -> float:
 	return get_value_of_found_ore(rock)
 
 
-# Seeded by the rock's look, which its chunks inherit: the guesses don't change as it's cut.
+# Imprecise but never short: every ore the rock holds is named, and up to two valuable ores it
+# doesn't hold may be added. The rock's valuable ore (with the decoys), any other valuable ore in
+# it, and each gem. Ice isn't named: it isn't worth a scan.
+# A rock with only gems gets no decoys: the guesses then are exact.
+# Seeded by the rock's look, which its chunks inherit: the decoys don't change as it's cut.
 # Static: the Sparrowhawk's SideScanArray guesses the same way.
-# A gem in the rock always shows among the guesses: gem cells read clearly on a scanner.
 static func guess_ores(rock: Asteroid) -> Array[int]:
-	var gem := rock.get_main_gem() if rock.has_gem_cells() else -1
+	var valuables := rock.get_valuable_ore_types()
+	var gems := rock.get_gem_types()
+	var ores: Array[int] = []
 
-	if gem >= 0 and not rock.has_ore_cells():
-		return [gem]
+	if not valuables.is_empty() or gems.is_empty():
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(rock.look_seed)
+		var others: Array[int] = []
 
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(rock.look_seed)
+		for ore in CellMaterials.VALUABLE_ORES:
+			if ore != rock.ore_type:
+				others.append(ore)
 
-	var others: Array[int] = []
+		ores.append(rock.ore_type)
 
-	for ore in CellMaterials.VALUABLE_ORES:
-		if ore != rock.ore_type:
-			others.append(ore)
+		for i in rng.randi_range(0, 2):
+			ores.append(others.pop_at(rng.randi_range(0, others.size() - 1)))
 
-	var ores: Array[int] = [rock.ore_type]
+	for ore in valuables: # The odd cells of a second ore
+		if not ores.has(ore):
+			ores.append(ore)
 
-	for i in rng.randi_range(0, 2):
-		ores.append(others.pop_at(rng.randi_range(0, others.size() - 1)))
-
-	if gem >= 0:
-		ores.append(gem)
-
+	ores.append_array(gems)
 	ores.sort()
 	return ores
+
+
+# Once the line has covered the whole rock, the scanner knows what it holds, even in the few cells
+# it never crossed: a fully scanned rock with ore or gems in it never reads "no ore".
+# Static: SideScanArray does the same.
+static func mark_full_find(rock: Asteroid, coverage_needed: float) -> void:
+	if not rock.scan_found_ore and rock.get_scan_coverage() >= coverage_needed and rock.has_scan_finds():
+		rock.scan_found_ore = true
 
 
 static func get_value_of_found_ore(rock: Asteroid) -> float:

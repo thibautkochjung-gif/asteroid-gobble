@@ -1,0 +1,24 @@
+[remap]
+
+importer="wav"
+type="AudioStreamWAV"
+uid="uid://brfw36tgyo78q"
+path="res://.godot/imported/tool_lance_hit_a.wav-ff26c0c4363d8851dc56628a82325bc1.sample"
+
+[deps]
+
+source_file="res://Claude outputs/sfx_lance_charges_v2/tool_lance_hit_a.wav"
+dest_files=["res://.godot/imported/tool_lance_hit_a.wav-ff26c0c4363d8851dc56628a82325bc1.sample"]
+
+[params]
+
+force/8_bit=false
+force/mono=false
+force/max_rate=false
+force/max_rate_hz=44100
+edit/trim=false
+edit/normalize=false
+edit/loop_mode=0
+edit/loop_begin=0
+edit/loop_end=-1
+compress/mode=2

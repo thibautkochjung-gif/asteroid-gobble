@@ -1,0 +1,20 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Ship/Weapons/Siphon/siphon_harpoon.gd" id="1_script"]
+
+[node name="TaprootSiphon" type="Node2D"]
+z_index = 1
+script = ExtResource("1_script")
+aim_arc_degrees = 20.0
+hose_length = 900.0
+flow_rate = 6.0
+bores_all = true
+body_color = Color(0.62, 0.42, 0.2, 1)
+
+[node name="Muzzle" type="Marker2D" parent="."]
+position = Vector2(22, 0)
+
+[node name="Preview" type="Line2D" parent="Muzzle"]
+begin_cap_mode = 2
+end_cap_mode = 2
+antialiased = true

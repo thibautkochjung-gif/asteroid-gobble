@@ -9,7 +9,8 @@ extends WorkRoom
 #   go there first too (the grinder's mill, cache canisters: ShipRooms.store_loose_cell).
 #   So the still works without an ore bin.
 # - Then the ore bins.
-# With a smelter aboard, untick water ice in its settings, or the ice gets smelted before it gets here.
+# With a smelter aboard, its water tank comes first: the still gets ice once the tank is full or
+# not filling (ship menu, Modules tab).
 # Switched off, the hopper takes nothing: the ice goes to the ore bins instead.
 # About one fuel per cell: a front-slot ore bin full of ice (about 80 cells) fills the Bucket's tank.
 # Bigger room, faster melt (WorkRoom.get_work_speed).

@@ -31,6 +31,7 @@ const SHINE_VALUES: Array[float] = [0.0, 0.5, 1.0] # CellMaterial.shine -> R of 
 const SHINE_GLOW: float = 0.25 # A lit buried gem. Keep in step with the shader
 
 var material: ShaderMaterial
+var wreck: WreckSalvage # Set for a wreck: its plating, and the salvage not seen yet, are drawn in the hull's own paint
 var grid_origin: Vector2i # Cell under the grid's top-left pixel: one empty cell of margin, for the outline
 var grid_size: Vector2i # In cells
 
@@ -217,6 +218,9 @@ func _paint_cell(cell: Vector2i, display_id: int, keep_shade: bool, is_glowing: 
 # texel: in the body's texel coordinates (cell * TEXELS_PER_CELL + position in the cell).
 func _get_texel_color(texel: Vector2i, display_id: int) -> Color:
 	var cell_material := CellMaterials.get_material(display_id)
+
+	if wreck != null and (cell_material.draws_from_art or display_id == CellMaterials.HIDDEN_ORE_LOOK):
+		return wreck.get_texel_color(texel)
 	var roll := _get_roll(texel)
 
 	if roll < cell_material.dark_chance:

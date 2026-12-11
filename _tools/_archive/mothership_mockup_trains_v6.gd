@@ -1,4 +1,4 @@
-extends "res://_tools/mothership_mockup_trains_v5.gd"
+extends "res://_tools/_archive/mothership_mockup_trains_v5.gd"
 
 # Round 7: G4 (heavy) in four meaner palettes. Same shapes, colours from the palette below.
 # - H1 gunmetal and red: dark steel, red hazard bands, a red-hot reactor

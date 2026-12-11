@@ -66,6 +66,30 @@ const PX_PER_KM: float = 1000.0
 @export var ruby_share_reference: float = 0.45
 @export var ruby_share_bottom: float = 0.6
 
+@export_group("Water ice")
+## Each rock's ice odds × this at reference_depth_km and depth_km (×1 at depth 0). Deeper sectors hold
+## more rocks, and bigger ones: these bring the ice per sector back to what it is by the station, so
+## water is as common at every depth. Measured with _tools/ice_depth_check.tscn (dec. 2026): rerun it
+## after changing the density or size curves.
+@export var ice_at_reference: float = 0.66
+@export var ice_at_bottom: float = 0.62
+
+@export_group("Gas")
+## Share of rocks holding gas pockets, the same everywhere. Rocks too small to seal a pocket deep
+## enough never hold one (AsteroidBlueprint._place_gas_pockets).
+@export_range(0.0, 1.0) var gas_chance: float = 0.027
+## Pocket sizes × this at reference_depth_km and depth_km (×1 at depth 0).
+@export var gas_size_at_reference: float = 2.0
+@export var gas_size_at_bottom: float = 3.0
+## Share of the pockets that hold helium-3 at depth 0, reference_depth_km and depth_km. The rest is
+## methane, or vitriol past vitriol_min_depth.
+@export var helium_share_top: float = 0.15
+@export var helium_share_reference: float = 0.3
+@export var helium_share_bottom: float = 0.4
+## Vitriol: none above this depth (km), the deeper half of the belt. Then up to vitriol_share_bottom at depth_km.
+@export var vitriol_min_depth: float = 150.0
+@export var vitriol_share_bottom: float = 0.35
+
 @export_group("Mothership route")
 @export var turnaround_depth: Vector2 = Vector2(240.0, 285.0) # km, deepest point of the route. Was 80-95
 @export var crossing_ratio: Vector2 = Vector2(0.38, 0.55) # Where the legs cross, as a share of the turnaround depth
@@ -129,6 +153,10 @@ func get_ore_ratio_factor(depth: float) -> float:
 	return get_depth_curve(depth, 1.0, ore_ratio_at_reference, ore_ratio_at_bottom) * ore_ratio_scale
 
 
+func get_ice_factor(depth: float) -> float:
+	return get_depth_curve(depth, 1.0, ice_at_reference, ice_at_bottom)
+
+
 func get_gem_chance(depth: float) -> float:
 	return get_depth_curve(depth, gem_chance_top, gem_chance_reference, gem_chance_bottom)
 
@@ -142,6 +170,21 @@ func get_ruby_share(depth: float) -> float:
 		return 0.0
 
 	return get_depth_curve(depth, 0.0, ruby_share_reference, ruby_share_bottom, ruby_min_depth)
+
+
+func get_gas_size_factor(depth: float) -> float:
+	return get_depth_curve(depth, 1.0, gas_size_at_reference, gas_size_at_bottom)
+
+
+func get_helium_share(depth: float) -> float:
+	return get_depth_curve(depth, helium_share_top, helium_share_reference, helium_share_bottom)
+
+
+func get_vitriol_share(depth: float) -> float:
+	if depth < vitriol_min_depth:
+		return 0.0
+
+	return lerpf(0.0, vitriol_share_bottom, clampf(inverse_lerp(vitriol_min_depth, depth_km, depth), 0.0, 1.0))
 
 
 # Weight of each ore at this depth, in CellMaterials.ORES order. Always 0 for water ice.

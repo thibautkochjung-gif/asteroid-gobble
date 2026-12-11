@@ -57,6 +57,13 @@ func _fit_scroll() -> void:
 	_scroll.custom_minimum_size.y = minf(wanted, max_body_height) if is_capped else wanted
 
 
+# A card over the body, outside its scroll box: it stays in view when the body scrolls, and stays
+# when a panel rebuilds its body (HubGuide's first-visit cards, the undock lesson).
+func add_banner(banner: Control) -> void:
+	content.add_child(banner)
+	content.move_child(banner, _scroll.get_index())
+
+
 func close_panel() -> void:
 	closed.emit()
 	queue_free()

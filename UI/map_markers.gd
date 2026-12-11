@@ -1,13 +1,13 @@
 class_name MapMarkers
 extends Control
 
-# Marks the props that want to be found (beacons, probes, flares, the cache, lost modules) and the
-# pickup mothership: a bracket and a label on screen, an arrow with the distance at the edge of the
+# Marks the props that want to be found (beacons, probes, flares, the cache, lost modules), the
+# pickup mothership and the spots of the prospectors' tips near the drop (AsteroidField.get_tip_markers): a bracket and a label on screen, an arrow with the distance at the edge of the
 # screen when off it. Each one says what its label is (get_marker_text): empty = no marker.
 # Screen-space overlay: lives in the HUD's CanvasLayer, reads the camera through the viewport's
 # canvas transform.
-# Markers stay out of the cockpit's panels: a target behind a panel gets the edge arrow, pinned to
-# the free view.
+# Markers stay out of the cockpit's panels and the objective strip: a target behind one gets the
+# edge arrow, pinned to the free view.
 
 @export var ship: Node2D # Distances are measured from it
 @export var cockpit: Cockpit # Optional. Without it, markers use the whole screen
@@ -34,12 +34,32 @@ func _draw() -> void:
 		var mothership := node as Mothership
 		_draw_marker(mothership.get_marker_position(), mothership.get_marker_text(), mothership.get_marker_color())
 
+	var field := AsteroidField.find(get_tree())
+
+	if field != null and ship != null:
+		for marker in field.get_tip_markers(ship.global_position):
+			if marker.get("quiet", false):
+				_draw_quiet_marker(marker.at, HubStyle.WARN)
+			else:
+				_draw_marker(marker.at, marker.text, HubStyle.WARN) # Amber, like the tips on the drop map
+
+
+# Just the bracket, and only when it's on screen: the other rocks of a tip, next to its labelled one.
+func _draw_quiet_marker(world_position: Vector2, color: Color) -> void:
+	var screen := cockpit.get_free_view_rect() if cockpit != null else get_viewport_rect()
+	screen = TutorialStrip.trim_view(screen, get_tree())
+	var at := get_viewport().get_canvas_transform() * world_position
+
+	if screen.grow(-edge_margin).has_point(at):
+		_draw_bracket(at, color)
+
 
 func _draw_marker(world_position: Vector2, text: String, color: Color) -> void:
 	if text.is_empty():
 		return
 
 	var screen := cockpit.get_free_view_rect() if cockpit != null else get_viewport_rect()
+	screen = TutorialStrip.trim_view(screen, get_tree()) # Not behind the objective strip either
 	var inner := screen.grow(-edge_margin)
 	var font := get_theme_default_font()
 	var at := get_viewport().get_canvas_transform() * world_position

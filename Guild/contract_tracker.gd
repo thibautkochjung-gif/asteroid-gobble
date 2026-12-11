@@ -5,8 +5,9 @@ extends Node
 # RunLink makes it and calls finish() on docking; GameState then pays what's done (Guild.settle_run).
 #
 # - Speed trial: the best speed this run.
-# - Survey: rocks the ship's scanners have fully scanned this run, counted once each (field rocks only:
-#   chunks of a rock already counted don't count again).
+# - Survey: field rocks the ship's scanners (hardpoint scanners, the Sparrowhawk's side-scan array)
+#   have fully scanned this run, each counted once (chunks have no field id). Giants for a giant survey;
+#   for an ore survey, the cells of that ore in the rocks, as many as the rock held at its most.
 # - Specimen tow: the biggest uncut field rock within tow_range of the ship, right now.
 # - Claim markers: beacons in space, each within claim_range of a different rock that holds ore, right now.
 # - Core sample: the most seen cells of its ore in one chunk in the specimen rooms, right now. At
@@ -24,7 +25,8 @@ var hardpoints: ShipHardpoints
 var ship_rooms: ShipRooms
 
 var _contracts: Array[Contract] = []
-var _surveyed: Dictionary[int, bool] = {} # Field ids of the rocks counted for surveys
+var _giants: Dictionary[int, bool] = {} # Field ids of the giants fully scanned this run
+var _ore_scanned: Dictionary[int, Vector2i] = {} # Field id -> (ore, its cells) of the rocks fully scanned this run
 var _announced: Dictionary[Contract, bool] = {} # Field contracts already reported done this run
 var _time_left: float = 0.0
 var _hud: HudContracts
@@ -55,11 +57,14 @@ func _physics_process(delta: float) -> void:
 	if _contracts.is_empty() or ship == null:
 		return
 
-	var speed := ship.linear_velocity.length() # 1 px = 1 m (Cockpit.pixels_per_meter)
+	# A frozen ship is carried (the mothership pulling it into its slot, then its jump): that speed
+	# isn't the pilot's
+	if not ship.freeze:
+		var speed := ship.linear_velocity.length() # 1 px = 1 m (Cockpit.pixels_per_meter)
 
-	for contract in _contracts:
-		if contract.type == Contract.Type.SPEED_TRIAL:
-			contract.progress = maxf(contract.progress, speed)
+		for contract in _contracts:
+			if contract.type == Contract.Type.SPEED_TRIAL:
+				contract.progress = maxf(contract.progress, speed)
 
 	_time_left -= delta
 
@@ -79,11 +84,24 @@ func finish() -> void:
 		ship_rooms.hand_in_samples(_contracts)
 
 
+# The recovery tug: the cargo stays behind, so contracts that count what the ship brings home
+# (specimen tows, core samples) get nothing this run. Surveys and claims still count.
+func finish_without_cargo() -> void:
+	_update_slow_contracts()
+
+	for contract in _contracts:
+		if contract.type == Contract.Type.SPECIMEN_TOW or contract.type == Contract.Type.CORE_SAMPLE:
+			contract.progress = 0.0
+
+
 func _update_slow_contracts() -> void:
+	if _has_survey():
+		_record_scans()
+
 	for contract in _contracts:
 		match contract.type:
 			Contract.Type.SURVEY:
-				contract.progress = _count_surveyed(contract.min_cells)
+				contract.progress = _count_surveyed(contract)
 			Contract.Type.SPECIMEN_TOW:
 				contract.progress = _get_biggest_specimen()
 			Contract.Type.CLAIM_MARKERS:
@@ -97,25 +115,59 @@ func _update_slow_contracts() -> void:
 	_hud.queue_redraw()
 
 
-# Survey contracts can have different sizes: a rock counts for every contract it's big enough for.
-func _count_surveyed(min_cells: int) -> int:
+func _has_survey() -> bool:
+	for contract in _contracts:
+		if contract.type == Contract.Type.SURVEY:
+			return true
+
+	return false
+
+
+# Rocks the scanners are showing, fully scanned: giants, and the ore cells each holds.
+func _record_scans() -> void:
+	for scanner in _get_scanners():
+		var rocks: Dictionary[Asteroid, float] = scanner.get(&"readout_rocks")
+
+		for rock in rocks:
+			if not is_instance_valid(rock) or rock.field_id < 0 or not scanner.call(&"is_fully_scanned", rock):
+				continue
+
+			if rock.is_giant:
+				_giants[rock.field_id] = true
+
+			var before: Vector2i = _ore_scanned.get(rock.field_id, Vector2i(rock.ore_type, 0))
+			_ore_scanned[rock.field_id] = Vector2i(rock.ore_type, maxi(before.y, rock.get_ore_cell_count()))
+
+
+# The hardpoint scanners, and the side-scan array if the hull has one.
+func _get_scanners() -> Array[Node]:
+	var scanners: Array[Node] = []
+
 	for weapon in hardpoints.weapons:
-		var scanner := weapon as Scanner
+		if weapon is Scanner:
+			scanners.append(weapon)
 
-		if scanner == null:
-			continue
+	if ship != null:
+		for child in ship.get_children():
+			if child is SideScanArray:
+				scanners.append(child)
 
-		for rock in scanner.readout_rocks:
-			if is_instance_valid(rock) and rock.field_id >= 0 and scanner.is_fully_scanned(rock):
-				_surveyed[rock.field_id] = rock.cells.size() >= min_cells or _surveyed.get(rock.field_id, false)
+	return scanners
 
-	var count := 0
 
-	for field_id in _surveyed:
-		if _surveyed[field_id]:
-			count += 1
+func _count_surveyed(contract: Contract) -> int:
+	if contract.is_giant_survey():
+		return _giants.size()
 
-	return count
+	var cells := 0
+
+	for field_id in _ore_scanned:
+		var found := _ore_scanned[field_id]
+
+		if found.x == contract.ore_id:
+			cells += found.y
+
+	return cells
 
 
 func _get_biggest_specimen() -> int:

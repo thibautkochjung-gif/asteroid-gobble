@@ -3,7 +3,8 @@ extends Node2D
 
 # Owns the swappable weapon slots: every Node2D child is a hardpoint, in tree order.
 # Hardpoints work in pairs: slots 1-2, 3-4... Only the active pair fires. LMB (hardpoint_left) fires
-# its first slot, RMB (hardpoint_right) its second, and Tab (switch_hardpoint_pair) moves to the next pair.
+# the pair's slot on the ship's left (port), RMB (hardpoint_right) the one on its right, whatever their
+# order in the scene; and Tab (switch_hardpoint_pair) moves to the next pair.
 # Weapons don't know about pairs: each one reads its own action, "fire_hardpoint_N". Those actions have
 # no key bound; this node presses and releases them from LMB and RMB (Input.action_press/release), so
 # is_action_just_pressed() etc. keep working in the weapons as before.
@@ -41,9 +42,14 @@ const WEAPON_SCENE_PATHS := {
 	HardpointWeapon.Type.HEAVY_TRACTOR_BEAM: "res://Ship/Weapons/TractorBeam/heavy_tractor_beam.tscn",
 	HardpointWeapon.Type.SMART_TRACTOR_BEAM: "res://Ship/Weapons/TractorBeam/smart_tractor_beam.tscn",
 	HardpointWeapon.Type.BREACHING_LANCE: "res://Ship/Weapons/Lance/breaching_lance.tscn",
-	HardpointWeapon.Type.DEFLECTOR_PROW: "res://Ship/Weapons/Prow/deflector_prow.tscn",
 	HardpointWeapon.Type.DISCOMBOBULATOR: "res://Ship/Weapons/Discombobulator/discombobulator.tscn",
 	HardpointWeapon.Type.RAM_DOORS: "res://Ship/Weapons/Prow/ram_doors.tscn",
+	HardpointWeapon.Type.PARTING_BEAM: "res://Ship/Weapons/PartingBeam/parting_beam.tscn",
+	HardpointWeapon.Type.GAS_STRAW: "res://Ship/Weapons/GasStraw/gas_straw.tscn",
+	HardpointWeapon.Type.PUMP_STRAW: "res://Ship/Weapons/GasStraw/pump_straw.tscn",
+	HardpointWeapon.Type.SIPHON_HARPOON: "res://Ship/Weapons/Siphon/siphon_harpoon.tscn",
+	HardpointWeapon.Type.TAPROOT_SIPHON: "res://Ship/Weapons/Siphon/taproot_siphon.tscn",
+	HardpointWeapon.Type.APPRAISAL_SCANNER: "res://Ship/Weapons/Appraisal/appraisal_scanner.tscn",
 }
 
 @export var ship: RigidBody2D
@@ -59,6 +65,7 @@ var weapons: Array[HardpointWeapon] = [] # Same index as slots. null = empty har
 var built_in_ammo: int = 0
 var active_pair: int = 0
 var module_settings: Dictionary = {} # Settings key -> the weapon's settings. Set by ShipLoadout.apply()
+var starting_conditions: Array[float] = [] # By slot: each weapon's condition (ShipLoadout.conditions). Set by ShipLoadout.apply(). Missing: 1
 
 var _held_slots: Array[int] = [-1, -1] # Slot pressed by LMB, by RMB. -1 = none
 var _is_mouse_taken: bool = false # Something else has the mouse buttons (drone mode, an armed soft point): nothing fires
@@ -93,6 +100,9 @@ func install_weapon(slot_index: int, type: HardpointWeapon.Type) -> void:
 		slots[slot_index].remove_child(old_weapon)
 		old_weapon.queue_free()
 
+	if not WEAPON_SCENE_PATHS.has(type):
+		return # A retired type (the deflector prow, now a soft point): the slot stays empty
+
 	var weapon: HardpointWeapon = load(WEAPON_SCENE_PATHS[type]).instantiate()
 	weapon.weapon_type = type
 	weapon.fire_action = get_fire_action(slot_index)
@@ -100,6 +110,7 @@ func install_weapon(slot_index: int, type: HardpointWeapon.Type) -> void:
 	weapon.hangar = hangar
 	weapon.ammo_source = self
 	weapon.settings_key = get_settings_key(slot_index, type)
+	weapon.condition = starting_conditions[slot_index] if slot_index < starting_conditions.size() else 1.0
 	weapon.apply_settings(module_settings.get(weapon.settings_key, {}))
 	weapon.cooldown_blocked.connect(_on_weapon_cooldown_blocked.bind(weapon))
 	weapon.message.connect(_on_weapon_message.bind(weapon))
@@ -142,7 +153,23 @@ func is_slot_active(slot_index: int) -> bool:
 
 # The physical action that fires this slot when its pair is active: LMB or RMB.
 func get_trigger_action(slot_index: int) -> StringName:
-	return LEFT_ACTION if slot_index % 2 == 0 else RIGHT_ACTION
+	var pair := get_pair(slot_index)
+	return LEFT_ACTION if _get_pair_slot(pair, 0) == slot_index else RIGHT_ACTION
+
+
+# The slot of this pair that a mouse button fires. side 0 = LMB: the slot on the ship's left
+# (negative y, the ship facing +x). On the centreline, or alone in its pair, the first slot goes left.
+func _get_pair_slot(pair: int, side: int) -> int:
+	var first := pair * 2
+	var second := first + 1
+
+	if second >= slots.size():
+		return first if side == 0 else second
+
+	var is_swapped := slots[second].position.y < slots[first].position.y
+	var left_slot := second if is_swapped else first
+	var right_slot := first if is_swapped else second
+	return left_slot if side == 0 else right_slot
 
 
 func switch_pair() -> void:
@@ -223,7 +250,7 @@ func _physics_process(_delta: float) -> void:
 
 
 func _press(side: int) -> void:
-	var slot_index := active_pair * 2 + side
+	var slot_index := _get_pair_slot(active_pair, side)
 
 	if slot_index >= slots.size():
 		return

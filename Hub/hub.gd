@@ -20,7 +20,15 @@ extends Control
 # When a sale unlocks field notes (OreTraits), a notice at the top of the screen says so, with a
 # button to read them in the office.
 #
+# Onboarding (HubGuide): one callout pulses at a time, toward the area a new player needs next, and
+# each panel shows a short card the first time it opens. After the shakedown run, the report is
+# followed by the repossession notice (RepoPanel).
+#
 # Debug builds: F9 gives 10,000 cr, F10 starts a new game.
+#
+# Backdrop mode (is_backdrop, set before it enters the tree): the main menu shows the station
+# behind its buttons. Only the station is built, turning and lit: no areas, callouts, header or
+# panels, no input. backdrop_center_x and backdrop_zoom move it aside to make room for the menu.
 
 const STAGE_SIZE := HubStyle.STAGE_SIZE
 const SKY_SCALE: float = 2.0 # Stage px per sky image pixel. The station art is 1:1
@@ -30,6 +38,7 @@ const SPIN_PERIOD: float = 240.0 # s per turn. A real ring this size turns in ab
 const PANEL_POSITION := Vector2(816.0, 70.0)
 const NOTICE_WIDTH: float = 440.0
 const NOTICE_TIME: float = 8.0 # s on screen before it fades
+const PULSE_SPEED: float = 4.0 # rad/s of the pointed-at callout's glow (HubGuide)
 
 const SKY_TEXTURE: Texture2D = preload("res://Hub/Art/sky.png")
 const HUB_CORE_TEXTURE: Texture2D = preload("res://Hub/Art/hub_core.png")
@@ -76,6 +85,11 @@ var _office: OfficeScreen
 var _scrim: ColorRect # Dims the station while a panel is open
 var _pixel_material := ShaderMaterial.new()
 var _notice: PanelContainer
+var _guide: HubGuide
+
+var is_backdrop: bool = false # Set before add_child: see "Backdrop mode" above
+var backdrop_center_x: float = 0.5 # Share of the window's width where the ring's centre sits
+var backdrop_zoom: float = 1.0 # Times the station's usual size
 
 @onready var stage: Control = $Stage
 @onready var spin: Control = $Stage/Spin
@@ -91,6 +105,12 @@ var _notice: PanelContainer
 func _ready() -> void:
 	theme = HubStyle.get_theme()
 	_pixel_material.shader = SMOOTH_PIXELS
+
+	# The hub's root samples textures with Nearest, for the station's pixel art. Text inherits that
+	# too, and a glyph scaled with Nearest loses whole rows and columns of pixels: the bar of a "T",
+	# the middle of a "2". Everything that's mostly text samples smoothly instead.
+	for text_layer: Control in [callouts, header, panels]:
+		text_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_build_scrim()
 	_use_smooth_pixels(station)
 	_fit_stage()
@@ -98,6 +118,14 @@ func _ready() -> void:
 
 	_build_spin()
 	_build_details()
+
+	if is_backdrop:
+		for part: Control in [highlights, areas, callouts, header, panels]:
+			part.visible = false
+
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		return
+
 	_build_areas()
 	_build_header()
 
@@ -110,12 +138,22 @@ func _ready() -> void:
 	GameState.factories_changed.connect(_refresh_status)
 	_refresh_status()
 
+	_guide = HubGuide.new()
+	_guide.hub = self
+	add_child(_guide)
+
 	if not GameState.last_report.is_empty():
-		_show_panel(&"report", ReportPanel.new(GameState.last_report))
+		var report := GameState.last_report
+		var report_panel := ReportPanel.new(report)
+		_show_panel(&"report", report_panel)
 		GameState.last_report = {}
+
+		if report.has("repossessed"):
+			report_panel.closed.connect(func() -> void: _show_panel.call_deferred(&"repo", RepoPanel.new(str(report.repossessed))))
 
 	GameState.field_notes_unlocked.connect(_show_new_notes)
 	_show_new_notes() # Notes from guild deliveries at the end of the run
+	_check_demo_complete.call_deferred()
 
 
 # The override is the hub's: the rest of the game uses the window's own oversampling.
@@ -133,8 +171,13 @@ func _process(delta: float) -> void:
 	for i in _sparks.size():
 		_sparks[i].visible = fmod(_time * (1.0 + i * 0.13) + i * 0.4, 1.1) < 0.25
 
+	_update_highlights()
+
 
 func _unhandled_input(event: InputEvent) -> void:
+	if is_backdrop:
+		return
+
 	if event.is_action_pressed(&"ui_cancel") and _panel != null:
 		_panel.close_panel()
 		get_viewport().set_input_as_handled()
@@ -162,8 +205,12 @@ func _unhandled_input(event: InputEvent) -> void:
 func _fit_stage() -> void:
 	var view := get_viewport_rect().size
 	var scale_factor := HubStyle.get_stage_scale(view)
-	stage.scale = Vector2(scale_factor, scale_factor)
-	stage.position = (view - STAGE_SIZE * scale_factor) * 0.5
+	var shown_scale := scale_factor * backdrop_zoom if is_backdrop else scale_factor
+	stage.scale = Vector2(shown_scale, shown_scale)
+	stage.position = (view - STAGE_SIZE * shown_scale) * 0.5
+
+	if is_backdrop:
+		stage.position.x = view.x * backdrop_center_x - STAGE_SIZE.x * 0.5 * shown_scale
 
 	# Fonts are rasterized for the window's stretch only, not for the stage's scale on top of it:
 	# scaled afterwards, letters lose or double pixel columns and look thin in places. Telling the
@@ -318,7 +365,8 @@ func _build_areas() -> void:
 		var tag := Button.new()
 		tag.position = tag_rect.position
 		tag.size = tag_rect.size
-		tag.add_theme_stylebox_override(&"normal", HubStyle.box(HubStyle.TAG_BG, HubStyle.GOOD, 2, 6))
+		var normal_box := HubStyle.box(HubStyle.TAG_BG, HubStyle.GOOD, 2, 6) # Its border glows when HubGuide points here
+		tag.add_theme_stylebox_override(&"normal", normal_box)
 		tag.add_theme_stylebox_override(&"hover", HubStyle.box(HubStyle.TAG_BG, HubStyle.ACCENT, 2, 6))
 		tag.add_theme_stylebox_override(&"pressed", HubStyle.box(HubStyle.TAG_BG, HubStyle.ACCENT, 2, 6))
 		tag.add_theme_stylebox_override(&"focus", HubStyle.box(Color.TRANSPARENT, HubStyle.ACCENT, 2, 6))
@@ -337,7 +385,7 @@ func _build_areas() -> void:
 		var status := HubStyle.label("", HubStyle.BODY_SIZE, HubStyle.TEXT)
 		text.add_child(status)
 
-		_ui[id] = { "highlight": highlight, "tag": tag, "lines": [line, marker], "title": title, "status": status }
+		_ui[id] = { "highlight": highlight, "tag": tag, "lines": [line, marker], "title": title, "status": status, "normal_box": normal_box }
 
 
 func _build_header() -> void:
@@ -412,6 +460,10 @@ func _refresh_factory_status() -> void:
 	var needed := GameState.ECONOMY.factory_rank
 	var short := 0
 
+	if not Edition.has_feature(Edition.Feature.FACTORIES):
+		status.text = "Full game only"
+		return
+
 	for factory in factories.list:
 		var recipe := factories.get_factory_recipe(factory)
 
@@ -442,10 +494,19 @@ func _on_unhover(id: StringName) -> void:
 	_update_highlights()
 
 
+# Called every frame too: the callout HubGuide points at glows between green and amber.
 func _update_highlights() -> void:
+	var pulse := _guide.pulse if _guide != null else &""
+	var glow := 0.5 + 0.5 * sin(_time * PULSE_SPEED)
+
 	for id in _ui:
 		var is_lit := id == _hovered or id == _open_id or id == &"office" and _office != null
 		var color := HubStyle.ACCENT if is_lit else HubStyle.GOOD
+
+		if id == pulse and not is_lit:
+			color = HubStyle.GOOD.lerp(HubStyle.WARN, glow)
+
+		(_ui[id].normal_box as StyleBoxFlat).border_color = color
 		_ui[id].highlight.visible = is_lit
 		_ui[id].title.add_theme_color_override(&"font_color", color)
 
@@ -455,6 +516,7 @@ func _update_highlights() -> void:
 
 func _open(id: StringName) -> void:
 	var title: String = AREAS[id].name
+	Feedback.log_event("station_screen", title)
 
 	match id:
 		&"market":
@@ -470,7 +532,8 @@ func _open(id: StringName) -> void:
 		&"office":
 			_open_office()
 		&"factory":
-			_show_panel(id, FactoryPanel.new())
+			if Edition.has_feature(Edition.Feature.FACTORIES):
+				_show_panel(id, FactoryPanel.new())
 		_:
 			_show_panel(id, ServicePanel.new(id, title))
 
@@ -520,6 +583,7 @@ func _show_panel(id: StringName, panel: HubPanel) -> void:
 	panels.add_child(panel)
 	_queue_place_panel()
 	_update_highlights()
+	_guide.on_panel_shown(id, panel)
 
 
 # Placing waits for the end of the frame, once the containers have laid everything out: during
@@ -562,6 +626,47 @@ func _on_panel_closed(panel: HubPanel) -> void:
 	_scrim.visible = false
 	_update_highlights()
 	_refresh_status()
+	_check_demo_complete.call_deferred() # The last hull or module of the demo was just bought
+
+
+# --- Notices
+
+
+# A one-off line from dispatch at the top of the screen (HubGuide), gone after a while.
+func show_tip_notice(text: String) -> void:
+	var notice := PanelContainer.new()
+	notice.add_theme_stylebox_override(&"panel", HubStyle.box(HubStyle.PANEL_BG, HubStyle.WARN, 1, 12))
+	notice.custom_minimum_size = Vector2(NOTICE_WIDTH, 0.0)
+	notice.position = Vector2((STAGE_SIZE.x - NOTICE_WIDTH) * 0.5, 18.0)
+	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(notice)
+
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override(&"separation", 4)
+	notice.add_child(column)
+	column.add_child(HubStyle.caption("Union dispatch", HubStyle.WARN))
+	var line := HubStyle.label(text, HubStyle.BODY_SIZE, HubStyle.TEXT)
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(line)
+
+	var tween := notice.create_tween()
+	tween.tween_interval(NOTICE_TIME)
+	tween.tween_property(notice, "modulate:a", 0.0, 0.6)
+	tween.tween_callback(notice.queue_free)
+
+
+# --- Demo complete
+
+
+# Once per save, with no other panel open: every hull and module of the demo has been owned.
+func _check_demo_complete() -> void:
+	if _panel != null or GameState.has_seen(GameState.DEMO_COMPLETE_ID) or not GameState.is_demo_complete():
+		return
+
+	GameState.mark_seen(GameState.DEMO_COMPLETE_ID)
+	GameState.save_game()
+	Feedback.log_event("demo_complete", "Every hull and module owned")
+	_show_panel(&"demo_complete", DemoCompletePanel.new())
 
 
 # --- Field notes notice

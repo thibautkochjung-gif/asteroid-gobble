@@ -6,13 +6,13 @@ extends Node
 # Keys: Page Down / Page Up = next / previous view. Each concept has a close and a wide view.
 
 const MAIN_SCENE: PackedScene = preload("res://main.tscn")
-const MockupDrawing := preload("res://_tools/mothership_mockup_drawing.gd")
-const MockupTrains := preload("res://_tools/mothership_mockup_trains.gd")
-const MockupTrainsV2 := preload("res://_tools/mothership_mockup_trains_v2.gd")
-const MockupTrainsV3 := preload("res://_tools/mothership_mockup_trains_v3.gd")
-const MockupTrainsV4 := preload("res://_tools/mothership_mockup_trains_v4.gd")
-const MockupTrainsV5 := preload("res://_tools/mothership_mockup_trains_v5.gd")
-const MockupTrainsV6 := preload("res://_tools/mothership_mockup_trains_v6.gd")
+const MockupDrawing := preload("res://_tools/_archive/mothership_mockup_drawing.gd")
+const MockupTrains := preload("res://_tools/_archive/mothership_mockup_trains.gd")
+const MockupTrainsV2 := preload("res://_tools/_archive/mothership_mockup_trains_v2.gd")
+const MockupTrainsV3 := preload("res://_tools/_archive/mothership_mockup_trains_v3.gd")
+const MockupTrainsV4 := preload("res://_tools/_archive/mothership_mockup_trains_v4.gd")
+const MockupTrainsV5 := preload("res://_tools/_archive/mothership_mockup_trains_v5.gd")
+const MockupTrainsV6 := preload("res://_tools/_archive/mothership_mockup_trains_v6.gd")
 const CONCEPTS := {
 	"A": "A: rack carrier",
 	"C": "C: road train",

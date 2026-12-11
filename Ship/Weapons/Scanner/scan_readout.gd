@@ -11,6 +11,19 @@ extends Control
 # It lives on a CanvasLayer under the scanner, so it goes away with it.
 # scanner: a Scanner, or the Sparrowhawk's SideScanArray. Both have readout_rocks, precise,
 # get_progress(), is_fully_scanned(), get_probable_ores() and get_found_value().
+#
+# The player's filter (ship menu, Modules, "Scan readout"; get_filter()): ores and gems to leave out,
+# a lowest value worth showing (precision only: the basic build doesn't know values), and whether
+# rocks with nothing in them get a NO ORE DETECTED tag. By default they don't. A rock the filter
+# leaves out keeps dim brackets and no text, so the player still sees it has been scanned. While a
+# rock is still being scanned and nothing has been found, it says SCANNING... with its progress.
+#
+# Hover: the mouse over a fully scanned rock shows its readout again, long after the scan, in the
+# look of the best scanner aboard (precision over basic: only that one's readout answers, so two
+# scanners don't stack two tags). The player asked for it: the filter doesn't apply, and an empty
+# rock says NO ORE DETECTED. The rock under the mouse comes from the flight computer
+# (ShipComputer.hovered) when it reads rocks, else from a point query here. When the computer's own
+# readout (RockReadout) is on the same rock, the text moves down below its lines.
 
 const BRACKET_ARM: float = 9.0
 const BRACKET_MARGIN: float = 6.0
@@ -18,6 +31,11 @@ const TEXT_GAP: float = 10.0 # Between the brackets and the text
 const TAG_PADDING := Vector2(8.0, 5.0)
 const STRIPE_WIDTH: float = 5.0
 const BAR_HEIGHT: float = 4.0
+const SETTINGS_KEY: String = "scan_readout" # In the loadout's module_settings
+const MIN_VALUE_STEPS: Array[int] = [0, 500, 2000, 5000, 15000] # Credits. The choices in the ship menu
+const HIDDEN_ALPHA: float = 0.35 # Brackets of a rock with nothing to show
+const HOVER_FILTER: Dictionary = { "show_empty": true } # Everything, empty rocks included
+const COMPUTER_LINE_HEIGHT: float = 14.0 # One line of RockReadout (font 12 + 2)
 
 @export var font_size: int = 13
 @export var small_font_size: int = 10
@@ -36,6 +54,8 @@ const BAR_HEIGHT: float = 4.0
 var scanner: Node
 
 var _time: float = 0.0
+var _text_shift: float = 0.0 # px down for the text of the rock being drawn (under RockReadout's lines)
+var _hover_owner: Node # The scanner aboard whose readout answers hovering. Found once
 
 
 func _ready() -> void:
@@ -52,38 +72,142 @@ func _draw() -> void:
 	if scanner == null:
 		return
 
+	var filter := get_filter()
+	var computer := _get_computer()
+	var hovered := _get_hovered_rock(computer) if _owns_hover() else null
+
+	if hovered != null and not scanner.is_fully_scanned(hovered):
+		hovered = null
+
 	for rock in scanner.readout_rocks:
-		if not is_instance_valid(rock):
+		if is_instance_valid(rock) and rock != hovered:
+			_draw_rock(rock, filter, computer)
+
+	if hovered != null:
+		_draw_rock(hovered, HOVER_FILTER, computer)
+
+
+func _draw_rock(rock: Asteroid, filter: Dictionary, computer: ShipComputer) -> void:
+	var bounds := _get_screen_bounds(rock).grow(BRACKET_MARGIN)
+	_text_shift = _get_computer_lines(rock, computer) * COMPUTER_LINE_HEIGHT
+
+	if _text_shift > 0.0:
+		_text_shift += 6.0
+
+	if scanner.precise:
+		_draw_precise(rock, bounds, filter)
+	else:
+		_draw_basic(rock, bounds, filter)
+
+
+# --- Hover
+
+
+func _get_computer() -> ShipComputer:
+	var ship: Node = scanner.get(&"ship")
+	return ship.get_node_or_null(^"Computer") as ShipComputer if ship != null else null
+
+
+# Lines RockReadout writes beside this rock: REL and CLOSING, plus MATCH on the matched rock.
+func _get_computer_lines(rock: Asteroid, computer: ShipComputer) -> int:
+	if computer == null:
+		return 0
+
+	if computer.order == ShipComputer.Order.MATCH and computer.target == rock:
+		return 3
+
+	return 2 if computer.hovered == rock else 0
+
+
+func _get_hovered_rock(computer: ShipComputer) -> Asteroid:
+	if computer != null and computer.module != null and computer.module.can_read_rocks:
+		return computer.hovered if is_instance_valid(computer.hovered) else null
+
+	var ship := scanner.get(&"ship") as Node2D
+
+	if ship == null:
+		return null
+
+	var query := PhysicsPointQueryParameters2D.new()
+	query.position = ship.get_global_mouse_position()
+
+	for hit in ship.get_world_2d().direct_space_state.intersect_point(query, 16):
+		var rock := hit.collider as Asteroid
+
+		if rock != null and not rock.is_queued_for_deletion():
+			return rock
+
+	return null
+
+
+# True if this readout's scanner is the one that answers hovering: the first precision scanner
+# aboard, else the first scanner.
+func _owns_hover() -> bool:
+	if not is_instance_valid(_hover_owner):
+		_hover_owner = _find_hover_owner()
+
+	return _hover_owner == scanner
+
+
+func _find_hover_owner() -> Node:
+	var ship: Node = scanner.get(&"ship")
+
+	if ship == null:
+		return scanner
+
+	var best: Node = null
+
+	for node in ship.find_children("*", "Node", true, false):
+		if not &"readout_rocks" in node or not &"precise" in node:
 			continue
 
-		var bounds := _get_screen_bounds(rock).grow(BRACKET_MARGIN)
+		if best == null or node.precise and not best.precise:
+			best = node
 
-		if scanner.precise:
-			_draw_precise(rock, bounds)
-		else:
-			_draw_basic(rock, bounds)
+	return best if best != null else scanner
+
+
+# { "hidden": Array of CellMaterials.Id, "min_value": credits, "show_empty": bool }. Saved with the
+# ship (GameState.set_module_settings), read each frame: a change in the menu shows right away.
+static func get_filter() -> Dictionary:
+	if GameState.loadout == null:
+		return {}
+
+	return GameState.loadout.module_settings.get(SETTINGS_KEY, {})
 
 
 # --- Basic: a tag
 
 
-func _draw_basic(rock: Asteroid, bounds: Rect2) -> void:
-	_draw_brackets(bounds, tick_color, BRACKET_ARM * 0.7)
-
+func _draw_basic(rock: Asteroid, bounds: Rect2, filter: Dictionary) -> void:
 	var is_complete: bool = scanner.is_fully_scanned(rock)
-	var line: String
+	var hidden: Array = filter.get("hidden", [])
+	var line := ""
 
 	if rock.scan_found_ore:
-		var names := PackedStringArray()
+		var guesses: Array[int] = scanner.get_probable_ores(rock)
 
-		for ore in scanner.get_probable_ores(rock):
-			names.append(CellMaterials.get_material(ore).display_name.to_upper())
+		# Shown if any guess is wanted: the guesses are all the player knows
+		if guesses.any(func(ore: int) -> bool: return not hidden.has(ore)):
+			var names := PackedStringArray()
 
-		line = "POSSIBLE ORE: " + ", ".join(names)
-	elif is_complete:
-		line = "NO ORE DETECTED"
-	else:
+			for ore in guesses:
+				names.append(CellMaterials.get_material(ore).display_name.to_upper())
+
+			line = "POSSIBLE ORE: " + ", ".join(names)
+	elif not is_complete:
 		line = "SCANNING..."
+	elif filter.get("show_empty", false) and not rock.scan_found_gas:
+		line = "NO ORE DETECTED"
+
+	if rock.scan_found_gas:
+		line = "GAS PRESENT" if line.is_empty() or line == "SCANNING..." else line + " · GAS PRESENT"
+
+	if line.is_empty():
+		_draw_brackets(bounds, Color(tick_color, HIDDEN_ALPHA), BRACKET_ARM * 0.7)
+		return
+
+	_draw_brackets(bounds, tick_color, BRACKET_ARM * 0.7)
 
 	var font := get_theme_default_font()
 	var caption := "SCAN %d%%" % roundi(scanner.get_progress(rock) * 100.0)
@@ -93,7 +217,7 @@ func _draw_basic(rock: Asteroid, bounds: Rect2) -> void:
 	if not is_complete:
 		height += BAR_HEIGHT + 5.0
 
-	var tag := Rect2(bounds.end.x + TEXT_GAP, bounds.position.y, STRIPE_WIDTH + TAG_PADDING.x * 2.0 + text_width, height)
+	var tag := Rect2(bounds.end.x + TEXT_GAP, bounds.position.y + _text_shift, STRIPE_WIDTH + TAG_PADDING.x * 2.0 + text_width, height)
 
 	# Shadow, panel, outline, then the hazard stripe down its left edge.
 	draw_rect(Rect2(tag.position + Vector2(2.0, 2.0), tag.size), Color(0.0, 0.0, 0.0, 0.4))
@@ -121,37 +245,63 @@ func _draw_basic(rock: Asteroid, bounds: Rect2) -> void:
 # --- Precision: tech readout
 
 
-func _draw_precise(rock: Asteroid, bounds: Rect2) -> void:
-	_draw_brackets(bounds, tech_color, BRACKET_ARM)
-	_draw_scan_line(bounds)
-
-	var font := get_theme_default_font()
-	var at := Vector2(bounds.end.x + TEXT_GAP, bounds.position.y + small_font_size)
+func _draw_precise(rock: Asteroid, bounds: Rect2, filter: Dictionary) -> void:
+	var hidden: Array = filter.get("hidden", [])
+	var min_value := float(filter.get("min_value", 0))
+	var is_complete: bool = scanner.is_fully_scanned(rock)
 	var ore_name := CellMaterials.get_material(rock.ore_type).display_name.to_upper()
-	_draw_tech_text(font, at, "SPECTRAL ANALYSIS", small_font_size, tech_dim_color)
-	at.y += small_font_size + 6.0
-
 	var lines: Array[String] = []
 	var dim_lines: Array[String] = []
 
 	var found := rock.get_revealed_ore_count()
 	var stones := rock.get_gem_stones(true)
+	var is_ore_shown := found > 0 and not hidden.has(rock.ore_type)
+	var value: float = scanner.get_found_value(rock) if is_ore_shown else 0.0
 
-	if found > 0:
+	if is_ore_shown:
 		lines.append(ore_name)
 		lines.append("%d ORE CELLS FOUND" % found)
 		lines.append("VALUE FOUND  %s CR" % _format_credits(scanner.get_found_value(rock)))
 
 	# Each stone as seen so far: what it would sell for whole, once cut free. Twins are two stones.
 	for stone in stones:
+		if hidden.has(stone.x):
+			continue
+
+		value += CellMaterials.get_gem_value(stone.x, stone.y)
 		lines.append("%s  %d CELLS" % [CellMaterials.get_gem_name(stone.x, stone.y).to_upper(), stone.y])
 		lines.append("STONE VALUE  %s CR" % _format_credits(CellMaterials.get_gem_value(stone.x, stone.y)))
 
-	if lines.is_empty() and scanner.is_fully_scanned(rock):
+	# Not worth showing yet. Still scanning: there may be more to find.
+	if value < min_value:
+		lines.clear()
+
+	var gas_found: Dictionary[int, float] = rock.get_revealed_gas()
+
+	for gas in gas_found:
+		lines.append("%s POCKET  %d U" % [CellMaterials.get_material(gas).display_name.to_upper(), floori(gas_found[gas])])
+
+	var is_empty_rock := found == 0 and stones.is_empty() and gas_found.is_empty()
+
+	# Still scanning, with nothing found or only finds below the lowest value: more may turn up.
+	# Finds of hidden ores alone: nothing to say.
+	if lines.is_empty() and not is_complete and (is_empty_rock or value > 0.0):
+		lines.append("SCANNING...")
+	elif lines.is_empty() and is_empty_rock and filter.get("show_empty", false):
 		lines.append("NO ORE DETECTED")
 		dim_lines.append("TRACES  " + ore_name)
-	elif lines.is_empty():
-		lines.append("SCANNING...")
+
+	if lines.is_empty():
+		_draw_brackets(bounds, Color(tech_color, HIDDEN_ALPHA), BRACKET_ARM)
+		return
+
+	_draw_brackets(bounds, tech_color, BRACKET_ARM)
+	_draw_scan_line(bounds)
+
+	var font := get_theme_default_font()
+	var at := Vector2(bounds.end.x + TEXT_GAP, bounds.position.y + small_font_size + _text_shift)
+	_draw_tech_text(font, at, "SPECTRAL ANALYSIS", small_font_size, tech_dim_color)
+	at.y += small_font_size + 6.0
 
 	for line in lines:
 		at.y += font_size - small_font_size

@@ -1,4 +1,4 @@
-extends "res://_tools/mothership_mockup_drawing.gd"
+extends "res://_tools/_archive/mothership_mockup_drawing.gd"
 
 # Four looks for the road train (concept C). Same modules for all four: a tug with the plough,
 # then cars sized for small (S), medium (M) and large (L) ships. Mockup only.

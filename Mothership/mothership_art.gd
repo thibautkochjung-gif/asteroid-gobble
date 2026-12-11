@@ -42,11 +42,12 @@ const INSET := Color(0.26, 0.26, 0.27)
 
 const FLATBED := Color(0.73, 0.56, 0.14) # Rail yellow
 
+var model: Mothership # The train to draw. Null: the parent. The loading screen (DropLoader) sets a stand-in that isn't in the world
 var _rng := RandomNumberGenerator.new()
 
 
 func _draw() -> void:
-	var train := get_parent() as Mothership
+	var train := _get_train()
 
 	if train == null:
 		return
@@ -55,6 +56,14 @@ func _draw() -> void:
 	_draw_flatbeds(train)
 	_draw_locomotive()
 	_draw_deflector()
+
+
+# The train to draw: the model if one is set, else the parent.
+func _get_train() -> Mothership:
+	if model != null:
+		return model
+
+	return get_parent() as Mothership
 
 
 # --- Flatbeds

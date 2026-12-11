@@ -13,8 +13,12 @@ extends Camera2D
 @export var zoom_speed := 6.0 # How fast the zoom catches up with its target. Higher = snappier
 
 @export_group("Mouse look")
-@export var look_strength := 0.3 # Share of the mouse's distance from the screen centre the view leans by
-@export var max_look_share := 0.35 # Cap, as a share of the half-screen on each axis. Below 1, the ship stays in view
+@export var look_strength := 0.3 # Share of the mouse's distance from the screen centre the view leans by (horizontal)
+@export var max_look_share := 0.35 # Cap, as a share of the half-screen (horizontal). Below 1, the ship stays in view
+# The screen is wider than tall, so the same share gives a much shorter lean up and down, and work right above or
+# below the ship ends up at the screen edge. The vertical axis gets its own, stronger values
+@export var vertical_look_strength := 0.55
+@export var vertical_max_look_share := 0.6
 @export var look_speed := 5.0 # How fast the lean follows the mouse. Higher = snappier
 
 @export_group("Speed zoom")
@@ -46,6 +50,7 @@ var recoil_offset := Vector2.ZERO
 var recoil_velocity := Vector2.ZERO
 var ambient_trauma := 0.0 # Steady shake floor, doesn't decay. Set every frame by its owner (SpeedFx)
 var look_offset := Vector2.ZERO # World px
+var mouse_look_enabled := true # False: the view stays centred on the ship (the dev menu's clean view)
 var speed_zoom_factor := 1.0 # Multiplies target_zoom. 1 at rest, 1 - max_speed_zoom_out at full speed
 
 
@@ -87,7 +92,7 @@ func _process(delta: float) -> void:
 
 func _update_speed_zoom(delta: float) -> void:
 	var ship := get_parent() as RigidBody2D
-	var speed := 0.0 if ship == null else ship.linear_velocity.length()
+	var speed := 0.0 if ship == null or ship.freeze else ship.linear_velocity.length() # Frozen: pulled into a mothership slot, not flying
 
 	var target_factor := 1.0 - max_speed_zoom_out * smoothstep(speed_zoom_start, speed_zoom_full, speed)
 	speed_zoom_factor = lerpf(speed_zoom_factor, target_factor, 1.0 - exp(-speed_zoom_speed * delta))
@@ -98,16 +103,16 @@ func _update_look_offset(delta: float) -> void:
 	var half_size := viewport_size / 2.0
 	var from_centre := get_viewport().get_mouse_position() - half_size
 
-	# Screen px. Capped on an ellipse that fits the screen's shape, so the cap is the same share on both axes
-	var lean := from_centre * look_strength
-	var max_lean := half_size * max_look_share
+	# Screen px. Capped on an ellipse that fits the screen's shape, with each axis's own share
+	var lean := Vector2(from_centre.x * look_strength, from_centre.y * vertical_look_strength)
+	var max_lean := Vector2(half_size.x * max_look_share, half_size.y * vertical_max_look_share)
 	var lean_on_ellipse := Vector2(lean.x / max_lean.x, lean.y / max_lean.y)
 
 	if lean_on_ellipse.length() > 1.0:
 		lean /= lean_on_ellipse.length()
 
 	# offset is in world units: a screen px is 1 / zoom world px
-	var target_offset := lean / zoom if Settings.camera_lean else Vector2.ZERO
+	var target_offset := lean / zoom if Settings.camera_lean and mouse_look_enabled else Vector2.ZERO
 	look_offset = look_offset.lerp(target_offset, 1.0 - exp(-look_speed * delta))
 
 

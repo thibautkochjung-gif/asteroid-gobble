@@ -33,6 +33,7 @@ func _ready() -> void:
 
 	var layer := CanvasLayer.new()
 	layer.layer = 100 # Over the cockpit
+	layer.add_to_group(&"screen_fx") # Part of the picture, not the HUD: the dev clean view keeps it
 	add_child(layer)
 	_flash = ColorRect.new()
 	_flash.set_anchors_preset(Control.PRESET_FULL_RECT)

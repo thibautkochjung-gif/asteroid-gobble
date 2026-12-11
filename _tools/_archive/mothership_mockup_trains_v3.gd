@@ -1,4 +1,4 @@
-extends "res://_tools/mothership_mockup_trains_v2.gd"
+extends "res://_tools/_archive/mothership_mockup_trains_v2.gd"
 
 # Round 4: D1's lashed flatbeds, a reworked locomotive (icebreaker layout: armoured ice belt,
 # deck, stack, tiered superstructure, bridge with wings, engines in sponsons), and four fronts:

@@ -2,13 +2,14 @@ class_name HoldTab
 extends ShipMenuTab
 
 # The ore bins by material, with their value at today's (frozen) prices and a dump button that
-# needs two clicks; the grinder at work; the ingot hold; and the run ledger: what the run has cost
-# and what it would bring in if the player docked now.
+# needs two clicks; the grinder at work; the ingot hold; the gas bladders (and gas waiting in the
+# hold), each with a vent button that needs two clicks too; and the run ledger: what the run has cost and what it would bring in if the player docked now.
 
 const NAME_WIDTH: float = 120.0
 const NUMBER_WIDTH: float = 80.0
 
 var _armed_dump: int = -1 # Material whose DUMP was clicked once: the second click dumps it
+var _armed_vent: GasBladderRoom # Bladder whose VENT was clicked once: the second click vents it
 var _chute_target: int = 0 # Index in the chute's target list: 0 = beside the ship, then the beacons out here
 
 
@@ -25,6 +26,7 @@ func refresh() -> void:
 	var right := add_column(320.0)
 	_add_ledger(right)
 	_add_ingots(right)
+	_add_gas(right)
 	_add_specimens(right)
 	_add_chute(right)
 
@@ -242,6 +244,138 @@ func _get_income() -> Dictionary:
 	return { "cargo": cargo, "contracts": contracts }
 
 
+# --- Gas bladders
+
+
+# One line per bladder: what it holds, how full, what it would sell for. Then the gas still loose in
+# the hold, and why it isn't going into the bladders. Nothing at all on a ship with neither.
+func _add_gas(column: VBoxContainer) -> void:
+	var rooms := menu.rooms
+	var hold_gas := _get_hold_gas()
+	var has_bladder := rooms != null and rooms.has_gas_bladder()
+
+	if not has_bladder and (hold_gas == null or hold_gas.get_units() < HangarGas.DUST):
+		return
+
+	var card := add_card(column)
+
+	if not has_bladder:
+		card.body.add_child(style.make_heading_row("Gas bladders", "Fit a gas bladder at the mechanic to keep the gas you scoop or drain."))
+		card.body.add_child(style.make_label("No gas bladder aboard.", &"MenuSmall"))
+		_add_hold_gas(card, hold_gas)
+		return
+
+	var capacity := rooms.get_gas_capacity()
+	var fill := style.make_label("%d / %d u" % [floori(rooms.get_gas_units()), roundi(capacity)], &"MenuValue")
+	card.body.add_child(style.make_heading_row("Gas bladders", "One gas per bladder: a second kind spoils the whole load into mixed gas.", fill))
+	card.body.add_child(style.make_bar(rooms.get_gas_units() / capacity if capacity > 0.0 else 0.0, style.accent, 8.0))
+	var number := 0
+
+	for room in rooms.rooms:
+		var bladder := room as GasBladderRoom
+
+		if bladder == null:
+			continue
+
+		number += 1
+		var words := "Bladder %d: " % number
+
+		if bladder.is_empty():
+			card.body.add_child(make_line(words + "empty", "0 / %d u" % roundi(bladder.capacity)))
+			continue
+
+		var worth := 0
+		var names := PackedStringArray()
+
+		for id in bladder.contents:
+			names.append("%s %d u" % [CellMaterials.get_material(id).display_name, floori(bladder.contents[id])])
+			worth += int(GameState.get_sale_quote(id, bladder.contents[id]).revenue)
+
+		var value_color: Color = style.warn if bladder.is_mixed() else style.accent
+		card.body.add_child(make_line(words + ", ".join(names), MenuSkin.format_credits(worth), value_color))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var bar := style.make_bar(bladder.get_fill_ratio(), _get_bladder_color(bladder), 6.0)
+		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(bar)
+		row.add_child(_make_vent_button(bladder))
+		card.body.add_child(row)
+
+	var toxic := _get_toxic_name(_armed_vent) if is_instance_valid(_armed_vent) else ""
+
+	if not toxic.is_empty():
+		card.body.add_child(style.make_label("%s eats the hull: fly clear of the cloud." % toxic, &"MenuSmall"))
+
+	_add_hold_gas(card, hold_gas)
+
+
+func _make_vent_button(bladder: GasBladderRoom) -> Button:
+	var vent := Button.new()
+	vent.theme_type_variation = &"MenuDanger"
+	vent.text = style.shout("Sure?") if _armed_vent == bladder else style.shout("Vent")
+	vent.tooltip_text = "Blows this bladder's gas out of the hull. It's lost."
+	vent.focus_mode = Control.FOCUS_NONE
+	vent.pressed.connect(_on_vent_pressed.bind(bladder))
+	return vent
+
+
+func _on_vent_pressed(bladder: GasBladderRoom) -> void:
+	if _armed_vent != bladder:
+		_armed_vent = bladder
+		refresh()
+		return
+
+	_armed_vent = null
+	bladder.vent_out()
+	refresh()
+
+
+# The toxic gas in the bladder, by name. Empty if there's none.
+func _get_toxic_name(bladder: GasBladderRoom) -> String:
+	for id in bladder.contents:
+		if CellMaterials.get_material(id).is_toxic:
+			return CellMaterials.get_material(id).display_name
+
+	return ""
+
+
+func _add_hold_gas(card: MenuCard, hold_gas: HangarGas) -> void:
+	if hold_gas == null or hold_gas.get_units() < 1.0:
+		return
+
+	var reasons := {
+		HangarGas.Holdup.NONE: "pumping into the bladders",
+		HangarGas.Holdup.OPEN: "shut the doors to store it",
+		HangarGas.Holdup.CHUNKS: "clear the hold to store it",
+		HangarGas.Holdup.NO_BLADDER: "no gas bladder to take it",
+		HangarGas.Holdup.FULL: "the bladders are full",
+	}
+	card.body.add_child(HSeparator.new())
+	card.body.add_child(make_line("Loose in the hold: %d u" % floori(hold_gas.get_units()), reasons.get(hold_gas.holdup, ""), style.warn))
+
+
+func _get_hold_gas() -> HangarGas:
+	if menu.ship == null:
+		return null
+
+	for node in menu.ship.find_children("*", "", true, false):
+		if node is Hangar:
+			return (node as Hangar).gas
+
+	return null
+
+
+# The colour of what the bladder holds, as the room draws it.
+func _get_bladder_color(bladder: GasBladderRoom) -> Color:
+	var total := bladder.get_units()
+	var color := Color(0.0, 0.0, 0.0, 0.0)
+
+	for id in bladder.contents:
+		color += CellMaterials.get_material(id).color * (bladder.contents[id] / total)
+
+	return color
+
+
 # --- Specimens (gem chunks, kept whole)
 
 
@@ -281,6 +415,16 @@ func _add_specimens(column: VBoxContainer) -> void:
 
 				for stone in stones:
 					worth += GameState.get_gem_quote(stone.x, stone.y)
+			elif specimen.has("module"):
+				words = specimen.module.name
+				var modules: Array = specimen.get("modules", [])
+
+				for module: Dictionary in modules:
+					worth += GameState.get_salvaged_module_quote(module)
+
+				if modules.size() == 1:
+					var only: Dictionary = modules[0]
+					words += ", %d%%" % roundi(float(only.condition) * 100.0) if only.complete else ", broken"
 			else:
 				words = "Sample, %d cells:" % specimen.cells
 

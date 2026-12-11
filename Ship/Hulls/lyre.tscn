@@ -263,70 +263,73 @@ shader_parameter/scroll_speed = 4.0
 shader_parameter/distortion = 0.5
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_pod"]
-points = PackedVector2Array(-150, -14, -136, -27, -108, -33, -70, -31, -61, -29.5, -61, 29.5, -92, 31, -132, 25, -150, 12)
+points = PackedVector2Array(-212, -16, -200, -34, -160, -42, -132, -46, -132, 46, -160, 42, -200, 34, -212, 16)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_top_cheek"]
-points = PackedVector2Array(-61, -29.5, -44, -27, -33, -20, -61, -20)
+points = PackedVector2Array(-132, -46, -124, -74, -104, -88, -62, -88, -44, -78, -40, -56, -43, -27, -79, -27)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_bottom_cheek"]
-points = PackedVector2Array(-61, 20, -33, 20, -33, 21, -44, 28, -61, 29.5)
+points = PackedVector2Array(-79, 27, -43, 27, -40, 56, -44, 78, -62, 88, -104, 88, -124, 74, -132, 46)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_bells"]
-points = PackedVector2Array(-166, -14, -146, -14, -146, 17, -159, 17, -166, 6)
+points = PackedVector2Array(-232, -18, -206, -18, -206, 22, -224, 22, -232, 8)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_bead"]
-points = PackedVector2Array(-18, -37, -21.5, -28.5, -30, -25, -38.5, -28.5, -42, -37, -38.5, -45.5, -30, -49, -21.5, -45.5)
+points = PackedVector2Array(-138, -35, -145, -28, -155, -28, -162, -35, -162, -45, -155, -52, -145, -52, -138, -45)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_port_horn_1"]
-points = PackedVector2Array(-48.8, -37.8, -26.7, -48.7, -21.3, -31.3, -39.2, -20.2)
+points = PackedVector2Array(-76, -55.6, -27.5, -70.3, -32.5, -97.7, -84, -84.4)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_port_horn_2"]
-points = PackedVector2Array(-26.7, -48.7, 28.9, -60.2, 31.1, -43.8, -21.3, -31.3)
+points = PackedVector2Array(-27.5, -70.3, 40.6, -79.2, 39.4, -104.8, -32.5, -97.7)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_port_horn_3"]
-points = PackedVector2Array(28.9, -60.2, 80.3, -61.4, 79.7, -46.6, 31.1, -43.8)
+points = PackedVector2Array(40.6, -79.2, 102.6, -78.3, 105.4, -101.7, 39.4, -104.8)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_port_horn_4"]
-points = PackedVector2Array(80.3, -61.4, 121.8, -54.3, 118.2, -41.7, 79.7, -46.6)
+points = PackedVector2Array(102.6, -78.3, 150, -68.1, 158, -87.9, 105.4, -101.7)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_port_horn_5"]
-points = PackedVector2Array(121.8, -54.3, 145.9, -40.2, 138.1, -31.8, 118.2, -41.7)
+points = PackedVector2Array(150, -68.1, 177.2, -51.2, 190.8, -64.8, 158, -87.9)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_port_horn_6"]
-points = PackedVector2Array(145.9, -40.2, 150.8, -23, 141.2, -25, 138.1, -31.8)
+points = PackedVector2Array(177.2, -51.2, 183.7, -42, 200.3, -38, 190.8, -64.8)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_port_horn_7"]
-points = PackedVector2Array(150.8, -23, 140.6, -14, 135.4, -20, 141.2, -25)
+points = PackedVector2Array(183.7, -42, 174.6, -39.7, 181.4, -26.3, 200.3, -38)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_starboard_horn_1"]
-points = PackedVector2Array(-41.2, 19.5, -18.5, 28.1, -21.5, 43.9, -46.8, 36.5)
+points = PackedVector2Array(-83.3, 83.6, -31.9, 94.7, -28.1, 69.3, -76.7, 56.4)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_starboard_horn_2"]
-points = PackedVector2Array(-18.5, 28.1, 30.3, 34.8, 29.7, 49.2, -21.5, 43.9)
+points = PackedVector2Array(-31.9, 94.7, 40, 99.7, 40, 76.3, -28.1, 69.3)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_starboard_horn_3"]
-points = PackedVector2Array(30.3, 34.8, 71.1, 33.8, 72.9, 46.2, 29.7, 49.2)
+points = PackedVector2Array(40, 99.7, 100.4, 92.2, 95.6, 71.8, 40, 76.3)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_starboard_horn_4"]
-points = PackedVector2Array(71.1, 33.8, 97.5, 27.3, 102.5, 36.7, 72.9, 46.2)
+points = PackedVector2Array(100.4, 92.2, 139.7, 73.4, 128.3, 58.6, 95.6, 71.8)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_starboard_horn_5"]
-points = PackedVector2Array(97.5, 27.3, 101.6, 22.3, 110.4, 21.7, 102.5, 36.7)
+points = PackedVector2Array(139.7, 73.4, 150, 46.4, 134, 49.6, 128.3, 58.6)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_starboard_horn_6"]
-points = PackedVector2Array(101.6, 22.3, 96.7, 18.7, 101.3, 13.3, 110.4, 21.7)
+points = PackedVector2Array(150, 46.4, 132.6, 30.7, 123.4, 41.3, 134, 49.6)
+
+[sub_resource type="ConvexPolygonShape2D" id="Shape_center"]
+points = PackedVector2Array(-132, -46, -79, -46, -79, 46, -132, 46)
 
 [sub_resource type="RectangleShape2D" id="Shape_door"]
-size = Vector2(19, 4)
+size = Vector2(25, 4)
 
 [sub_resource type="RectangleShape2D" id="Shape_intake"]
-size = Vector2(28, 38)
+size = Vector2(36, 50)
 
 [node name="Lyre" type="RigidBody2D"]
-mass = 30.0
+mass = 45.0
 gravity_scale = 0.0
 center_of_mass_mode = 1
-center_of_mass = Vector2(-60, 0)
+center_of_mass = Vector2(-100, 0)
 linear_damp_mode = 1
 angular_damp_mode = 1
 
@@ -343,10 +346,10 @@ computer = NodePath("../Computer")
 [node name="Thrusters" type="Node2D" parent="."]
 
 [node name="Main Big" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
-position = Vector2(-164, -4)
+position = Vector2(-222, -5)
 rotation = 3.1415927
 script = ExtResource("4_thr")
-thrust_force = 7200.0
+thrust_force = 10080.0
 fuel_per_second = 0.8
 roles = Array[StringName]([&"forward_thrust"])
 ship = NodePath("../..")
@@ -357,10 +360,10 @@ toughness = 3.6
 material = SubResource("Mat_Main_Big")
 
 [node name="Main Small" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
-position = Vector2(-157, 12)
+position = Vector2(-215, 16)
 rotation = 3.1415927
 script = ExtResource("4_thr")
-thrust_force = 2400.0
+thrust_force = 3360.0
 fuel_per_second = 0.3
 roles = Array[StringName]([&"forward_thrust"])
 ship = NodePath("../..")
@@ -371,10 +374,10 @@ toughness = 3.6
 material = SubResource("Mat_Main_Small")
 
 [node name="Left Nose" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
-position = Vector2(100, -59)
+position = Vector2(128, -96)
 rotation = 4.712389
 script = ExtResource("4_thr")
-thrust_force = 1100.0
+thrust_force = 1540.0
 fuel_per_second = 0.2
 roles = Array[StringName]([&"right_turn", &"right_thrust"])
 ship = NodePath("../..")
@@ -385,10 +388,10 @@ toughness = 1.2
 material = SubResource("Mat_Left_Nose")
 
 [node name="Right Nose" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
-position = Vector2(72, 46)
+position = Vector2(98, 92)
 rotation = 1.5707964
 script = ExtResource("4_thr")
-thrust_force = 1100.0
+thrust_force = 1540.0
 fuel_per_second = 0.2
 roles = Array[StringName]([&"left_turn", &"left_thrust"])
 ship = NodePath("../..")
@@ -399,10 +402,10 @@ toughness = 1.2
 material = SubResource("Mat_Right_Nose")
 
 [node name="Left Tail" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
-position = Vector2(-128, -29)
+position = Vector2(-186, -40)
 rotation = 4.712389
 script = ExtResource("4_thr")
-thrust_force = 1100.0
+thrust_force = 1540.0
 fuel_per_second = 0.2
 roles = Array[StringName]([&"left_turn", &"right_thrust"])
 ship = NodePath("../..")
@@ -413,10 +416,10 @@ toughness = 1.2
 material = SubResource("Mat_Left_Tail")
 
 [node name="Right Tail" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
-position = Vector2(-128, 27)
+position = Vector2(-186, 39)
 rotation = 1.5707964
 script = ExtResource("4_thr")
-thrust_force = 1100.0
+thrust_force = 1540.0
 fuel_per_second = 0.2
 roles = Array[StringName]([&"right_turn", &"left_thrust"])
 ship = NodePath("../..")
@@ -427,10 +430,10 @@ toughness = 1.2
 material = SubResource("Mat_Right_Tail")
 
 [node name="Left Strafe" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
-position = Vector2(-60, -31)
+position = Vector2(-100, -90)
 rotation = 4.712389
 script = ExtResource("4_thr")
-thrust_force = 1000.0
+thrust_force = 1400.0
 fuel_per_second = 0.2
 roles = Array[StringName]([&"right_thrust"])
 ship = NodePath("../..")
@@ -441,10 +444,10 @@ toughness = 1.2
 material = SubResource("Mat_Left_Strafe")
 
 [node name="Right Strafe" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
-position = Vector2(-60, 30)
+position = Vector2(-100, 90)
 rotation = 1.5707964
 script = ExtResource("4_thr")
-thrust_force = 1000.0
+thrust_force = 1400.0
 fuel_per_second = 0.2
 roles = Array[StringName]([&"left_thrust"])
 ship = NodePath("../..")
@@ -455,9 +458,9 @@ toughness = 1.2
 material = SubResource("Mat_Right_Strafe")
 
 [node name="Left Fore" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
-position = Vector2(148, -28)
+position = Vector2(194, -38)
 script = ExtResource("4_thr")
-thrust_force = 1100.0
+thrust_force = 1540.0
 fuel_per_second = 0.2
 roles = Array[StringName]([&"backward_thrust", &"left_turn"])
 ship = NodePath("../..")
@@ -468,9 +471,9 @@ toughness = 1.2
 material = SubResource("Mat_Left_Fore")
 
 [node name="Right Fore" type="Node2D" parent="Thrusters" node_paths=PackedStringArray("ship", "fx")]
-position = Vector2(108, 22)
+position = Vector2(146, 44)
 script = ExtResource("4_thr")
-thrust_force = 1100.0
+thrust_force = 1540.0
 fuel_per_second = 0.2
 roles = Array[StringName]([&"backward_thrust", &"right_turn"])
 ship = NodePath("../..")
@@ -495,10 +498,13 @@ berth_class = "M"
 [node name="PodCollision" type="CollisionShape2D" parent="."]
 shape = SubResource("Shape_pod")
 
-[node name="TopCheekCollision" type="CollisionShape2D" parent="."]
+[node name="CenterCollision" type="CollisionShape2D" parent="."]
+shape = SubResource("Shape_center")
+
+[node name="TopShoulderCollision" type="CollisionShape2D" parent="."]
 shape = SubResource("Shape_top_cheek")
 
-[node name="BottomCheekCollision" type="CollisionShape2D" parent="."]
+[node name="BottomShoulderCollision" type="CollisionShape2D" parent="."]
 shape = SubResource("Shape_bottom_cheek")
 
 [node name="BellsCollision" type="CollisionShape2D" parent="."]
@@ -547,38 +553,48 @@ shape = SubResource("Shape_starboard_horn_5")
 shape = SubResource("Shape_starboard_horn_6")
 
 [node name="LeftDoorCollision" type="CollisionShape2D" parent="."]
-position = Vector2(-33, -9.5)
+position = Vector2(-43, -12.5)
 rotation = 1.5707964
 shape = SubResource("Shape_door")
 
 [node name="RightDoorCollision" type="CollisionShape2D" parent="."]
-position = Vector2(-33, 9.5)
+position = Vector2(-43, 12.5)
 rotation = -1.5707964
 shape = SubResource("Shape_door")
 
 [node name="Rooms" type="Node2D" parent="." node_paths=PackedStringArray("ship")]
 script = ExtResource("11_rooms")
 ship = NodePath("..")
-starting_layout = Array[int]([4, 4, 14])
+starting_layout = Array[int]([4, 4, 14, 4, 2])
 built_in_fuel_capacity = 80.0
-built_in_fuel_center = Vector2(-100, 0)
+built_in_fuel_center = Vector2(-150, 0)
 
 [node name="Slot1" type="Marker2D" parent="Rooms"]
-position = Vector2(-118, -12)
+position = Vector2(-154, -17)
 script = ExtResource("18_slot")
-size = Vector2(36, 20)
+size = Vector2(50, 32)
 
 [node name="Slot2" type="Marker2D" parent="Rooms"]
-position = Vector2(-118, 12)
+position = Vector2(-154, 17)
 script = ExtResource("18_slot")
-size = Vector2(36, 20)
+size = Vector2(50, 32)
 
 [node name="Slot3" type="Marker2D" parent="Rooms"]
-position = Vector2(-80, 0)
+position = Vector2(-84, -64)
 script = ExtResource("18_slot")
-size = Vector2(30, 44)
+size = Vector2(60, 30)
 opening = 1
 fixed = true
+
+[node name="Slot4" type="Marker2D" parent="Rooms"]
+position = Vector2(-103, 0)
+script = ExtResource("18_slot")
+size = Vector2(46, 66)
+
+[node name="Slot5" type="Marker2D" parent="Rooms"]
+position = Vector2(-84, 64)
+script = ExtResource("18_slot")
+size = Vector2(60, 30)
 
 [node name="Hangar" type="Node2D" parent="." node_paths=PackedStringArray("ship", "rooms", "intake", "left_door_collision", "right_door_collision")]
 script = ExtResource("12_hangar")
@@ -587,14 +603,14 @@ rooms = NodePath("../Rooms")
 intake = NodePath("Intake")
 left_door_collision = NodePath("../LeftDoorCollision")
 right_door_collision = NodePath("../RightDoorCollision")
-door_line_x = -33.0
-doorway_half_width = 19.0
-max_chunk_cells = 90
+door_line_x = -43.0
+doorway_half_width = 25.0
+max_chunk_cells = 150
 door_color = Color(0.89, 0.81, 0.62, 1)
 door_stripe_color = Color(0.29, 0.21, 0.38, 1)
 
 [node name="Intake" type="Area2D" parent="Hangar"]
-position = Vector2(-47, 0)
+position = Vector2(-61, 0)
 collision_layer = 0
 monitorable = false
 
@@ -616,10 +632,10 @@ starting_layout = Array[int]([7, -1])
 fixed_slots = Array[int]([0])
 
 [node name="ScannerHardpoint" type="Node2D" parent="Hardpoints"]
-position = Vector2(128, -44)
+position = Vector2(170, -64)
 
 [node name="StarboardHardpoint" type="Node2D" parent="Hardpoints"]
-position = Vector2(96, 33)
+position = Vector2(130, 62)
 
 [node name="SoftPoints" type="Node2D" parent="." node_paths=PackedStringArray("ship", "rooms")]
 script = ExtResource("21_softpoints")
@@ -628,13 +644,13 @@ rooms = NodePath("../Rooms")
 starting_layout = Array[int]([-1, -1])
 
 [node name="PortFlank" type="Marker2D" parent="SoftPoints"]
-position = Vector2(-96, -32)
+position = Vector2(-166, -42)
 rotation = -1.5707964
 script = ExtResource("22_mount")
 display_name = "Port flank"
 
 [node name="StarboardFlank" type="Marker2D" parent="SoftPoints"]
-position = Vector2(-96, 31)
+position = Vector2(-166, 41)
 rotation = 1.5707964
 script = ExtResource("22_mount")
 display_name = "Starboard flank"
@@ -646,16 +662,16 @@ rooms = NodePath("../Rooms")
 hardpoints = NodePath("../Hardpoints")
 
 [node name="Pair1A" type="Marker2D" parent="CutterRig"]
-position = Vector2(36, -42)
+position = Vector2(40, -86)
 
 [node name="Pair1B" type="Marker2D" parent="CutterRig"]
-position = Vector2(36, 32)
+position = Vector2(40, 82)
 
 [node name="Pair2A" type="Marker2D" parent="CutterRig"]
-position = Vector2(84, -45)
+position = Vector2(104, -84)
 
 [node name="Pair2B" type="Marker2D" parent="CutterRig"]
-position = Vector2(84, 30)
+position = Vector2(104, 76)
 
 [node name="ShipMass" type="Node" parent="." node_paths=PackedStringArray("ship", "rooms", "soft_points", "hardpoints")]
 script = ExtResource("14_mass")
@@ -663,8 +679,8 @@ ship = NodePath("..")
 rooms = NodePath("../Rooms")
 soft_points = NodePath("../SoftPoints")
 hardpoints = NodePath("../Hardpoints")
-hull_mass = 30.0
-hull_center_of_mass = Vector2(-60, 0)
+hull_mass = 45.0
+hull_center_of_mass = Vector2(-100, 0)
 
 [node name="BalanceView" type="Node2D" parent="." node_paths=PackedStringArray("ship", "thrusters", "ship_mass", "soft_points")]
 script = ExtResource("23_balance")

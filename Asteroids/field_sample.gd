@@ -164,7 +164,7 @@ class SampleRock:
 			band[cell] = true
 			reach = maxf(reach, (Vector2(cell) + Vector2(0.5, 0.5)).length() + 0.71)
 
-			if CellMaterials.is_hidden_when_buried(cells[cell]):
+			if CellMaterials.shows_in_band(cells[cell]):
 				revealed[cell] = true
 
 		look = AsteroidLook.new(cells.keys(), look_seed)
