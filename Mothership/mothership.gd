@@ -1,9 +1,11 @@
 class_name Mothership
 extends AnimatableBody2D
 
-# The mothership is a train. A heavy locomotive (reactor, radiator paddles, engines on sponsons)
-# pulls a chain of flatbed cars. Miners ride on the flatbeds, lashed down in slots sized for small,
-# medium and large ships. A deflector at the front pushes rocks out of the way.
+# The mothership is a train. A steam locomotive (the Iron Horse: tender, cab, boiler, the stack as
+# the reactor vent, two engine pods against the tender) pulls a chain of flatbed cars. Miners ride
+# on the flatbeds, lashed down in slots sized for small, medium and large ships. The cowcatcher at
+# the front takes the rocks: it's as wide as the engine pods, and a field just ahead of it (not
+# drawn) pushes rocks aside before they hit.
 # It never stops: it flies straight at cruise_velocity. The cars don't swing, the whole train is
 # one body.
 #
@@ -11,7 +13,7 @@ extends AnimatableBody2D
 # rule). Rotation doesn't count. The decks don't collide (ships sit on top of them), so the slot
 # can be reached from any side. The drawbars (the beams between the cars, and to the locomotive)
 # don't collide either: a ship coming from the wrong side crosses over them. The parked ships, the
-# locomotive and the deflector ring do collide. Slot lights: green = slow enough, amber = too fast.
+# locomotive and the cowcatcher do collide. Slot lights: green = slow enough, amber = too fast.
 #
 # Space: +x = the direction of travel. The locomotive's back is at x = 0, the cars trail behind.
 # Rocks: when the train appears, rocks over it or right around it (clear_margin) are cleared
@@ -20,7 +22,7 @@ extends AnimatableBody2D
 # on the side away from the screen. Moving them all used to stack them on top of each other along
 # the train: a pile of overlapping bodies that made the physics crawl. The AsteroidField doesn't
 # spawn rocks over a train (is_over_train()): it waits for the train to pass. Rocks far off screen
-# are parked (frozen) by the field: the deflector can't push them and the train would fly through
+# are parked (frozen) by the field: the cowcatcher's field can't push them and the train would fly through
 # them, so the ones it reaches are cleared too (_clear_parked_rocks(), a few times a second: a
 # train-sized Area2D watching every rock shape around it was too costly).
 # MothershipArt draws the parts that don't move, once. MothershipLights draws plumes and lights
@@ -49,20 +51,29 @@ const GROUP: StringName = &"motherships"
 const SPAWN_MARGIN: float = 3500.0 # px. For spawning: a train centred this close to the screen could show
 const PARKED_CHECK_INTERVAL: float = 0.25 # s. The train covers 20 px in that time: parked rocks are far off screen
 
-const LOCO_LENGTH: float = 1000.0
+const LOCO_LENGTH: float = 1524.0 # Coupler (x = 0) to the smokebox door
 const CAR_GAP: float = 110.0
-const FIRST_CAR_GAP: float = 560.0 # Locomotive to first car: past the end of the plumes (~480 px), so the player can reach the first car's slots
+const FIRST_CAR_GAP: float = 560.0 # Locomotive to first car: past the end of the plumes, so the player can reach the first car's slots
 const CAR_LENGTH := { "S": 680.0, "M": 560.0, "L": 960.0 }
 const CAR_HALF := { "S": 170.0, "M": 250.0, "L": 200.0 }
 const SHIP_SIZE := { "S": Vector2(230, 100), "M": Vector2(420, 180), "L": Vector2(800, 320) }
 const SLOT_SIZE := { "S": Vector2(300, 150), "M": Vector2(480, 230), "L": Vector2(870, 370) }
 
-const ENGINE_Y: Array[float] = [-435.0, -325.0, 325.0, 435.0] # Outboard of the widest car: the exhaust misses the train
-const ENGINE_EXIT_X: float = -100.0
-const DEFLECTOR_CENTER := Vector2(1150, 0)
-const DEFLECTOR_RADIUS: float = 420.0
-const DEFLECTOR_ARC: float = PI * 0.42 # Half the arc
-const FIELD_DEPTH: float = 120.0 # px ahead of the ring
+# Engine pods, against the tender. One bell each, canted outward so the plume misses the cars
+const POD_Y: float = 262.0
+const POD_HALF: float = 62.0
+const POD_X0: float = -10.0
+const POD_X1: float = 330.0
+const ENGINE_MOUNT_X: float = -4.0
+const ENGINE_CANT: float = 0.349066 # rad, 20°. Outward
+const ENGINE_BELL_LENGTH: float = 120.0
+
+# Cowcatcher: a V from the buffer beam to the tip, a bit wider than the pods
+const PROW_BACK_X: float = 1602.0
+const PROW_HALF: float = 342.0
+const PROW_TIP_X: float = 1960.0
+const FIELD_NEAR: float = 16.0 # px ahead of the cowcatcher's edges, where the push field starts
+const FIELD_DEPTH: float = 120.0 # px ahead of the edges, where it ends
 
 @export var car_order: Array[String] = ["S", "M", "L", "M", "S"] # Front to back
 @export var max_dock_speed: float = 40.0 # px/s between ship and train. Same as RockBolter.max_lock_speed
@@ -74,7 +85,7 @@ const FIELD_DEPTH: float = 120.0 # px ahead of the ring
 @export var despawn_delay: float = 60.0 # s off screen, in a row, before a leaving train disappears
 @export var clear_margin: float = 80.0 # px kept free of rocks around the train when it appears
 
-@export_group("Deflector")
+@export_group("Cowcatcher field")
 @export var push_side_speed: float = 160.0 # px/s. Rocks in the field are pushed sideways at least this fast...
 @export var push_forward_speed: float = 30.0 # ...and kept moving ahead of the train at least this fast
 @export var push_gain: float = 4.0 # How hard the field corrects a rock's speed, per second
@@ -127,7 +138,7 @@ func build() -> void:
 		_add_slots(car)
 		x -= length + CAR_GAP
 
-	extent = Rect2(x - 60.0, -560, DEFLECTOR_CENTER.x + DEFLECTOR_RADIUS + FIELD_DEPTH + 100.0 - x, 1120)
+	extent = Rect2(x - 60.0, -560, PROW_TIP_X + FIELD_DEPTH / _get_prow_normal(-1.0).x + 100.0 - x, 1120)
 	_pick_player_slot()
 
 
@@ -447,11 +458,11 @@ func _start_warp() -> void:
 	add_child(warp)
 
 
-# --- Deflector
+# --- Cowcatcher
 
 
 # Rocks in the field get their speed corrected: ahead of the train, and away from its axis.
-# A rock too heavy to clear in time still hits the ring, which is solid.
+# A rock too heavy to clear in time still hits the cowcatcher, which is solid.
 func _push_rocks(delta: float) -> void:
 	var forward := Vector2.from_angle(global_rotation)
 	var gain := minf(push_gain * delta, 1.0)
@@ -479,47 +490,70 @@ func _add_field() -> void:
 	add_child(_field)
 
 
+# The push field: a band just ahead of the cowcatcher's two edges.
 static func get_field_polygon() -> PackedVector2Array:
-	var points := PackedVector2Array()
-	var steps := 24
+	var far := _get_prow_offset(FIELD_DEPTH)
+	var near := _get_prow_offset(FIELD_NEAR)
+	near.reverse()
+	return far + near
 
-	for k in steps + 1:
-		points.append(DEFLECTOR_CENTER + Vector2.from_angle(lerpf(-DEFLECTOR_ARC, DEFLECTOR_ARC, float(k) / steps)) * (DEFLECTOR_RADIUS + FIELD_DEPTH))
 
-	for k in range(steps, -1, -1):
-		points.append(DEFLECTOR_CENTER + Vector2.from_angle(lerpf(-DEFLECTOR_ARC, DEFLECTOR_ARC, float(k) / steps)) * (DEFLECTOR_RADIUS + 16.0))
+# The cowcatcher's V (port corner, tip, starboard corner) moved out by distance along its edges'
+# normals, mitred at the tip.
+static func _get_prow_offset(distance: float) -> PackedVector2Array:
+	var port := _get_prow_normal(-1.0)
+	var starboard := _get_prow_normal(1.0)
+	return PackedVector2Array([
+		Vector2(PROW_BACK_X, -PROW_HALF) + port * distance,
+		Vector2(PROW_TIP_X + distance / port.x, 0.0),
+		Vector2(PROW_BACK_X, PROW_HALF) + starboard * distance,
+	])
 
-	return points
+
+# Outward normal of the cowcatcher's edge on one side (-1 port, 1 starboard).
+static func _get_prow_normal(side: float) -> Vector2:
+	return Vector2(PROW_HALF, side * (PROW_TIP_X - PROW_BACK_X)).normalized()
+
+
+# The solid cowcatcher, buffer beam included.
+static func get_prow_polygon() -> PackedVector2Array:
+	return PackedVector2Array([
+		Vector2(PROW_BACK_X - 36.0, -PROW_HALF - 12.0), Vector2(PROW_BACK_X, -PROW_HALF - 12.0),
+		Vector2(PROW_TIP_X, 0.0),
+		Vector2(PROW_BACK_X, PROW_HALF + 12.0), Vector2(PROW_BACK_X - 36.0, PROW_HALF + 12.0),
+	])
+
+
+# Where an engine's bell is mounted, with its rotation: local -x is the exhaust's way.
+static func get_engine_mount(side: float) -> Transform2D:
+	return Transform2D(-side * ENGINE_CANT, Vector2(ENGINE_MOUNT_X, side * POD_Y))
+
+
+# Where each plume starts, with its rotation: local -x is the exhaust's way.
+static func get_engine_exits() -> Array[Transform2D]:
+	var exits: Array[Transform2D] = []
+
+	for side: float in [-1.0, 1.0]:
+		var mount := get_engine_mount(side)
+		exits.append(mount.translated_local(Vector2(-ENGINE_BELL_LENGTH, 0.0)))
+
+	return exits
 
 
 # --- Collision
 
 
 func _add_collisions() -> void:
-	# Locomotive
-	_add_rect(Rect2(20, -110, 70, 220)) # Thrust frame
-	_add_rect(Rect2(60, -70, LOCO_LENGTH - 230.0, 140)) # Boxed truss
-	_add_circle(Vector2(340, 0), 140.0) # Reactor cage
-	_add_rect(Rect2(LOCO_LENGTH - 230.0, -130, 220, 260)) # Cab
-	_add_rect(Rect2(LOCO_LENGTH + 70.0, -150, 40, 300)) # Deflector yoke
-	_add_polygon(PackedVector2Array([Vector2(70, -70), Vector2(0, -40), Vector2(-20, -20), Vector2(-20, 20), Vector2(0, 40), Vector2(70, 70)])) # Tow yoke
+	# Locomotive (MothershipArt draws its body BODY_SCALE times its design size)
+	_add_polygon(PackedVector2Array([Vector2(60, -75), Vector2(0, -45), Vector2(-30, -24), Vector2(-30, 24), Vector2(0, 45), Vector2(60, 75)])) # Coupler
+	_add_rect(Rect2(30, -186, 405, 372)) # Tender
+	_add_rect(Rect2(450, -210, 255, 420)) # Cab
+	_add_rect(Rect2(675, -226, LOCO_LENGTH - 675.0, 452)) # Boiler, running boards, drivers
+	_add_polygon(get_prow_polygon()) # Cowcatcher
 
 	for side: float in [-1.0, 1.0]:
-		_add_rect(Rect2(10, side * 380.0 - 110.0, 120, 220)) # Sponson
-
-		for paddle_x in [210.0, 470.0, 640.0]:
-			_add_polygon(get_paddle(paddle_x, side))
-
-	# Deflector ring, in segments
-	var steps := 12
-
-	for k in steps:
-		var a0 := lerpf(-DEFLECTOR_ARC, DEFLECTOR_ARC, float(k) / steps)
-		var a1 := lerpf(-DEFLECTOR_ARC, DEFLECTOR_ARC, float(k + 1) / steps)
-		_add_polygon(PackedVector2Array([
-			DEFLECTOR_CENTER + Vector2.from_angle(a0) * (DEFLECTOR_RADIUS - 12.0), DEFLECTOR_CENTER + Vector2.from_angle(a0) * (DEFLECTOR_RADIUS + 14.0),
-			DEFLECTOR_CENTER + Vector2.from_angle(a1) * (DEFLECTOR_RADIUS + 14.0), DEFLECTOR_CENTER + Vector2.from_angle(a1) * (DEFLECTOR_RADIUS - 12.0),
-		]))
+		_add_rect(Rect2(1350, 186.0 if side > 0.0 else -264.0, 150, 78)) # Cylinder
+		_add_rect(Rect2(POD_X0, side * POD_Y - POD_HALF, POD_X1 - POD_X0, POD_HALF * 2.0)) # Engine pod
 
 	# Parked ships. The drawbars have no collision: ships cross over them to reach their slot
 	for slot in slots:
@@ -529,13 +563,6 @@ func _add_collisions() -> void:
 		var size: Vector2 = SHIP_SIZE[slot.cls]
 		var slot_xform: Transform2D = slot.xform
 		_add_rect(Rect2(slot_xform.origin - size / 2.0, size))
-
-
-static func get_paddle(root_x: float, side: float) -> PackedVector2Array:
-	return PackedVector2Array([
-		Vector2(root_x - 46.0, side * 80.0), Vector2(root_x - 76.0, side * 330.0),
-		Vector2(root_x - 30.0 + 46.0, side * 330.0), Vector2(root_x + 46.0, side * 80.0),
-	])
 
 
 func _add_rect(rect: Rect2) -> void:

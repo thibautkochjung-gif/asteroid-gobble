@@ -26,7 +26,8 @@ const BAR_SIZE := Vector2(360.0, 6.0)
 const BAND_HEIGHT: float = 92.0 # The strip along the bottom: progress, drop, insurance
 const BACKGROUND := Color(0.02, 0.024, 0.043)
 const BAND_COLOR := Color(0.02, 0.031, 0.024, 0.86)
-const VIEW := Rect2(-1340.0, -855.0, 3040.0, 1710.0) # The part of the train shown, in its own space (first car to deflector). Scaled to cover the screen
+const VIEW := Rect2(-1340.0, -955.0, 3400.0, 1910.0) # The part of the train shown, in its own space (first car to cowcatcher). Scaled to cover the screen
+const VIEW_ZOOM: float = 0.85 # Applied on top of the cover fit: below 1 shows a bit more around VIEW
 const SHADOW_OFFSET := Vector2(34.0, 42.0) # The train's shadow on the dust below, in the train's space
 const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.35)
 const SHAKE_SIZE: float = 0.8 # px on screen: engine rumble
@@ -179,7 +180,7 @@ func _animate(delta: float) -> void:
 	if view_size.x <= 0.0 or view_size.y <= 0.0:
 		return
 
-	var zoom := maxf(view_size.x / VIEW.size.x, view_size.y / VIEW.size.y)
+	var zoom := maxf(view_size.x / VIEW.size.x, view_size.y / VIEW.size.y) * VIEW_ZOOM
 	_camera.zoom = Vector2(zoom, zoom)
 
 	_shake_left -= delta

@@ -23,14 +23,20 @@ GameState="*res://Autoloads/game_state.gd"
 AspectPreview="res://Autoloads/aspect_preview.gd"
 Settings="*res://Autoloads/settings.gd"
 PauseMenu="*res://UI/pause_menu.tscn"
-_mcp_game_helper="*res://addons/godot_ai/runtime/game_helper.gd"
 Music="*res://Autoloads/music.gd"
 Feedback="*res://Autoloads/feedback.gd"
+_mcp_game_helper="*res://addons/godot_ai/runtime/game_helper.gd"
 
 [display]
 
+window/size/viewport_width=1080
+window/size/viewport_height=1920
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+
+[editor]
+
+movie_writer/video_quality=0.9
 
 [editor_plugins]
 

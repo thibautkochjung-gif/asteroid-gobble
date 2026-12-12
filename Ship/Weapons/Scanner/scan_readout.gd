@@ -24,6 +24,11 @@ extends Control
 # rock says NO ORE DETECTED. The rock under the mouse comes from the flight computer
 # (ShipComputer.hovered) when it reads rocks, else from a point query here. When the computer's own
 # readout (RockReadout) is on the same rock, the text moves down below its lines.
+#
+# The text always stays on screen (_place_text): right of the rock, or left of it when the right
+# side has no room, then pushed inside the screen's edges. A rock bigger than the view, or partly
+# off it, gets its text beside the part that shows; a rock wholly off screen (the scanner reaches
+# farther than the view), at the edge nearest to it.
 
 const BRACKET_ARM: float = 9.0
 const BRACKET_MARGIN: float = 6.0
@@ -36,6 +41,7 @@ const MIN_VALUE_STEPS: Array[int] = [0, 500, 2000, 5000, 15000] # Credits. The c
 const HIDDEN_ALPHA: float = 0.35 # Brackets of a rock with nothing to show
 const HOVER_FILTER: Dictionary = { "show_empty": true } # Everything, empty rocks included
 const COMPUTER_LINE_HEIGHT: float = 14.0 # One line of RockReadout (font 12 + 2)
+const SCREEN_MARGIN: float = 8.0 # px the text keeps from the screen's edges (_place_text)
 
 @export var font_size: int = 13
 @export var small_font_size: int = 10
@@ -217,7 +223,8 @@ func _draw_basic(rock: Asteroid, bounds: Rect2, filter: Dictionary) -> void:
 	if not is_complete:
 		height += BAR_HEIGHT + 5.0
 
-	var tag := Rect2(bounds.end.x + TEXT_GAP, bounds.position.y + _text_shift, STRIPE_WIDTH + TAG_PADDING.x * 2.0 + text_width, height)
+	var tag_size := Vector2(STRIPE_WIDTH + TAG_PADDING.x * 2.0 + text_width, height)
+	var tag := Rect2(_place_text(bounds, tag_size), tag_size)
 
 	# Shadow, panel, outline, then the hazard stripe down its left edge.
 	draw_rect(Rect2(tag.position + Vector2(2.0, 2.0), tag.size), Color(0.0, 0.0, 0.0, 0.4))
@@ -299,7 +306,10 @@ func _draw_precise(rock: Asteroid, bounds: Rect2, filter: Dictionary) -> void:
 	_draw_scan_line(bounds)
 
 	var font := get_theme_default_font()
-	var at := Vector2(bounds.end.x + TEXT_GAP, bounds.position.y + small_font_size + _text_shift)
+	var progress: float = scanner.get_progress(rock)
+	var caption := "SCANNED %d%%" % roundi(progress * 100.0)
+	var block := _measure_precise(font, lines, dim_lines, caption)
+	var at := _place_text(bounds, block) + Vector2(0.0, small_font_size)
 	_draw_tech_text(font, at, "SPECTRAL ANALYSIS", small_font_size, tech_dim_color)
 	at.y += small_font_size + 6.0
 
@@ -312,8 +322,7 @@ func _draw_precise(rock: Asteroid, bounds: Rect2, filter: Dictionary) -> void:
 		_draw_tech_text(font, at, line, small_font_size, tech_dim_color)
 		at.y += small_font_size + 5.0
 
-	var progress: float = scanner.get_progress(rock)
-	_draw_tech_text(font, at, "SCANNED %d%%" % roundi(progress * 100.0), small_font_size, tech_dim_color)
+	_draw_tech_text(font, at, caption, small_font_size, tech_dim_color)
 	var bar := Rect2(at.x, at.y + 4.0, 90.0, 4.0)
 	draw_rect(bar, tech_dim_color, false, 1.0)
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * progress, bar.size.y)), tech_color)
@@ -366,6 +375,46 @@ func _format_credits(amount: float) -> String:
 
 
 # --- Bounds
+
+
+# Top-left corner (screen) for a block of text of `block_size` beside a rock whose screen box is
+# `rock_bounds`. Right of the part of the rock that shows; left of it when the right side has no
+# room; then pushed inside the screen (SCREEN_MARGIN). A rock wholly off screen: the edge nearest it.
+func _place_text(rock_bounds: Rect2, block_size: Vector2) -> Vector2:
+	var screen := get_viewport_rect().grow(-SCREEN_MARGIN)
+	var shown := rock_bounds.intersection(screen)
+
+	if shown.size == Vector2.ZERO:
+		shown = Rect2(rock_bounds.get_center().clamp(screen.position, screen.end), Vector2.ZERO)
+
+	var x := shown.end.x + TEXT_GAP
+
+	if x + block_size.x > screen.end.x:
+		x = shown.position.x - TEXT_GAP - block_size.x
+
+	x = clampf(x, screen.position.x, maxf(screen.end.x - block_size.x, screen.position.x))
+	var y := clampf(shown.position.y + _text_shift, screen.position.y, maxf(screen.end.y - block_size.y, screen.position.y))
+	return Vector2(x, y)
+
+
+# Width and height of the precision readout's block, as _draw_precise lays it out: the caption,
+# the lines, the dim lines, then the progress caption and its bar.
+func _measure_precise(font: Font, lines: Array[String], dim_lines: Array[String], caption: String) -> Vector2:
+	var width := maxf(90.0, _get_text_width(font, "SPECTRAL ANALYSIS", small_font_size)) # 90: the bar
+	width = maxf(width, _get_text_width(font, caption, small_font_size))
+
+	for line in lines:
+		width = maxf(width, _get_text_width(font, line, font_size))
+
+	for line in dim_lines:
+		width = maxf(width, _get_text_width(font, line, small_font_size))
+
+	var height := small_font_size * 2.0 + 6.0 + lines.size() * (font_size + 5.0) + dim_lines.size() * (small_font_size + 5.0) + 8.0
+	return Vector2(width + 2.0, height) # + the text outline
+
+
+func _get_text_width(font: Font, text: String, text_size: int) -> float:
+	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size).x
 
 
 # The rock's collision rectangles, merged into one box, then that box on screen.

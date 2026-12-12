@@ -1,8 +1,8 @@
 extends RefCounted
 
 # Developer menu: the pause menu's DEV page, in the field. Swaps any module in flight (rooms,
-# hardpoints, soft points, computer, thrusters), refuels, repairs and empties the cargo, and turns on the
-# clean view (no HUD, no mouse look: clean_view.gd) for screenshots.
+# hardpoints, soft points, computer, thrusters), refuels, repairs, fills the ore bins and empties the cargo,
+# and turns on the clean view (no HUD, no mouse look: clean_view.gd) for screenshots.
 # Swaps only last for this sortie: the saved loadout isn't touched, so docking brings back the
 # ship's real fit.
 # Developer tool, never in a release build: it lives in res://_dev/, the pause menu loads it by
@@ -15,6 +15,10 @@ const PICKER_WIDTH: float = 230.0
 const ASTEROID_SCENE: PackedScene = preload("res://Asteroids/asteroid.tscn")
 const GAS_ROCK_SIZE_SCALE: float = 2.0 # Pocket sizes, like the belt's at its reference depth (BeltSettings)
 const CLEAN_VIEW: GDScript = preload("res://_dev/clean_view.gd")
+const ORE_FILL_CELLS: int = 20 # "+20 ore in bins": cells per press
+const PROMO_GIANT_RADIUS: float = 150.0 # Cells. The biggest a field giant gets (belt_default.tres, Giant)
+const PROMO_HEART_CELLS: int = 1000 # Platinum heart, both lumps together. A field giant's tops out at 900 (AsteroidBlueprint.HEART_MAX_ORE_CELLS)
+const PROMO_HEART_LUMPS: int = 2
 
 
 # Fills `parent`. `refresh` rebuilds the page after a change. Returns the module list's scroll box,
@@ -51,6 +55,9 @@ static func _build_actions(parent: Container, run_link: RunLink, ship: Node, ref
 	_add_action(rows, "Repair all", run_link.ship_damage.repair_all, refresh)
 	_add_action(rows, "Empty cargo rooms", run_link.ship_rooms.empty_cargo, refresh)
 
+	if run_link.ship_rooms.has_ore_bin():
+		_add_action(rows, "+%d ore in bins" % ORE_FILL_CELLS, _fill_ore_bins.bind(run_link.ship_rooms), refresh)
+
 	var hangar := ship.get_node_or_null(^"Hangar") as Hangar
 
 	if hangar != null:
@@ -58,6 +65,7 @@ static func _build_actions(parent: Container, run_link: RunLink, ship: Node, ref
 
 	_add_action(rows, "+10,000 cr", GameState.earn.bind(10000), refresh)
 	_add_action(rows, "Spawn wreck", _spawn_wreck.bind(ship), refresh)
+	_add_action(rows, "Promo giant: platinum heart", _spawn_platinum_giant.bind(ship), refresh)
 
 	for kind: StringName in EncounterDirector.KINDS:
 		_add_action(rows, "Encounter: %s" % String(kind).capitalize(), _start_encounter.bind(ship, kind), refresh)
@@ -89,6 +97,27 @@ static func _find_clean_view(tree: SceneTree) -> Node:
 		return null
 
 	return tree.current_scene.get_node_or_null(NodePath(String(CLEAN_VIEW.NODE_NAME)))
+
+
+# ORE_FILL_CELLS ore cells into the ore bins, a mix of 2 or 3 ores picked at random among the
+# valuable ones (no water ice), at least one cell of each. Bins only: when they're full it stops there
+# rather than spill into the ore canisters.
+static func _fill_ore_bins(rooms: ShipRooms) -> void:
+	var ores: Array[int] = CellMaterials.VALUABLE_ORES.duplicate()
+	ores.shuffle()
+	ores.resize(randi_range(2, 3))
+
+	var cells: Array[int] = ores.duplicate()
+
+	while cells.size() < ORE_FILL_CELLS:
+		cells.append(ores.pick_random())
+
+	cells.shuffle() # Mixed in the bin, not in bands
+
+	for ore in cells:
+		if not rooms.store_ore_cell(ore, ore, false):
+			push_warning("Dev menu: the ore bins are full")
+			return
 
 
 # Starts an encounter now, whatever the rest levels and the run's count say. Prints why if it can't.
@@ -146,6 +175,48 @@ static func _spawn_gas_rock(ship: Node, gas: int) -> void:
 	rock.was_cut = true # Not a field rock: the field must never swap it for a blueprint
 	rock.position = (parent as Node2D).to_local(at) if parent is Node2D else at
 	parent.add_child(rock)
+
+
+# For promotional shots: the biggest giant the field makes, with a platinum heart of PROMO_HEART_CELLS
+# in PROMO_HEART_LUMPS lumps, buried as usual: a precision scanner or cutting in shows it. Ahead of the ship, on the nearest spot clear of rocks, planned ones included.
+# Built like a field giant (AsteroidField._make_blueprint), on a worker thread: a giant takes a few
+# seconds to build and the game must not freeze. It appears when done, even with the menu open.
+static func _spawn_platinum_giant(ship: Node) -> void:
+	var tree := ship.get_tree()
+	var plan := AsteroidBlueprint.new()
+	plan.generation_seed = randi() | 1
+	plan.radius_in_cells = PROMO_GIANT_RADIUS
+	plan.ore_type = CellMaterials.Id.PLATINUM
+	plan.heart_kind = AsteroidBlueprint.Heart.ORE
+	plan.heart_material = CellMaterials.Id.PLATINUM
+	plan.heart_ore_cells = PROMO_HEART_CELLS
+	plan.heart_ore_lumps = PROMO_HEART_LUMPS
+	plan.ice_chance = 0.0 # Nothing to steal the shot
+	var task := WorkerThreadPool.add_task(plan.build, false, "Build promo giant")
+
+	while not WorkerThreadPool.is_task_completed(task):
+		await tree.process_frame # Emitted while paused too
+
+	WorkerThreadPool.wait_for_task_completion(task)
+
+	if not is_instance_valid(ship) or not ship.is_inside_tree():
+		return # Left the field while it was building
+
+	var rock := ASTEROID_SCENE.instantiate() as Asteroid
+	var body := ship as Node2D
+	var field := AsteroidField.find(tree)
+	var parent: Node = field if field != null else ship.get_parent()
+	var reach := PROMO_GIANT_RADIUS * rock.cell_size * (1.0 + plan.shape_roughness) # px, its farthest cell at most
+	var at := body.global_position + body.global_transform.x.normalized() * (reach + 300.0)
+
+	if field != null:
+		at = field.find_clear_spot(at, reach)
+
+	rock.blueprint = plan
+	rock.was_cut = true # Not a field rock: the field must never swap it for a blueprint
+	rock.position = (parent as Node2D).to_local(at) if parent is Node2D else at
+	parent.add_child(rock)
+	print("Dev menu: promo giant at %s, %d px from the ship" % [at.round(), roundi(at.distance_to(body.global_position))])
 
 
 static func _add_action(parent: Container, text: String, action: Callable, refresh: Callable) -> void:

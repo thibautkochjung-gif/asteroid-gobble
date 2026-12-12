@@ -33,7 +33,7 @@ func _run() -> void:
 	_check_spots()
 	_place(Vector2(0, 4000), 0.0, Vector2.ZERO)
 	await _wait(0.3)
-	_dispatch._call_pickup()
+	_dispatch.call_pickup()
 	await _wait(0.3)
 	var train := _dispatch._pickup
 	var out := train.get_marker_position() - _ship.global_position

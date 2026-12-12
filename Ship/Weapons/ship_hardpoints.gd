@@ -50,6 +50,8 @@ const WEAPON_SCENE_PATHS := {
 	HardpointWeapon.Type.SIPHON_HARPOON: "res://Ship/Weapons/Siphon/siphon_harpoon.tscn",
 	HardpointWeapon.Type.TAPROOT_SIPHON: "res://Ship/Weapons/Siphon/taproot_siphon.tscn",
 	HardpointWeapon.Type.APPRAISAL_SCANNER: "res://Ship/Weapons/Appraisal/appraisal_scanner.tscn",
+	HardpointWeapon.Type.BORE_DRILL: "res://Ship/Weapons/bore_drill.tscn",
+	HardpointWeapon.Type.FOCUSED_LASER: "res://Ship/Weapons/focused_laser.tscn",
 }
 
 @export var ship: RigidBody2D

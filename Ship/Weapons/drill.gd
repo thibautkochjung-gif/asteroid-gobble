@@ -10,10 +10,15 @@ extends HardpointWeapon
 # sideways, on the side away from the ship. The drill never breaks off single cells.
 # Wrecks: their cells count wreck_hardness_scale of their hardness. Hull plating is thin sheet,
 # not solid stone: at full hardness a bite took 2.5 s.
-# Among the spots in reach, the arm prefers seen ore, gems and salvage, then the rock right next to
-# them (value_bonus, near_value_bonus): it digs out what's worth something instead of the nearest
-# bare rock. It only knows what the player sees: buried ore looks like rock to it too, but a
-# glowing ruby (Asteroid.glowing_gems) shows, so it counts. Ice counts for less (ice_worth).
+# Among the spots in reach, the arm prefers seen ore, gems and salvage, then rock with such a cell
+# further along the aim line but still within the arm's reach (buried_value_bonus: digging straight
+# in gets to it), then the rock right next to them (near_value_bonus): it digs out what's worth
+# something instead of the nearest bare rock. Ore past the reach along the line doesn't count: the
+# bit could never get there from this spot. It only knows what the player sees: buried ore looks
+# like rock to it too, but ore a scanner showed (revealed, or the basic scanner's heat map,
+# Asteroid.heat_cells) and a glowing ruby (Asteroid.glowing_gems) show, so they count. Ice counts
+# for less (ice_worth). Only the first rock along each aim line counts: ore on a rock behind
+# another can't be touched from there.
 # Gems count like ore: the drill goes for them and digs into them. Its bites pull gem cells in
 # (gem_pull, Asteroid.grow_part) instead of growing around the hard stone, so a stone comes out
 # whole when it fits in a bite. A bigger one can still split: that's the player's risk to take.
@@ -44,9 +49,10 @@ extends HardpointWeapon
 @export var search_margin: float = 40.0 # Also targets asteroids this far beyond the arm's reach
 @export var retarget_interval: float = 0.25
 @export var nearby_margin: float = 120.0 # px past the search length. Rocks within get the bit's ray each frame; refreshed every retarget_interval
-@export var scan_directions: int = 72 # Aim directions tested around the shoulder (72 = every 5°)
+@export var scan_directions: int = 120 # Aim directions tested around the shoulder (120 = every 3°, under a cell apart at full reach: 72 skipped thin veins)
 @export var turn_cost: float = 8.0 # px of extra distance per radian of turning, when comparing spots
 @export var value_bonus: float = 150.0 # px off a spot's score when the bit would land on seen ore, a gem or salvage
+@export var buried_value_bonus: float = 120.0 # px off when such a cell lies further along the aim line, within reach
 @export var near_value_bonus: float = 100.0 # px off when such a cell is near (less the farther it is)
 @export var near_value_cells: int = 4 # How far "near" goes, in cells
 @export var ice_worth: float = 0.4 # Water ice counts this much of real ore
@@ -223,11 +229,29 @@ func _update_target(delta: float) -> void:
 		_target_angle = found["angle"]
 
 
-# px off a spot's score: the bit lands on a cell worth something, or next to one. Negative on a
-# chunk the drill broke off (see the header).
-func _get_value_bonus(asteroid: Asteroid, cell: Vector2i) -> float:
+# px off a spot's score: the bit lands on a cell worth something, digs toward one within reach, or
+# lands next to one. Negative on a chunk the drill broke off (see the header).
+func _get_value_bonus(asteroid: Asteroid, cell: Vector2i, ray_start: Vector2, reach_end: Vector2) -> float:
 	var penalty := drilled_chunk_penalty if asteroid.has_meta(DRILLED_CHUNK_META) else 0.0
-	return _get_worth_bonus(asteroid, cell) - penalty
+	var bonus := _get_worth_bonus(asteroid, cell)
+
+	if bonus < value_bonus:
+		bonus = maxf(bonus, _get_line_bonus(asteroid, ray_start, reach_end))
+
+	return bonus - penalty
+
+
+# The best cell along the aim line, up to the arm's reach (reach_end): the bit digs straight in there.
+func _get_line_bonus(asteroid: Asteroid, ray_start: Vector2, reach_end: Vector2) -> float:
+	var best := 0.0
+
+	for hit in asteroid.get_cells_on_ray(ray_start, reach_end):
+		best = maxf(best, _get_cell_worth(asteroid, hit["cell"]))
+
+		if best >= 1.0:
+			break
+
+	return buried_value_bonus * best
 
 
 func _get_worth_bonus(asteroid: Asteroid, cell: Vector2i) -> float:
@@ -258,9 +282,9 @@ func _get_worth_bonus(asteroid: Asteroid, cell: Vector2i) -> float:
 
 
 # 0 for rock (or ore the player can't see), ice_worth for ice, 1 for seen ore, gems (glowing ones
-# too) and salvage.
+# too), ore on a scanner's heat map and salvage.
 func _get_cell_worth(asteroid: Asteroid, cell: Vector2i) -> float:
-	if asteroid.glowing_gems.has(cell):
+	if asteroid.glowing_gems.has(cell) or asteroid.heat_cells.has(cell):
 		return 1.0
 
 	var display_id := asteroid.get_display_id(cell)
@@ -303,11 +327,20 @@ func _age_fresh_chunks(delta: float) -> void:
 	if _fresh_chunks.is_empty():
 		return
 
-	for chunk in _fresh_chunks.keys():
-		_fresh_chunks[chunk] -= delta
+	# Rebuilt rather than erased in place: a freed chunk fails the typed dictionary's key check, so
+	# it can be neither read nor erased, only left out
+	var kept: Dictionary[Asteroid, float] = {}
 
-		if not is_instance_valid(chunk) or _fresh_chunks[chunk] <= 0.0:
-			_fresh_chunks.erase(chunk)
+	for chunk in _fresh_chunks.keys():
+		if not is_instance_valid(chunk):
+			continue
+
+		var left: float = _fresh_chunks[chunk] - delta
+
+		if left > 0.0:
+			kept[chunk] = left
+
+	_fresh_chunks = kept
 
 
 func _bite(hit: Dictionary) -> void:

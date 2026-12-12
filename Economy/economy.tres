@@ -201,7 +201,9 @@ hardpoint_prices = Dictionary[int, int]({
 18: 7500,
 19: 14000,
 20: 24000,
-21: 2000
+21: 2000,
+22: 3000,
+23: 6250
 })
 soft_point_prices = Dictionary[int, int]({
 0: 600,

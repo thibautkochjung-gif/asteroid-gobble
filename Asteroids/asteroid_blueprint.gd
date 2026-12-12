@@ -20,6 +20,7 @@ const GAS_CELLS_PER_EXTRA_POCKET: float = 900.0 # A rock gets one more pocket pe
 const HEART_ORE_SHARE: float = 0.012 # An ore heart takes this share of the rock's cells, within the bounds below
 const HEART_MIN_ORE_CELLS: int = 150
 const HEART_MAX_ORE_CELLS: int = 900
+const HEART_LUMP_SPACING: float = 32.0 # Cells between the starts of a split ore heart's lumps (heart_ore_lumps)
 const HEART_GAS_FACTOR: float = 2.0 # A gas heart is this many times an ordinary pocket of the same size scale (was 4 with pockets half as big: hearts kept their size)
 
 # Inputs: set them before build(). The defaults match Asteroid's exports.
@@ -68,6 +69,8 @@ var pebble_ore_cells: int = 0 # A small rock's speck of ore_type: this many cell
 var heart_kind: int = Heart.NONE
 var heart_material: int = -1 # CellMaterials.Id of the heart
 var heart_size_scale: float = 1.0 # Gem and gas hearts: sizes × this
+var heart_ore_cells: int = 0 # Ore hearts: this many cells instead of the usual share (HEART_ORE_SHARE). 0: the usual. The dev menu's promo giant only
+var heart_ore_lumps: int = 1 # Ore hearts: split into this many lumps, apart (_place_heart_lumps). The dev menu's promo giant only
 var min_gem_cells: int = 3
 var max_gem_cells: int = 8
 var craters_per_100_cells: float = 0.0
@@ -411,6 +414,9 @@ func _place_heart() -> void:
 	match heart_kind:
 		Heart.ORE:
 			size = clampi(roundi(cells.size() * HEART_ORE_SHARE), HEART_MIN_ORE_CELLS, HEART_MAX_ORE_CELLS)
+
+			if heart_ore_cells > 0:
+				size = heart_ore_cells
 			seam = OreTraits.get_seam(heart_material)
 		Heart.GEM:
 			size = maxi(1, roundi(heart_rng.randi_range(min_gem_cells, max_gem_cells) * heart_size_scale))
@@ -418,8 +424,44 @@ func _place_heart() -> void:
 		_:
 			size = maxi(2, roundi(heart_rng.randi_range(min_gas_cells, max_gas_cells) * heart_size_scale * HEART_GAS_FACTOR))
 
+	if heart_kind == Heart.ORE and heart_ore_lumps > 1:
+		_place_heart_lumps(start, size, allowed, heart_rng, seam)
+		return
+
 	for cell in _grow(start, size, heart_rng, seam, allowed):
 		cells[cell] = heart_material
+
+
+# An ore heart split into heart_ore_lumps lumps sharing `total` cells. The first grows from the
+# middle; each next one HEART_LUMP_SPACING cells from it, at a random angle. A rock cell always
+# stays between two lumps: each is a find of its own. Only called with heart_ore_lumps > 1, so
+# field giants (one lump) roll exactly as before.
+func _place_heart_lumps(first_start: Vector2i, total: int, allowed: Dictionary[Vector2i, bool], rng: RandomNumberGenerator, seam: int) -> void:
+	var start := first_start
+	var placed := 0
+
+	for i in heart_ore_lumps:
+		var size := total - placed if i == heart_ore_lumps - 1 else floori(float(total) / heart_ore_lumps)
+
+		for cell in _grow(start, size, rng, seam, allowed):
+			cells[cell] = heart_material
+			placed += 1
+
+			for offset in [Vector2i.ZERO] + Asteroid.NEIGHBOURS: # The lump and a one-cell gap around it
+				allowed.erase(cell + offset)
+
+		if i == heart_ore_lumps - 1 or allowed.is_empty():
+			return
+
+		var aim := Vector2(first_start) + Vector2.from_angle(rng.randf() * TAU) * HEART_LUMP_SPACING
+		var best_distance := INF
+
+		for cell in allowed:
+			var distance := Vector2(cell).distance_squared_to(aim)
+
+			if distance < best_distance:
+				best_distance = distance
+				start = cell
 
 
 # True if a heart cell can go here: never over a gem or gas. A gas heart also keeps a rock cell

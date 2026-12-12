@@ -29,6 +29,14 @@ const CRACK_WIDTH: float = 0.04 # Noise band drawn as a crack. Wider = more, thi
 const FACET_THRESHOLD: float = 0.15 # Noise above this is a lighter facet. Lower = more facets
 const SHINE_VALUES: Array[float] = [0.0, 0.5, 1.0] # CellMaterial.shine -> R of the shine texture. Keep in step with the shader
 const SHINE_GLOW: float = 0.25 # A lit buried gem. Keep in step with the shader
+const SHARED_MAX_PIXELS: int = 16 # Cells and shine textures this small (crumbs: one or two cells) are shared, see _get_shared_texture()
+const SHARED_MAX_COUNT: int = 256 # Distinct shared textures kept. Past this, small looks get their own
+
+# Small cells and shine textures, by content (format and bytes). A discombobulator pulse makes up
+# to 32 one-cell crumbs at once: their cells textures are all the same, their shine textures one
+# of a handful. Making each texture costs ~50 us; sharing them halves the cost of a crumb.
+# Never written to: a look that must change a shared texture gets its own first (_push_look, _push_cells).
+static var _shared_textures: Dictionary[String, ImageTexture] = {}
 
 var material: ShaderMaterial
 var wreck: WreckSalvage # Set for a wreck: its plating, and the salvage not seen yet, are drawn in the hull's own paint
@@ -43,6 +51,8 @@ var _cells_texture: ImageTexture
 var _shine_image: Image
 var _shine_texture: ImageTexture
 var _cells_data := PackedByteArray() # The cells image's bytes, kept so a cut only patches a few of them
+var _cells_shared: bool = false # _cells_texture is a shared one (_shared_textures): never update it
+var _shine_shared: bool = false # Same for _shine_texture
 var _facet_noise := FastNoiseLite.new()
 var _crack_noise := FastNoiseLite.new()
 
@@ -79,8 +89,17 @@ func _init(cell_list: Array, look_seed: int) -> void:
 func create_gpu_resources() -> void:
 	_look_texture = ImageTexture.create_from_image(_look_image)
 	_cells_image = Image.create_from_data(grid_size.x, grid_size.y, false, Image.FORMAT_RG8, _cells_data)
-	_cells_texture = ImageTexture.create_from_image(_cells_image)
-	_shine_texture = ImageTexture.create_from_image(_shine_image)
+	_cells_texture = _get_shared_texture(_cells_image)
+	_cells_shared = _cells_texture != null
+
+	if not _cells_shared:
+		_cells_texture = ImageTexture.create_from_image(_cells_image)
+
+	_shine_texture = _get_shared_texture(_shine_image)
+	_shine_shared = _shine_texture != null
+
+	if not _shine_shared:
+		_shine_texture = ImageTexture.create_from_image(_shine_image)
 
 	material = ShaderMaterial.new()
 	material.shader = SHADER
@@ -180,8 +199,16 @@ func _set_cell_bytes(cell: Vector2i, materials: Dictionary[Vector2i, int], band:
 
 # Sends the images to their textures, once they exist (not yet on a worker thread).
 func _push_look() -> void:
-	if _look_texture != null:
-		_look_texture.update(_look_image)
+	if _look_texture == null:
+		return
+
+	_look_texture.update(_look_image)
+
+	if _shine_shared:
+		_shine_shared = false
+		_shine_texture = ImageTexture.create_from_image(_shine_image)
+		material.set_shader_parameter("shine", _shine_texture)
+	else:
 		_shine_texture.update(_shine_image)
 
 
@@ -190,7 +217,29 @@ func _push_cells() -> void:
 		return
 
 	_cells_image.set_data(grid_size.x, grid_size.y, false, Image.FORMAT_RG8, _cells_data)
-	_cells_texture.update(_cells_image)
+
+	if _cells_shared:
+		_cells_shared = false
+		_cells_texture = ImageTexture.create_from_image(_cells_image)
+		material.set_shader_parameter("cells", _cells_texture)
+	else:
+		_cells_texture.update(_cells_image)
+
+
+# The shared texture holding exactly this image, made on first use. Null for an image too big to
+# share (or once SHARED_MAX_COUNT are kept): the caller makes its own.
+static func _get_shared_texture(image: Image) -> ImageTexture:
+	if image.get_width() * image.get_height() > SHARED_MAX_PIXELS:
+		return null
+
+	var key := "%d:%dx%d:%s" % [image.get_format(), image.get_width(), image.get_height(), image.get_data().hex_encode()]
+	var texture: ImageTexture = _shared_textures.get(key)
+
+	if texture == null and _shared_textures.size() < SHARED_MAX_COUNT:
+		texture = ImageTexture.create_from_image(image)
+		_shared_textures[key] = texture
+
+	return texture
 
 
 func _paint_cell(cell: Vector2i, display_id: int, keep_shade: bool, is_glowing: bool = false) -> void:

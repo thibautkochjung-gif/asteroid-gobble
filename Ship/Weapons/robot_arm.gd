@@ -396,15 +396,18 @@ func can_hold(local_angle: float, distance: float, wanted_head_angle: float) -> 
 	return _find_elbow_sign(local_angle, distance, wanted_head_angle) != 0.0
 
 
-# Tests aim directions all around the shoulder. Along each one, the first cell of a candidate
-# asteroid counts if the arm can put its tip there without going through the hull.
+# Tests aim directions all around the shoulder. Along each one, the first cell hit among all the
+# candidates counts (not one per candidate: a rock behind another can't be touched, the tip stops on
+# the nearer one), if the arm can put its tip there without going through the hull.
 # The nearest wins, with a penalty for turning far from the current aim, so the arm sticks to
 # the spot it's working on instead of hopping between two equally close ones.
 # Looking along real lines (instead of at each asteroid's closest point) finds any reachable part
 # of an asteroid, even when its closest point is hidden behind the hull.
 # Returns { "asteroid", "angle", "distance" }, or an empty dictionary.
-# hit_bonus (optional): (asteroid, cell) -> px taken off the score of a spot whose first cell is
-# that one. The drill uses it to prefer seen ore and the rock around it.
+# hit_bonus (optional): (asteroid, cell, ray_start, reach_end) -> px taken off the score of a spot
+# whose first cell is that one. ray_start..reach_end is the aim line, cut at max_reach: what lies
+# along it is what the tool can get to from there. The drill uses it to prefer seen ore, the rock
+# around it, and rock with seen ore behind it within reach.
 # out_of_reach_penalty (optional): px added to a spot past max_reach (the search goes a little
 # further, so the arm can swing toward a rock the ship is coming up to). Such a spot also gets no
 # positive hit_bonus: ore the bit can't touch never wins over rock it can (the drill used to stretch
@@ -415,33 +418,31 @@ func find_reachable(candidates: Array[Asteroid], search_length: float, direction
 
 	for i in directions:
 		var scan_angle := TAU * i / directions
-		var ray_end := global_position + get_global_direction(scan_angle) * search_length
+		var direction := get_global_direction(scan_angle)
+		var ray_end := global_position + direction * search_length
+		var hits := Asteroid.find_hits_on_ray_among(candidates, global_position, ray_end, 1)
 
-		for asteroid in candidates:
-			if not asteroid.may_cross(global_position, ray_end):
-				continue
+		if hits.is_empty():
+			continue
 
-			var hits := asteroid.get_cells_on_ray(global_position, ray_end, 1)
+		var asteroid: Asteroid = hits[0]["asteroid"]
+		var distance: float = hits[0]["distance"]
+		var score := distance + absf(wrapf(scan_angle - angle, -PI, PI)) * turn_cost
+		var is_out_of_reach := distance > max_reach
 
-			if hits.is_empty():
-				continue
+		if is_out_of_reach:
+			score += out_of_reach_penalty
 
-			var distance: float = hits[0]["distance"]
-			var score := distance + absf(wrapf(scan_angle - angle, -PI, PI)) * turn_cost
-			var is_out_of_reach := distance > max_reach
+		if hit_bonus.is_valid():
+			var reach_end := global_position + direction * max_reach
+			var bonus: float = hit_bonus.call(asteroid, hits[0]["cell"], global_position, reach_end)
+			score -= minf(bonus, 0.0) if is_out_of_reach else bonus
 
-			if is_out_of_reach:
-				score += out_of_reach_penalty
+		if score >= best_score or not can_reach(scan_angle, distance):
+			continue
 
-			if hit_bonus.is_valid():
-				var bonus: float = hit_bonus.call(asteroid, hits[0]["cell"])
-				score -= minf(bonus, 0.0) if is_out_of_reach else bonus
-
-			if score >= best_score or not can_reach(scan_angle, distance):
-				continue
-
-			best_score = score
-			best = { "asteroid": asteroid, "angle": scan_angle, "distance": distance }
+		best_score = score
+		best = { "asteroid": asteroid, "angle": scan_angle, "distance": distance }
 
 	return best
 

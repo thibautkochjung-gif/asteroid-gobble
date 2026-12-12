@@ -25,7 +25,7 @@ const TYPE_GROUPS := {
 		["Navigation", [Room.Type.GYRO]],
 	],
 	Kind.HARDPOINT: [
-		["Mining", [HardpointWeapon.Type.LASER, HardpointWeapon.Type.DRILL, HardpointWeapon.Type.GRABBER, HardpointWeapon.Type.HYDRAULIC_SPLITTER]],
+		["Mining", [HardpointWeapon.Type.LASER, HardpointWeapon.Type.FOCUSED_LASER, HardpointWeapon.Type.DRILL, HardpointWeapon.Type.BORE_DRILL, HardpointWeapon.Type.GRABBER, HardpointWeapon.Type.HYDRAULIC_SPLITTER]],
 		["Demolition", [HardpointWeapon.Type.PROJECTILE_LAUNCHER, HardpointWeapon.Type.PLASMA_GUN, HardpointWeapon.Type.BREACHING_LANCE]],
 		["Scanning", [HardpointWeapon.Type.SCANNER, HardpointWeapon.Type.PRECISION_SCANNER]],
 		["Salvage", [HardpointWeapon.Type.APPRAISAL_SCANNER, HardpointWeapon.Type.PARTING_BEAM]],

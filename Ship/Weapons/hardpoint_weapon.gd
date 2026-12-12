@@ -35,6 +35,8 @@ enum Type {
 	SIPHON_HARPOON,
 	TAPROOT_SIPHON,
 	APPRAISAL_SCANNER,
+	BORE_DRILL,
+	FOCUSED_LASER,
 } # New types go at the end: scenes store them as numbers
 
 const TYPE_NAMES := {
@@ -60,6 +62,8 @@ const TYPE_NAMES := {
 	Type.SIPHON_HARPOON: "Siphon harpoon",
 	Type.TAPROOT_SIPHON: "Taproot siphon",
 	Type.APPRAISAL_SCANNER: "Appraisal scanner",
+	Type.BORE_DRILL: "Bore drill",
+	Type.FOCUSED_LASER: "Focused laser",
 }
 
 # Shared by every weapon that has a second function (tractor push/pull, net tow).

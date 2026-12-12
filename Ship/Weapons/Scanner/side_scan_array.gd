@@ -49,11 +49,20 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	for rock in readout_rocks.keys():
-		readout_rocks[rock] -= delta
+	# Rebuilt rather than erased in place: a freed rock fails the typed dictionary's key check, so
+	# it can be neither read nor erased, only left out
+	var kept: Dictionary[Asteroid, float] = {}
 
-		if readout_rocks[rock] <= 0.0 or not is_instance_valid(rock) or rock.is_queued_for_deletion():
-			readout_rocks.erase(rock)
+	for rock in readout_rocks.keys():
+		if not is_instance_valid(rock) or rock.is_queued_for_deletion():
+			continue
+
+		var left: float = readout_rocks[rock] - delta
+
+		if left > 0.0:
+			kept[rock] = left
+
+	readout_rocks = kept
 
 	queue_redraw()
 

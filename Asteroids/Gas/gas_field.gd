@@ -254,6 +254,17 @@ func take_in_hold(to_hold: Transform2D, hold: Rect2, delta: float) -> Dictionary
 	return taken
 
 
+# What this gas adds to a beam crossing it (LightScatter.sample): each puff as thick as its drawing
+# shows it (see _process), 1 at the thickest. Wisps of a hiss carry no gas: they don't count.
+func add_scatter(from: Vector2, direction: Vector2, length: float, density: PackedFloat32Array, weight: float) -> void:
+	for puff in puffs:
+		if puff.is_hiss:
+			continue
+
+		var strength := clampf(0.06 + puff.units * 0.9, 0.0, 0.42) / 0.42
+		LightScatter.add_puff(density, from, direction, length, puff.position, puff.radius, strength * weight)
+
+
 func _physics_process(delta: float) -> void:
 	_run_vents(delta)
 	_move_puffs(delta)

@@ -125,7 +125,8 @@ func _pulse() -> int:
 
 # Every cell of the rock on open space (a side with no cell), in range and inside the cone.
 # Only walks the cells under the cone's bounding box, in the rock's own grid: a giant holds tens
-# of thousands of cells.
+# of thousands of cells. Cells plainly out of range (in the rock's grid, a cell of margin) are
+# skipped before any lookup; the rest get the exact test, in global space.
 func _collect_surface_cells(rock: Asteroid, from: Vector2, forward: Vector2, half: float, hits: Array[Dictionary]) -> void:
 	var corners := [from, from + forward.rotated(-half) * max_range, from + forward.rotated(half) * max_range, from + forward * max_range]
 	var low := Vector2(INF, INF)
@@ -136,14 +137,34 @@ func _collect_surface_cells(rock: Asteroid, from: Vector2, forward: Vector2, hal
 		low = low.min(local)
 		high = high.max(local)
 
+	var rock_transform := rock.global_transform
+	var rock_scale := rock_transform.get_scale()
+	var near_from := rock.to_local(from) / rock.cell_size - Vector2(0.5, 0.5) # Cell coordinates whose centre is `from`
+	var near_reach := max_range / (minf(absf(rock_scale.x), absf(rock_scale.y)) * rock.cell_size) + 1.0 # In cells
+	# The cone's edges in the rock's grid. Only for a rock that isn't stretched (angles kept) and a
+	# cone narrower than a half-turn: otherwise every cell in range gets the exact test.
+	var check_edges := half < PI * 0.5 and is_equal_approx(absf(rock_scale.x), absf(rock_scale.y)) and is_zero_approx(rock_transform.get_skew())
+	var local_forward := rock_transform.basis_xform_inv(forward).normalized()
+	var left_edge := local_forward.rotated(-half)
+	var right_edge := local_forward.rotated(half)
+
 	for y in range(floori(low.y), ceili(high.y) + 1):
 		for x in range(floori(low.x), ceili(high.x) + 1):
+			var from_cone := Vector2(x, y) - near_from
+
+			if from_cone.length_squared() > near_reach * near_reach:
+				continue
+
+			# Outside an edge by more than a cell: can't be in the cone, skip the lookups
+			if check_edges and (left_edge.cross(from_cone) < -1.0 or from_cone.cross(right_edge) < -1.0):
+				continue
+
 			var cell := Vector2i(x, y)
 
 			if not rock.cells.has(cell) or not _is_on_surface(rock, cell):
 				continue
 
-			var offset := rock.get_cell_global_position(cell) - from
+			var offset := rock_transform * ((Vector2(cell) + Vector2(0.5, 0.5)) * rock.cell_size) - from
 			var distance := offset.length()
 
 			if distance <= max_range and absf(forward.angle_to(offset)) <= half:

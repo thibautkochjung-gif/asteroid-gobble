@@ -4,6 +4,8 @@ extends Node
 # Hides the HUD and every other screen-space overlay of the scene (cockpit, prompts, contract tracker,
 # comms, scanner and net sights, tutorial...), including those that appear while it's on, and stops the
 # camera leaning toward the mouse (ShipCamera.mouse_look_enabled).
+# Also hides the trajectory computer's drawing (dotted path, impact ghost and warning label). Only its
+# drawing: the node keeps running, so the slow motion before an impact still happens.
 # Kept: the background (negative layers), the screen effects that are part of the picture (group
 # SCREEN_FX_GROUP: speed blur, warp flash), the ship menu, which the player opens on purpose, and the
 # autoloads' layers (pause menu, colour filter, demo watermark), which aren't in the scene.
@@ -12,7 +14,7 @@ extends Node
 const NODE_NAME: StringName = &"DevCleanView"
 const SCREEN_FX_GROUP: StringName = &"screen_fx"
 
-var _hidden: Array = [] # The layers this hid, to show again. Untyped: some may be freed by then
+var _hidden: Array = [] # The layers and trajectory displays this hid, to show again. Untyped: some may be freed by then
 var _camera: ShipCamera
 
 
@@ -25,6 +27,9 @@ func _ready() -> void:
 	for layer in get_parent().find_children("*", "CanvasLayer", true, false):
 		_hide(layer as CanvasLayer)
 
+	for trajectory in get_parent().find_children("*", "TrajectoryComputer", true, false):
+		_hide_trajectory(trajectory as TrajectoryComputer)
+
 	get_tree().node_added.connect(_on_node_added)
 
 
@@ -34,16 +39,21 @@ func _exit_tree() -> void:
 	if is_instance_valid(_camera):
 		_camera.mouse_look_enabled = true
 
-	for layer in _hidden:
-		if is_instance_valid(layer):
-			(layer as CanvasLayer).visible = true
+	for item in _hidden:
+		if is_instance_valid(item):
+			item.visible = true
 
 	_hidden.clear()
 
 
 func _on_node_added(node: Node) -> void:
-	if node is CanvasLayer and get_parent().is_ancestor_of(node):
+	if not get_parent().is_ancestor_of(node):
+		return
+
+	if node is CanvasLayer:
 		_hide(node as CanvasLayer)
+	elif node is TrajectoryComputer:
+		_hide_trajectory(node as TrajectoryComputer)
 
 
 func _hide(layer: CanvasLayer) -> void:
@@ -55,3 +65,12 @@ func _hide(layer: CanvasLayer) -> void:
 
 	layer.visible = false
 	_hidden.append(layer)
+
+
+# Hidden, not stopped: a hidden Node2D skips _draw() but still runs _physics_process().
+func _hide_trajectory(trajectory: TrajectoryComputer) -> void:
+	if not trajectory.visible:
+		return
+
+	trajectory.visible = false
+	_hidden.append(trajectory)

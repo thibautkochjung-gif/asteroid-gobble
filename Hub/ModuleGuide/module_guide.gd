@@ -53,6 +53,16 @@ const HARDPOINTS := {
 		"use": "Press {use} to turn it on, again to turn it off. The arm aims itself.",
 		"tip": "Tough rock takes longer per bite. A hole you leave keeps its damage for a while, so you can come back to it.",
 	},
+	HardpointWeapon.Type.FOCUSED_LASER: {
+		"does": "A laser that cuts twice as deep: about 120 cells of soft rock at full charge, a third of that in tough rock. It takes longer to reach full charge.",
+		"use": "Hold {use} to charge, release to fire. Aim with the mouse.",
+		"tip": "Wait for orange: a full charge goes right through most rocks.",
+	},
+	HardpointWeapon.Type.BORE_DRILL: {
+		"does": "A heavier drill. It bites faster than the basic drill and breaks off bigger chunks.",
+		"use": "Press {use} to turn it on, again to turn it off. The arm aims itself.",
+		"tip": "Big chunks fill a small hold fast. Make sure they fit through the doors.",
+	},
 	HardpointWeapon.Type.PROJECTILE_LAUNCHER: {
 		"does": "Fires shells that knock chunks off the surface. Eight shots, then a reload.",
 		"use": "Hold {use} to aim (a line shows where it lands), release to fire.",

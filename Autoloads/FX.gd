@@ -8,6 +8,7 @@ signal recoil_requested(amount: float, direction: Vector2)
 
 const VAPORIZE_FX_SCENE: PackedScene = preload("res://Asteroids/FX/vaporize_fx.tscn")
 const CHARGE_EXPLOSION_FX: GDScript = preload("res://Ship/FX/charge_explosion_fx.gd")
+const CHARGE_DUST_CELLS: int = 40 # A charge's crater throws off as much dust as a laser shot through this many cells
 
 
 func shake(amount: float, direction: Vector2 = Vector2.ZERO) -> void:
@@ -28,6 +29,7 @@ func spawn_vaporize(points: PackedVector2Array, direction: Vector2, dust_color: 
 	get_tree().current_scene.add_child(effect)
 	effect.global_position = points[0]
 	effect.play(points, direction, dust_color, base_velocity)
+	DustField.get_for(effect).kick_up(points, dust_color, base_velocity, -direction, points.size()) # What hangs on after the sparks
 
 
 # One demolition charge going off (ChargeExplosionFx). direction: out of the rock, at the crater.
@@ -37,3 +39,4 @@ func spawn_explosion(at: Vector2, direction: Vector2, dust_color: Color, base_ve
 	get_tree().current_scene.add_child(effect)
 	effect.global_position = at
 	effect.play(direction, dust_color, base_velocity)
+	DustField.get_for(effect).kick_up(PackedVector2Array([at]), dust_color, base_velocity, direction, CHARGE_DUST_CELLS)

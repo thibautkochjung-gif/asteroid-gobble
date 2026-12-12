@@ -134,11 +134,12 @@ static func _play_hardpoint(d: DemoDirector) -> void:
 	var ahead := d.get_slot_point()
 
 	match d.type:
-		HardpointWeapon.Type.LASER:
+		HardpointWeapon.Type.LASER, HardpointWeapon.Type.FOCUSED_LASER:
 			var rock := d.spawn_rock(Vector2(ahead.x + 230.0, ahead.y), 20)
+			var laser := d.get_weapon() as Laser
 			d.aim_at(rock)
 			d.say("Hold %s to charge: green, then orange at full charge" % button)
-			await d.hold(fire, 4.0)
+			await d.hold(fire, laser.windup_time + laser.full_charge_time * 0.8) # 4 s on the basic laser
 			d.say("Release to fire")
 			await d.wait(1.5)
 			d.say("It needs %d s to cool down" % roundi((d.get_weapon() as Laser).cooldown_time))
@@ -148,7 +149,7 @@ static func _play_hardpoint(d: DemoDirector) -> void:
 			await d.hold(fire, 1.6)
 			await d.wait(2.0)
 
-		HardpointWeapon.Type.DRILL, HardpointWeapon.Type.HYDRAULIC_SPLITTER:
+		HardpointWeapon.Type.DRILL, HardpointWeapon.Type.BORE_DRILL, HardpointWeapon.Type.HYDRAULIC_SPLITTER:
 			d.spawn_rock(Vector2(ahead.x + 110.0, ahead.y), 16)
 			d.say("Press %s: the arm finds the rock by itself" % button)
 			await d.tap(fire)

@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://Ship/Weapons/drill.tscn" id="1_drill"]
+
+[node name="BoreDrill" instance=ExtResource("1_drill")]
+bite_time = 0.3
+min_chunk_cells = 10
+max_chunk_cells = 40

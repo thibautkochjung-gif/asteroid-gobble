@@ -161,6 +161,7 @@ func _ready() -> void:
 
 	_debug_planner = _make_planner()
 	_plan_wrecks()
+	DustField.get_for(self) # Its dust banks come with the field, before any cut
 
 	if saved != null:
 		_restore(saved)

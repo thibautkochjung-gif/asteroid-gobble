@@ -52,6 +52,8 @@ var held: Array[Asteroid] = [] # Everything it pulls: caught once, kept while th
 var _aim: float = 0.0 # rad, from the mount's axis
 var _locked: Dictionary[Asteroid, Vector2] = {} # Locked chunk -> its centre, in the ship's space
 var _time: float = 0.0
+var _locked_centers := PackedVector2Array() # This step: each locked chunk's global centre (_is_ready_to_lock)
+var _locked_radii := PackedFloat64Array() # and its bound radius, in the same order
 
 
 func get_controls_text() -> String:
@@ -123,9 +125,14 @@ func _physics_process(delta: float) -> void:
 	_time += delta
 	_turn_toward_mouse(delta)
 	caught = _find_in_cone()
+	var is_held := {} # Untyped: held can still hold a chunk freed since the last step
+
+	for key in held:
+		is_held[key] = true
 
 	for chunk in caught:
-		if not held.has(chunk):
+		if not is_held.has(chunk):
+			is_held[chunk] = true
 			held.append(chunk)
 
 	_prune_held()
@@ -138,13 +145,17 @@ func _physics_process(delta: float) -> void:
 
 	var coming := held.size() - _locked.size()
 	var share := minf(1.0, max_total_share / maxf(1.0, coming))
+	_measure_locked()
 
 	for chunk in held:
 		if _locked.has(chunk):
 			_compact(chunk, delta)
 			_hold_in_place(chunk, strength)
 		elif _is_ready_to_lock(chunk):
-			_locked[chunk] = ship.to_local(chunk.get_global_center())
+			var center := chunk.get_global_center()
+			_locked[chunk] = ship.to_local(center)
+			_locked_centers.append(center) # Chunks later in this step can lock against it
+			_locked_radii.append(chunk.get_bound_radius())
 			_hold_in_place(chunk, strength)
 		else:
 			_steer(chunk, get_gather_point(), gather_speed, force * strength * share)
@@ -221,9 +232,13 @@ func _prune_held() -> void:
 		still_held.append(chunk)
 
 	held = still_held
+	var is_held := {}
+
+	for chunk in held:
+		is_held[chunk] = true
 
 	for key in _locked.keys(): # Untyped: a freed chunk can't be read as an Asteroid
-		if not is_instance_valid(key) or not held.has(key):
+		if not is_instance_valid(key) or not is_held.has(key):
 			_locked.erase(key)
 
 
@@ -236,19 +251,28 @@ func _is_ready_to_lock(chunk: Asteroid) -> bool:
 	if relative.length() > lock_speed:
 		return false
 
-	if center.distance_to(get_gather_point()) <= lock_reach + chunk.get_bound_radius():
+	var radius := chunk.get_bound_radius()
+
+	if center.distance_to(get_gather_point()) <= lock_reach + radius:
 		return true
 
-	for other in _locked:
-		if not is_instance_valid(other):
-			continue
-
-		var gap := center.distance_to(other.get_global_center()) - chunk.get_bound_radius() - other.get_bound_radius()
-
-		if gap <= lock_reach:
+	for i in _locked_centers.size():
+		if center.distance_to(_locked_centers[i]) - radius - _locked_radii[i] <= lock_reach:
 			return true
 
 	return false
+
+
+# The locked chunks' centres and radii, once per step: every chunk on its way in is checked
+# against all of them, and a big clump holds dozens.
+func _measure_locked() -> void:
+	_locked_centers.clear()
+	_locked_radii.clear()
+
+	for other in _locked:
+		if is_instance_valid(other):
+			_locked_centers.append(other.get_global_center())
+			_locked_radii.append(other.get_bound_radius())
 
 
 # --- Forces

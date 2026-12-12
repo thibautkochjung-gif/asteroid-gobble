@@ -756,13 +756,23 @@ func restore_collision_when_clear(other: Asteroid, delay: float) -> void:
 
 # Asteroids that may hold a cell within `distance` of a global point (a circle test, no cells).
 # Use it before anything that walks cells or rectangles: with a field, there are hundreds of rocks.
+# Several tools call it every physics step (the Harrier's grille and magnetic picker, the radar...),
+# and every loose crumb adds a rock: the test is may_be_near()'s, written out here to save a call
+# per rock. Keep the two in step.
 static func find_near(tree: SceneTree, global_point: Vector2, distance: float) -> Array[Asteroid]:
 	var found: Array[Asteroid] = []
 
 	for node in tree.get_nodes_in_group(GROUP):
 		var asteroid := node as Asteroid
 
-		if asteroid != null and asteroid.may_be_near(global_point, distance):
+		if asteroid == null:
+			continue
+
+		var count := asteroid.cells.size()
+		var center := asteroid.global_position if count == 0 else asteroid.global_transform * (asteroid._cell_sum / count * asteroid.cell_size)
+		var reach := asteroid._bound_radius + distance
+
+		if center.distance_squared_to(global_point) <= reach * reach:
 			found.append(asteroid)
 
 	return found
@@ -1286,7 +1296,7 @@ func _remerge_rects() -> void:
 		removed_by_row[cell.y].append(cell.x)
 
 	var kept: Array[Rect2i] = []
-	var loose: Array[Vector2i] = []
+	var loose := PackedInt64Array() # Row keys (see merge_cells) of the cells left in the touched rectangles
 
 	for rect in _rects:
 		if not _rect_lost_cells(rect, removed_by_row):
@@ -1294,14 +1304,15 @@ func _remerge_rects() -> void:
 			continue
 
 		for y in range(rect.position.y, rect.end.y):
-			for x in range(rect.position.x, rect.end.x):
-				var cell := Vector2i(x, y)
+			var row_key := (y + ROW_KEY_OFFSET) * ROW_KEY_STRIDE + ROW_KEY_OFFSET
 
-				if cells.has(cell):
-					loose.append(cell)
+			for x in range(rect.position.x, rect.end.x):
+				if cells.has(Vector2i(x, y)):
+					loose.append(row_key + x)
 
 	if not loose.is_empty():
-		kept.append_array(merge_cells(loose))
+		loose.sort()
+		kept.append_array(_merge_sorted_keys(loose))
 
 	_rects = kept
 
@@ -1349,23 +1360,47 @@ func _get_rect_shape(size_in_cells: Vector2i) -> RectangleShape2D:
 # A round asteroid of ~1800 cells becomes roughly 50-100 rectangles.
 # Static so SmelterChunk (cells inside the smelter) can use it too.
 # Untyped Array on purpose: accepts both Array[Vector2i] and cells.keys().
+# Each cell is packed in one integer, its row key (ROW_KEY_OFFSET, ROW_KEY_STRIDE), so the engine
+# sorts them row by row, left to right: ten times faster than sort_custom() on a giant.
 static func merge_cells(cell_list: Array) -> Array[Rect2i]:
-	var sorted := _sort_in_rows(cell_list)
-
-	var rects: Array[Rect2i] = []
-	var open: Dictionary[Vector2i, int] = {} # (start x, width) -> rect ending on the previous row
-	var next_open: Dictionary[Vector2i, int] = {}
-	var row := sorted[0].y - 2
+	var keys := PackedInt64Array()
+	keys.resize(cell_list.size())
 	var i := 0
 
-	while i < sorted.size():
-		var start := sorted[i]
+	for cell: Vector2i in cell_list:
+		keys[i] = (cell.y + ROW_KEY_OFFSET) * ROW_KEY_STRIDE + cell.x + ROW_KEY_OFFSET
+		i += 1
+
+	keys.sort()
+	return _merge_sorted_keys(keys)
+
+
+# merge_cells() on cells already packed into row keys and sorted. Works on the keys
+# directly: a cut on a giant re-merges thousands of cells, and turning each back into a Vector2i
+# first doubled the cost. The cell to the right of a key is the key + 1.
+static func _merge_sorted_keys(keys: PackedInt64Array) -> Array[Rect2i]:
+	var rects: Array[Rect2i] = []
+
+	if keys.is_empty():
+		return rects
+
+	var count := keys.size()
+	var open: Dictionary[Vector2i, int] = {} # (start x, width) -> rect ending on the previous row
+	var next_open: Dictionary[Vector2i, int] = {}
+	@warning_ignore("integer_division")
+	var row: int = keys[0] / ROW_KEY_STRIDE - ROW_KEY_OFFSET - 2
+	var i := 0
+
+	while i < count:
+		var start_key := keys[i]
 		var width := 1
 
-		while i + width < sorted.size() and sorted[i + width] == start + Vector2i(width, 0):
+		while i + width < count and keys[i + width] == start_key + width:
 			width += 1
 
 		i += width
+		@warning_ignore("integer_division")
+		var start := Vector2i(start_key % ROW_KEY_STRIDE - ROW_KEY_OFFSET, start_key / ROW_KEY_STRIDE - ROW_KEY_OFFSET)
 
 		if start.y != row:
 			if start.y == row + 1:
@@ -1659,30 +1694,6 @@ func _get_global_center(cell_list: Array) -> Vector2:
 
 static func _is_closer(a: Dictionary, b: Dictionary) -> bool:
 	return a["distance"] < b["distance"]
-
-
-# Cells sorted row by row, left to right. Packs each cell in one integer and lets the engine sort
-# them: ten times faster than sort_custom() on a giant.
-static func _sort_in_rows(cell_list: Array) -> Array[Vector2i]:
-	var keys := PackedInt64Array()
-	keys.resize(cell_list.size())
-	var i := 0
-
-	for cell: Vector2i in cell_list:
-		keys[i] = (cell.y + ROW_KEY_OFFSET) * ROW_KEY_STRIDE + cell.x + ROW_KEY_OFFSET
-		i += 1
-
-	keys.sort()
-
-	var sorted: Array[Vector2i] = []
-	sorted.resize(keys.size())
-
-	for j in keys.size():
-		var key := keys[j]
-		@warning_ignore("integer_division")
-		sorted[j] = Vector2i(key % ROW_KEY_STRIDE - ROW_KEY_OFFSET, key / ROW_KEY_STRIDE - ROW_KEY_OFFSET)
-
-	return sorted
 
 
 # --- Gas pockets (see the header and CellMaterials.GASES)

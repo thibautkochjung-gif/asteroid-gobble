@@ -11,14 +11,14 @@ extends Node
 # Ion RCS (no hot exhaust) stay silent, like the ion main engine. Not positional.
 #
 # Levels (measured, BS.1770): the main engine's burn loop plays at about -19 LUFS, the music at -16.
-# The loops are at -16 LUFS in the files; LOOP_VOLUME_DB puts a full burn about 11 LU under the engine.
+# The loops are at -16 LUFS in the files; LOOP_VOLUME_DB puts a full burn about 18.5 LU under the engine.
 
 const LOOP_STREAMS: Array[AudioStream] = [ # Imported with loop mode Forward
 	preload("res://Ship/Sounds/eng_rcs_rumble_loop_01.wav"),
 	preload("res://Ship/Sounds/eng_rcs_rumble_loop_02.wav"),
 	preload("res://Ship/Sounds/eng_rcs_rumble_loop_03.wav"),
 ]
-const LOOP_VOLUME_DB: float = -14.1 # -9 lowered by 5.1 dB: 30 % quieter to the ear (loudness halves every -10 dB)
+const LOOP_VOLUME_DB: float = -21.5 # -14.1 lowered by 7.4 dB: 40 % quieter to the ear (loudness halves every -10 dB)
 const ON_THRESHOLD: float = 0.05 # Strength above which a nozzle counts as firing
 const MIN_GAIN: float = 0.35 # The loop at the lowest strength, as a share of full
 const FULL_NOZZLES: float = 2.0 # Summed strength at which the loop is at full: a turn fires two nozzles

@@ -6,13 +6,18 @@ extends Node2D
 # nozzle (thrusters). It reads their strength each frame (the loudest one counts), so the keys,
 # the flight computer and a dry tank all sound the same way. Ion drives (no hot exhaust) are silent.
 #
-# The ignite file starts with igniter clicks; IGNITE_SKIP cuts most of them so the whump lands right
-# on the key. The burn loop takes over at BURN_HANDOFF, where the ignite's roar is at full.
+# A tap (under TAP_TIME) is only the flame: the burn loop fades in on the key and out on release,
+# no ignite. Held past TAP_TIME, the ignite plays (its whump) and the flame steps back under it.
+# The ignite file starts with igniter clicks; IGNITE_SKIP cuts all of them (two takes still click at
+# 0.34 s) and lands just before the whump (0.42 s in every take).
+# The burn loop takes over at BURN_HANDOFF, where the ignite's roar is at full.
 # A short dip below ON_THRESHOLD (CUT_DELAY) doesn't cut the engine: the computer's small
 # corrections would otherwise fire ignite and cut-off over and over.
 #
-# The full cut-off (valve slam, puffs, cooling ticks) only plays after a real burn (CUTOFF_MIN_BURN),
-# and not again right after another one (CUTOFF_COOLDOWN). Otherwise the engine just fades out.
+# The full cut-off (valve slam, puffs) only plays after a real burn (CUTOFF_MIN_BURN), and not
+# again right after another one (CUTOFF_COOLDOWN). Otherwise the engine just fades out.
+# The cut-off files end on metallic cooling ticks (from 0.8 s): the cut-off fades out before them
+# (CUTOFF_TAIL_START, CUTOFF_TAIL_FADE), so they are never heard.
 # Each sound has several takes (SFX Style Guide): a different one plays each time, never the same
 # twice in a row, with a small random pitch and volume shift.
 # Not positional: it's the player's own engine, under the camera, so it never fades with distance or zoom.
@@ -76,7 +81,12 @@ const CUT_DELAY: float = 0.08 # s below the threshold before the engine counts a
 const CUTOFF_MIN_BURN: float = 1.0 # s of firing before stopping plays the full cut-off
 const CUTOFF_COOLDOWN: float = 3.0 # s after a cut-off before another one can play
 const RELEASE_FADE: float = 0.15 # s for the engine to fade out when no cut-off plays
-const IGNITE_SKIP: float = 0.33 # s skipped at the start of the ignite file
+const IGNITE_SKIP: float = 0.40 # s skipped at the start of the ignite file. Was 0.33: left a click in takes 01 and 03
+const TAP_TIME: float = 0.12 # s of firing before the ignite plays. A shorter tap is only the flame
+const TAP_FADE_IN: float = 0.04 # s for the flame to come in on the key
+const IGNITE_DUCK: float = 0.1 # s for the flame to step back when the ignite takes over
+const CUTOFF_TAIL_START: float = 0.55 # s into the cut-off file where it starts fading out
+const CUTOFF_TAIL_FADE: float = 0.2 # s of that fade: silent before the first cooling tick (0.8 s)
 const BURN_HANDOFF: float = 1.05 # s into the ignite file where the burn loop starts fading in
 const HANDOFF_FADE: float = 0.3 # s of crossfade from the ignite to the burn loop
 const CUT_FADE: float = 0.05 # s for the ignite or the burn to fade out when the cut-off starts
@@ -90,7 +100,7 @@ const BURN_VOLUME_JITTER_DB: float = 1.0
 const SPUTTER_COOLDOWN: float = 1.6 # s: one cough per try on a dry tank, not one per frame
 const SILENT_DB: float = -80.0
 
-enum State { OFF, IGNITING, BURNING }
+enum State { OFF, TAPPING, IGNITING, BURNING }
 
 var thrusters: Array[Thruster] = []
 
@@ -199,6 +209,13 @@ func _process(delta: float) -> void:
 		State.OFF:
 			if is_firing:
 				_light()
+		State.TAPPING:
+			_burn_time += delta
+
+			if _below_time >= CUT_DELAY:
+				_stop()
+			elif is_firing and _burn_time >= TAP_TIME:
+				_ignite_engine()
 		State.IGNITING:
 			_burn_time += delta
 
@@ -211,6 +228,9 @@ func _process(delta: float) -> void:
 
 			if _below_time >= CUT_DELAY:
 				_stop()
+
+	if _cutoff.player.playing and _cutoff.target > 0.0 and _cutoff.player.get_playback_position() >= CUTOFF_TAIL_START:
+		_cutoff.fade_to(0.0, CUTOFF_TAIL_FADE)
 
 	var loudness := lerpf(MIN_LEVEL, 1.0, _level)
 	_ignite.update(delta, loudness)
@@ -258,21 +278,40 @@ func _get_burn_streams() -> Array[AudioStream]:
 	return BURN_STREAMS
 
 
+# The key goes down: only the flame for now. A tap right after another picks the fading flame
+# back up instead of restarting it.
 func _light() -> void:
 	_cutoff.fade_to(0.0, CUT_FADE)
-	_burn.fade_to(0.0, CUT_FADE)
-	_ignite.start(IGNITE_SKIP, 1.0, SHOT_PITCH_JITTER, SHOT_VOLUME_JITTER_DB)
+	_ignite.fade_to(0.0, CUT_FADE)
+
+	if _burn.player.playing:
+		_burn.fade_to(1.0, TAP_FADE_IN)
+	else:
+		_play_flame(TAP_FADE_IN)
+
 	_burn_time = 0.0
+	_state = State.TAPPING
+
+
+# Held past a tap: the engine catches. The ignite's whump plays and the flame steps back under it
+# until the handoff.
+func _ignite_engine() -> void:
+	_ignite.start(IGNITE_SKIP, 1.0, SHOT_PITCH_JITTER, SHOT_VOLUME_JITTER_DB)
+	_burn.fade_to(0.0, IGNITE_DUCK)
 	_state = State.IGNITING
 
 
-# The loop starts at a random point, so even the same take sounds different from one burn to the next.
 func _start_burn() -> void:
-	_burn.set_takes(_get_burn_streams())
-	_burn.start(randf() * _burn.streams[0].get_length(), 0.0, BURN_PITCH_JITTER, BURN_VOLUME_JITTER_DB)
-	_burn.fade_to(1.0, HANDOFF_FADE)
+	_play_flame(HANDOFF_FADE)
 	_ignite.fade_to(0.0, HANDOFF_FADE)
 	_state = State.BURNING
+
+
+# The loop starts at a random point, so even the same take sounds different from one burn to the next.
+func _play_flame(fade_in: float) -> void:
+	_burn.set_takes(_get_burn_streams())
+	_burn.start(randf() * _burn.streams[0].get_length(), 0.0, BURN_PITCH_JITTER, BURN_VOLUME_JITTER_DB)
+	_burn.fade_to(1.0, fade_in)
 
 
 # A real burn ends on the cut-off; a short one, or one right after a cut-off, just fades out.
