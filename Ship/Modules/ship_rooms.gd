@@ -534,6 +534,21 @@ func get_free_ore_bin_cells() -> int:
 	return get_ore_bin_capacity() - get_ore_bin_cells()
 
 
+# How full the fullest store is: ore bins or ingot holds, whichever is closer to full. That's
+# the one that stops the work when it fills (the grinder or the smelter waits). The cockpit's CARGO
+# dial and the guild's speed trials (loaded ship) read this.
+func get_cargo_ratio() -> float:
+	var ratio := 0.0
+
+	if get_ore_bin_capacity() > 0:
+		ratio = float(get_ore_bin_cells()) / get_ore_bin_capacity()
+
+	if get_ingot_capacity() > 0.0:
+		ratio = maxf(ratio, get_ingot_units() / get_ingot_capacity())
+
+	return clampf(ratio, 0.0, 1.0)
+
+
 # Into the ore bin that keeps the ship best balanced (_pick_balanced_bin). With every bin full, into
 # an ore canister on its rack, unless `use_canisters` is false. Returns false if there's no room.
 func store_ore_cell(material_id: int, ore_type: int, use_canisters: bool = true) -> bool:

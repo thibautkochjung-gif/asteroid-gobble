@@ -115,6 +115,7 @@ func _ready() -> void:
 	_use_smooth_pixels(station)
 	_fit_stage()
 	get_viewport().size_changed.connect(_fit_stage)
+	Settings.changed.connect(_on_setting_changed)
 
 	_build_spin()
 	_build_details()
@@ -215,16 +216,30 @@ func _fit_stage() -> void:
 	# Fonts are rasterized for the window's stretch only, not for the stage's scale on top of it:
 	# scaled afterwards, letters lose or double pixel columns and look thin in places. Telling the
 	# viewport the real scale (screen px per stage px) rasterizes them at the size they're shown.
-	HubStyle.sharpen_text(get_viewport(), scale_factor)
+	# The UI size (Settings.ui_scale) doesn't change the station's size on screen (the stage fills the
+	# window either way) but the header and the panels grow with it: their text is drawn bigger.
+	var ui_scale := Settings.ui_scale
+	HubStyle.sharpen_text(get_viewport(), scale_factor * ui_scale)
 
 	# The header (station name, credits, debug hint) covers the whole screen rather than the stage,
 	# so its parts sit in the screen's corners when the window isn't 16:9.
 	header.position = -stage.position / scale_factor
-	header.size = view / scale_factor
+	header.scale = Vector2(ui_scale, ui_scale)
+	header.size = view / scale_factor / ui_scale
 
 	if _scrim != null:
 		_scrim.position = header.position
-		_scrim.size = header.size
+		_scrim.size = view / scale_factor
+
+
+func _on_setting_changed(key: StringName) -> void:
+	if key != &"ui_scale":
+		return
+
+	_fit_stage()
+
+	if _panel != null:
+		_queue_place_panel()
 
 
 # --- Building the screen
@@ -608,9 +623,11 @@ func _place_panel() -> void:
 	# A Control grows to fit its content but never shrinks back on its own. Flow containers ask for
 	# a lot of height while they're still narrow, during the first layout pass: without this the
 	# panel keeps that height, with a big empty area at the bottom.
-	panel.set_max_body_height(STAGE_SIZE.y - HubPanel.CHROME_HEIGHT)
+	# Shown at the UI size: as tall as the stage once scaled, then the body scrolls.
+	var ui_scale := Settings.ui_scale
+	panel.set_max_body_height(STAGE_SIZE.y / ui_scale - HubPanel.CHROME_HEIGHT)
 	panel.reset_size()
-	var shown := UiFit.shrink_to_fit(panel, STAGE_SIZE)
+	var shown := UiFit.shrink_to_fit(panel, STAGE_SIZE, ui_scale)
 	var is_wide := panel.size.x > HubPanel.PANEL_WIDTH
 	var wanted := Vector2((STAGE_SIZE.x - shown.x) * 0.5, PANEL_POSITION.y) if is_wide else PANEL_POSITION
 	UiFit.place_inside(panel, Rect2(Vector2.ZERO, STAGE_SIZE), wanted)

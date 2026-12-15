@@ -42,6 +42,7 @@ extends Resource
 @export_group("Ship")
 @export var hulls: Array[HullDefinition] = []
 @export var starting_hull: StringName = &"bucket"
+@export_range(0.0, 1.0) var hull_sell_back_rate: float = 0.9 # Share of a hull's price the shipyard pays back (GameState.get_ship_sell_breakdown)
 
 @export_group("Modules")
 ## Module prices, keyed by type (Room.Type, HardpointWeapon.Type, SoftPoint.Type values; computers
@@ -66,27 +67,32 @@ extends Resource
 @export_range(0.0, 2.0) var module_repair_ratio: float = 0.6
 
 @export_group("Guild")
+# Contract rewards were halved in dec. 2026: field contracts stack with mining in the same run, so at
+# the old numbers two of them paid more than a full Bucket of ore.
+
 ## Completed contracts needed for each guild rank, indexed by rank (0 and 1 unused: rank I from the
 ## start). The rank sets how big the offers are (the "tier" below).
-@export var rank_contracts: Array[int] = [0, 0, 3, 8]
+@export var rank_contracts: Array[int] = [0, 0, 6, 16] # Was [0, 0, 3, 8] until dec. 2026: tier III came by the 4th run
 @export var delivery_value_per_tier: float = 600.0 # Market value of the ore a delivery asks for, at tier I (grows as tier^1.3)
-@export var sample_premium: float = 3.0 # Core sample: the seen ore cells asked for × their base price × this…
-@export var sample_base_reward: float = 250.0 # … plus this × tier
-@export var delivery_premium: float = 1.6 # A delivery pays its ore's base value × this
-@export var rush_premium: float = 2.4
-@export var water_delivery_multiplier: float = 3.0 # Water ice deliveries (normal and rush) pay this many times more: ice is cheap and mostly for fuel
+@export var sample_premium: float = 2.0 # Core sample: the seen ore cells asked for × their base price × this…
+@export var sample_base_reward: float = 100.0 # … plus this × tier
+@export var delivery_premium: float = 1.25 # A delivery pays its ore's base value × this
+@export var rush_premium: float = 1.6
+@export var water_delivery_multiplier: float = 1.5 # Water ice deliveries (normal and rush) pay this many times more: ice is cheap and mostly for fuel
 @export_range(0.1, 1.0) var rush_amount_ratio: float = 0.6 # Rush deliveries ask for less
 @export var max_delivery_units: float = 160.0 # Several Bucket runs: its ore bin is only the front half of its room
 @export var speed_trial_base: float = 200.0 # m/s. Target = base + per_tier × tier, plus 0-50
 @export var speed_trial_per_tier: float = 100.0
-@export var speed_trial_reward_per_ms: float = 2.5 # × target × tier
+@export var speed_trial_reward_per_ms: float = 1.0 # × target × tier
+@export_range(0.0, 1.0) var speed_trial_min_cargo: float = 0.5 # Speed only counts while the fullest store is at least this full
 @export_range(0.0, 1.0) var giant_survey_share: float = 0.4 # Surveys that ask for giants. The others ask for cells of an ore
-@export var survey_reward_per_giant: float = 900.0 # × giants × tier
+@export var survey_reward_per_giant: float = 450.0 # × giants × tier
 @export var survey_value_per_tier: float = 1200.0 # Ore survey: market value of the cells to scan, at tier I (grows as tier^1.3)
 @export var max_survey_cells: float = 300.0
-@export var survey_premium: float = 0.6 # An ore survey pays its cells' base value × this
-@export var tow_reward_per_cell: float = 3.0 # Plus 300 × tier
-@export var claim_reward_per_beacon: float = 350.0 # × tier
+@export var survey_premium: float = 0.3 # An ore survey pays its cells' base value × this
+@export var tow_reward_per_cell: float = 1.5 # Plus tow_base_reward × tier
+@export var tow_base_reward: float = 100.0
+@export var claim_reward_per_beacon: float = 180.0 # × tier
 
 @export_group("Factories")
 ## Station factories (Factories): leased at the fabrication deck, they turn what the player brings

@@ -8,7 +8,8 @@ extends RefCounted
 # - Delivery: bring `target` units of `ore_id`. Handed in when docking, or from station storage.
 #   Partial deliveries count and are kept between runs.
 # - Rush delivery: the same, all at once, by the end of the next run (`runs_left`).
-# - Speed trial: reach `target` m/s during a run.
+# - Speed trial: reach `target` m/s during a run, with the fullest store at least half full
+#   (EconomyConfig.speed_trial_min_cargo).
 # - Survey, two kinds. Giants (ore_id -1): fully scan `target` giants (Asteroid.is_giant) during a
 #   run. Ore (ore_id set): fully scan rocks of that ore holding `target` of its cells in all, during
 #   a run. A rock's cells count once fully scanned, all of them, seen or not: the guild reads the scan.
@@ -64,7 +65,7 @@ func get_goal_text() -> String:
 		Type.RUSH_DELIVERY:
 			return "Bring %d u of %s by the end of your next run, all at once" % [roundi(target), _ore_name()]
 		Type.SPEED_TRIAL:
-			return "Reach %d m/s during a run" % roundi(target)
+			return "Reach %d m/s during a run, with a hold at least %d%% full" % [roundi(target), roundi(GameState.ECONOMY.speed_trial_min_cargo * 100.0)]
 		Type.SURVEY:
 			if is_giant_survey():
 				return "Fully scan %d giant rock%s in one run" % [roundi(target), "" if roundi(target) == 1 else "s"]
@@ -101,7 +102,7 @@ func get_progress_text() -> String:
 		Type.DELIVERY, Type.RUSH_DELIVERY:
 			return "%d/%d u %s" % [floori(progress), roundi(target), _ore_name()]
 		Type.SPEED_TRIAL:
-			return "%d/%d m/s" % [floori(progress), roundi(target)]
+			return "%d/%d m/s, hold %d%%+" % [floori(progress), roundi(target), roundi(GameState.ECONOMY.speed_trial_min_cargo * 100.0)]
 		Type.SURVEY:
 			if is_giant_survey():
 				return "%d/%d giants" % [floori(progress), roundi(target)]

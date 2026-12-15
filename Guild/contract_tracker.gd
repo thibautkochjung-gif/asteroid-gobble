@@ -4,7 +4,8 @@ extends Node
 # Follows the player's guild contracts during a run, and shows them in the cockpit (HudContracts).
 # RunLink makes it and calls finish() on docking; GameState then pays what's done (Guild.settle_run).
 #
-# - Speed trial: the best speed this run.
+# - Speed trial: the best speed this run, counted only while the ship is loaded (fullest store at
+#   least EconomyConfig.speed_trial_min_cargo full: ShipRooms.get_cargo_ratio).
 # - Survey: field rocks the ship's scanners (hardpoint scanners, the Sparrowhawk's side-scan array)
 #   have fully scanned this run, each counted once (chunks have no field id). Giants for a giant survey;
 #   for an ore survey, the cells of that ore in the rocks, as many as the rock held at its most.
@@ -59,7 +60,7 @@ func _physics_process(delta: float) -> void:
 
 	# A frozen ship is carried (the mothership pulling it into its slot, then its jump): that speed
 	# isn't the pilot's
-	if not ship.freeze:
+	if not ship.freeze and _is_loaded():
 		var speed := ship.linear_velocity.length() # 1 px = 1 m (Cockpit.pixels_per_meter)
 
 		for contract in _contracts:
@@ -113,6 +114,10 @@ func _update_slow_contracts() -> void:
 
 	_hud.aboard = ship_rooms.get_ore_aboard() if ship_rooms != null else {}
 	_hud.queue_redraw()
+
+
+func _is_loaded() -> bool:
+	return ship_rooms != null and ship_rooms.get_cargo_ratio() >= GameState.ECONOMY.speed_trial_min_cargo - GameState.DUST
 
 
 func _has_survey() -> bool:

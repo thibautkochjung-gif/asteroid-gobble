@@ -63,6 +63,7 @@ func _ready() -> void:
 	_build_column()
 	_fit()
 	get_viewport().size_changed.connect(_fit)
+	Settings.changed.connect(_on_setting_changed)
 	Feedback.form_closed.connect(_build_column) # Takes the focus back
 
 
@@ -90,9 +91,16 @@ func _fit() -> void:
 		_fit_window()
 
 
+func _on_setting_changed(key: StringName) -> void:
+	if key == &"ui_scale":
+		_fit()
+
+
+# At the UI size (Settings.ui_scale), shrunk if it would leave the stage.
 func _place_column() -> void:
 	_column.reset_size()
-	_column.position = Vector2(MENU_LEFT, (HubStyle.STAGE_SIZE.y - _column.size.y) * 0.5)
+	var shown := UiFit.shrink_to_fit(_column, HubStyle.STAGE_SIZE, Settings.ui_scale)
+	_column.position = Vector2(MENU_LEFT, (HubStyle.STAGE_SIZE.y - shown.y) * 0.5)
 
 
 # The left of the screen darkens, so the menu reads over the station.
@@ -292,5 +300,5 @@ func _fit_window() -> void:
 
 	var view := get_viewport_rect().size
 	_window.reset_size()
-	var shown := UiFit.shrink_to_fit(_window, view, HubStyle.get_stage_scale(view))
+	var shown := UiFit.shrink_to_fit(_window, view, HubStyle.get_stage_scale(view) * Settings.ui_scale)
 	_window.position = ((view - shown) * 0.5).round()

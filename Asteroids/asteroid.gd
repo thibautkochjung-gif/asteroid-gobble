@@ -43,6 +43,11 @@ extends RigidBody2D
 # Cuts are incremental: after a cut, only the cells around it are looked at (band, broken-off
 # parts, collision rectangles). A giant holds ~72 000 cells; looping over all of them after every
 # laser shot took close to two seconds.
+#
+# Big splits run on a worker thread (RockSplitJob). When a cut breaks a rock of ASYNC_SPLIT_MIN_CELLS
+# or more, the cut shows at once, but the pieces part a few frames later: finding them and setting
+# them up took up to half a second in one frame. Cells the rock loses meanwhile are replayed on the
+# pieces. Smaller rocks split right away, as before.
 
 signal shapes_rebuilt # After every rebuild of the collision rectangles (a cut, a split). The rock bolter copies them
 
@@ -55,6 +60,7 @@ const ROW_KEY_STRIDE: int = 1 << 22
 const OVERLAP_PROBES: Array[Vector2] = [Vector2(0.5, 0.5), Vector2(0.2, 0.2), Vector2(0.8, 0.2), Vector2(0.2, 0.8), Vector2(0.8, 0.8)] # Points tested in each cell, in cell units (overlaps_cells_of)
 const CLEAR_CHECK_INTERVAL: float = 0.2 # s between overlap checks while waiting to collide again
 const GAS_PER_CELL: float = 1.0 # Units of gas a full pocket cell holds
+const ASYNC_SPLIT_MIN_CELLS: int = 1500 # From this many cells, a split is worked out on a worker thread (RockSplitJob). Below, it costs less than a frame
 
 @export var cell_size: float = 4.0
 @export var radius_in_cells: int = 24
@@ -140,6 +146,12 @@ var _gas_count: int = 0 # Gas cells left, seen or not
 var _lost_gas: Dictionary[Vector2i, Vector2] = {} # Gas cells destroyed since the last pass -> (gas id, units). Vented at the end of it
 var _is_moving_cells: bool = false # _cut_out() moves cells to a chunk: they aren't lost
 var _tell_gem: int = -1 # A gem in this rock whose dust shows on the drill (OreTraits.has_dust_tell). -1: none
+var allow_split_job: bool = true # False: every split runs in the frame, however big the rock (tests compare both ways)
+var prepared: RockSplitJob.Piece # Set by the parent before add_child() when this chunk comes out of a RockSplitJob: already set up
+var _split_job: RockSplitJob # Running on a worker thread. Null when none
+var _split_callbacks: Array[Callable] = [] # split_along() callers waiting on _split_job
+var _split_log: Array[Vector2i] = [] # Cells lost while _split_job runs: replayed on the pieces
+var _split_log_materials: Dictionary[Vector2i, int] = {} # Cells whose material changed while _split_job runs -> new material
 
 
 func _ready() -> void:
@@ -151,11 +163,15 @@ func _ready() -> void:
 	if not heat_cells.is_empty():
 		add_to_group(HEAT_GROUP) # A chunk of a heat-scanned rock
 
+	set_physics_process(false) # Only runs while a split job does (_physics_process)
+
 	if cells.is_empty() and blueprint == null:
 		blueprint = make_blueprint()
 		blueprint.build()
 
-	if blueprint != null:
+	if prepared != null:
+		_take_prepared()
+	elif blueprint != null:
 		_take_blueprint()
 	else:
 		_set_up_from_cells()
@@ -165,7 +181,12 @@ func _ready() -> void:
 	_look.set_draw_rect(_look.get_draw_rect(cell_size))
 	material = _look.material
 
-	refresh_counts()
+	if prepared != null:
+		_take_counts(prepared.counts)
+		_measure_bounds()
+	else:
+		refresh_counts()
+
 	_forget_gone_finds() # A saved flag can outlive its find
 	_apply_shapes()
 	_update_mass()
@@ -173,7 +194,14 @@ func _ready() -> void:
 	set_process(not damage.is_empty()) # Only runs while some cell remembers damage
 
 	if _gas_count > 0:
-		_check_gas_after_setup()
+		var gas_candidates: Array = cells.keys()
+
+		if prepared != null:
+			gas_candidates = prepared.gas_cells
+
+		_check_gas_after_setup(gas_candidates)
+
+	prepared = null # Done with it
 
 
 # A blueprint from this asteroid's exports. Rolls the ore here, from generation_seed.
@@ -210,36 +238,58 @@ func make_blueprint() -> AsteroidBlueprint:
 
 # Recounts the centre and the ore from scratch. Call it after changing `cells` by hand (tests).
 func refresh_counts() -> void:
-	_cell_sum = Vector2.ZERO
-	_ore_count = 0
-	_stray_ore_count = 0
-	_ice_count = 0
-	_gem_count = 0
-	_gas_count = 0
-	_glow_cells.clear()
-	_tell_gem = -1
+	_take_counts(count_cells(cells, ore_type, revealed_ore, glowing_gems))
+	_measure_bounds()
 
-	for cell in cells:
-		var id: int = cells[cell]
-		_cell_sum += Vector2(cell) + Vector2(0.5, 0.5)
 
-		if id == ore_type:
-			_ore_count += 1
+# What refresh_counts() keeps, from scratch. Static: RockSplitJob calls it on a worker thread.
+static func count_cells(materials: Dictionary[Vector2i, int], ore: int, revealed: Dictionary[Vector2i, bool], glowing: Dictionary[Vector2i, bool]) -> Dictionary:
+	var cell_sum := Vector2.ZERO
+	var ore_count := 0
+	var stray_count := 0
+	var ice_count := 0
+	var gem_count := 0
+	var gas_count := 0
+	var glow_cells: Array[Vector2i] = []
+	var tell_gem := -1
+
+	for cell in materials:
+		var id: int = materials[cell]
+		cell_sum += Vector2(cell) + Vector2(0.5, 0.5)
+
+		if id == ore:
+			ore_count += 1
 		elif CellMaterials.is_valuable_ore(id):
-			_stray_ore_count += 1
+			stray_count += 1
 		elif id == CellMaterials.Id.WATER_ICE:
-			_ice_count += 1
+			ice_count += 1
 		elif CellMaterials.is_gas(id):
-			_gas_count += 1
+			gas_count += 1
 		elif CellMaterials.is_gem(id):
-			_gem_count += 1
+			gem_count += 1
 
 			if OreTraits.has_dust_tell(id):
-				_tell_gem = id
+				tell_gem = id
 
-			if OreTraits.glows(id) and not revealed_ore.has(cell) and not glowing_gems.has(cell):
-				_glow_cells.append(cell)
+			if OreTraits.glows(id) and not revealed.has(cell) and not glowing.has(cell):
+				glow_cells.append(cell)
 
+	return { "cell_sum": cell_sum, "ore": ore_count, "stray": stray_count, "ice": ice_count, "gem": gem_count, "gas": gas_count, "glow_cells": glow_cells, "tell_gem": tell_gem }
+
+
+func _take_counts(counts: Dictionary) -> void:
+	_cell_sum = counts["cell_sum"]
+	_ore_count = counts["ore"]
+	_stray_ore_count = counts["stray"]
+	_ice_count = counts["ice"]
+	_gem_count = counts["gem"]
+	_gas_count = counts["gas"]
+	_glow_cells.assign(counts["glow_cells"])
+	_tell_gem = counts["tell_gem"]
+
+
+# The bound centre and radius, from the cells' centre and the rectangles.
+func _measure_bounds() -> void:
 	var center := _cell_sum / cells.size()
 	var farthest := 0.0
 	_bound_center = center
@@ -262,6 +312,16 @@ func _take_blueprint() -> void:
 	_rects = blueprint.rects
 	is_giant = blueprint.heart_kind != AsteroidBlueprint.Heart.NONE
 	blueprint = null # Done with it
+
+
+# A chunk out of a RockSplitJob: band, look and rectangles were made on the worker thread.
+# The parent already handed over `cells` and the cells' flags.
+func _take_prepared() -> void:
+	_band = prepared.band
+	_look = prepared.look
+	_look.wreck = salvage
+	_rects = prepared.rects
+	inherited_look = null
 
 
 # A chunk: the parent filled `cells` and handed over its look. Everything here is chunk-sized.
@@ -298,6 +358,21 @@ func _process(delta: float) -> void:
 
 	if damage.is_empty():
 		set_process(false)
+
+
+# Waits on the split job. Runs only while there is one.
+func _physics_process(_delta: float) -> void:
+	if _split_job == null:
+		set_physics_process(false)
+		return
+
+	if WorkerThreadPool.is_task_completed(_split_job.task):
+		_finish_split_job()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _split_job != null:
+		WorkerThreadPool.wait_for_task_completion(_split_job.task) # A task must be waited on, even if nobody wants its result
 
 
 # One rectangle over the whole grid. The shader decides what each texel shows.
@@ -624,10 +699,17 @@ func add_heat(cell_list: Array[Vector2i]) -> int:
 
 
 # Removes the cells along a crack (a splitter's wedge, a lance's blast) and splits the rock along
-# it right away, instead of waiting for the deferred pass: the caller needs the pieces now, to
-# push them apart. This body keeps the biggest piece.
-# Returns the new pieces (not this body). Empty if the crack didn't cut the rock through.
-func split_along(crack: Array[Vector2i]) -> Array[Asteroid]:
+# it, instead of waiting for the deferred pass: the caller pushes the pieces apart. This body keeps
+# the biggest piece.
+# on_split(pieces: Array[Asteroid], old_center: Vector2, old_velocity: Vector2, old_spin: float):
+# the new pieces (not this body, empty if the crack didn't cut the rock through), and this body's
+# centre, velocity and spin from before they left. Called right away for a small rock, a few frames
+# later for a big one (RockSplitJob). Never called if this body goes away first, or if the caller does.
+func split_along(crack: Array[Vector2i], on_split: Callable) -> void:
+	var old_center := get_global_center()
+	var old_velocity := linear_velocity
+	var old_spin := angular_velocity
+
 	for cell in crack:
 		if cells.has(cell):
 			_erase_cell(cell)
@@ -635,9 +717,15 @@ func split_along(crack: Array[Vector2i]) -> Array[Asteroid]:
 	if cells.is_empty():
 		_vent_lost_gas()
 		queue_free()
-		return []
+		return
 
-	return _apply_cell_changes()
+	var pieces := _apply_cell_changes()
+
+	if _split_job != null: # Started now, or already running: the pieces come later
+		_split_callbacks.append(on_split)
+		return
+
+	on_split.call(pieces, old_center, old_velocity, old_spin)
 
 
 # The cell at a global point, or the nearest one around it (within 2 cells). For anchors: a point
@@ -1038,6 +1126,9 @@ func set_cell_material(cell: Vector2i, material_id: int) -> void:
 	cells[cell] = material_id
 	_look.repaint([cell], cells, revealed_ore, glowing_gems)
 
+	if _split_job != null:
+		_split_log_materials[cell] = material_id
+
 
 # A lit wreck just lost a cell: a plasma cell may pop.
 func _check_volatile(cell: Vector2i, lost_id: int) -> void:
@@ -1146,7 +1237,15 @@ func _apply_cell_changes() -> Array[Asteroid]:
 		return []
 
 	var split_from := _removed.size()
-	var broken_off := _split_disconnected_parts() # Adds the cells of broken-off parts to _removed
+	var broken_off: Array[Asteroid] = []
+	var split_starts: Array[Vector2i] = []
+
+	if _split_job != null:
+		pass # The job's pieces don't know about these cells yet: they're replayed on them, and split there (_finish_split_job)
+	elif allow_split_job and cells.size() >= ASYNC_SPLIT_MIN_CELLS:
+		split_starts = _get_split_starts() # The job starts at the end of this pass, once the cut is fully done
+	else:
+		broken_off = _split_disconnected_parts() # Adds the cells of broken-off parts to _removed
 
 	if _gas_count > 0:
 		_breach_pockets_by(split_from) # Crumbs too small to be chunks are gone: what they touched is open
@@ -1170,6 +1269,10 @@ func _apply_cell_changes() -> Array[Asteroid]:
 	_update_mass()
 	_removed.clear()
 	_forget_gone_finds()
+
+	if split_starts.size() >= 2:
+		_start_split_job(split_starts)
+
 	return broken_off
 
 
@@ -1476,20 +1579,35 @@ func _split_disconnected_parts() -> Array[Asteroid]:
 # The pieces run out in order of size, smallest first, so the one left is the biggest: it stays
 # in this body. Returns the pieces that leave.
 func _find_broken_off_parts() -> Array[Array]:
-	var parts: Array[Array] = []
+	return find_parts(cells, _get_split_starts())
+
+
+# The cells next to the cut (_removed), each once: where the search for pieces starts.
+func _get_split_starts() -> Array[Vector2i]:
 	var starts: Array[Vector2i] = []
-	var seen: Dictionary[Vector2i, int] = {} # Cell -> the search that reached it first
+	var listed: Dictionary[Vector2i, bool] = {}
 
 	for cell in _removed:
 		for offset in NEIGHBOURS:
 			var neighbour := cell + offset
 
-			if cells.has(neighbour) and not seen.has(neighbour):
-				seen[neighbour] = starts.size()
+			if cells.has(neighbour) and not listed.has(neighbour):
+				listed[neighbour] = true
 				starts.append(neighbour)
+
+	return starts
+
+
+# See _find_broken_off_parts(). Static: RockSplitJob calls it on a worker thread, on a copy of the cells.
+static func find_parts(materials: Dictionary[Vector2i, int], starts: Array[Vector2i]) -> Array[Array]:
+	var parts: Array[Array] = []
+	var seen: Dictionary[Vector2i, int] = {} # Cell -> the search that reached it first
 
 	if starts.size() < 2:
 		return parts
+
+	for i in starts.size():
+		seen[starts[i]] = i
 
 	var merged_into: Array[int] = [] # Search -> the search it merged into (itself if it didn't)
 	var frontiers: Array[Array] = []
@@ -1502,9 +1620,15 @@ func _find_broken_off_parts() -> Array[Array]:
 
 	var running := starts.size()
 	var finished: Array[int] = []
+	var live: Array[int] = [] # Searches still running, in order. Rebuilt each turn: a big cut starts hundreds of searches, and near the end only two or three are left
+
+	for i in starts.size():
+		live.append(i)
 
 	while running > 1:
-		for i in starts.size():
+		var still_live: Array[int] = []
+
+		for i in live:
 			if merged_into[i] != i or frontiers[i].is_empty():
 				continue
 
@@ -1513,7 +1637,7 @@ func _find_broken_off_parts() -> Array[Array]:
 			for offset in NEIGHBOURS:
 				var neighbour := cell + offset
 
-				if not cells.has(neighbour):
+				if not materials.has(neighbour):
 					continue
 
 				if not seen.has(neighbour):
@@ -1535,9 +1659,13 @@ func _find_broken_off_parts() -> Array[Array]:
 			if frontiers[i].is_empty():
 				finished.append(i)
 				running -= 1
+			else:
+				still_live.append(i)
 
 			if running <= 1:
 				break
+
+		live = still_live
 
 	if running == 0:
 		# Every piece was walked to the end: the biggest stays.
@@ -1555,6 +1683,169 @@ func _find_broken_off_parts() -> Array[Array]:
 		parts.append(part)
 
 	return parts
+
+
+# --- Splits on a worker thread (RockSplitJob)
+
+
+# The cut is done (cells gone, band, textures, shapes): the rest runs on copies.
+func _start_split_job(starts: Array[Vector2i]) -> void:
+	var job := RockSplitJob.new()
+	job.cells = cells.duplicate()
+	job.band = _band.duplicate()
+	job.revealed = revealed_ore.duplicate()
+	job.glowing = glowing_gems.duplicate()
+	job.look = _look.copy_for_thread()
+	job.starts = starts
+	job.ore_type = ore_type
+	job.min_chunk_cells = min_chunk_cells
+	job.task = WorkerThreadPool.add_task(job.run, false, "Split asteroid")
+	_split_job = job
+	set_physics_process(true)
+
+
+func _finish_split_job() -> void:
+	var job := _split_job
+	WorkerThreadPool.wait_for_task_completion(job.task)
+	_split_job = null
+	set_physics_process(false)
+
+	var callbacks := _split_callbacks
+	var lost := _split_log
+	var changed := _split_log_materials
+	_split_callbacks = []
+	_split_log = []
+	_split_log_materials = {}
+
+	var old_center := get_global_center()
+	var old_velocity := linear_velocity
+	var old_spin := angular_velocity
+	var chunks: Array[Asteroid] = []
+
+	if not job.owner.is_empty():
+		chunks = _take_split(job, old_center)
+
+	# What happened to the rock meanwhile, on the piece that now holds each cell
+	var bodies: Array[Asteroid] = [self]
+	bodies.append_array(chunks)
+
+	for cell in changed:
+		var body := _get_holder(bodies, job.owner, cell)
+
+		if body != null:
+			body.set_cell_material(cell, changed[cell])
+
+	for cell in lost:
+		var body := _get_holder(bodies, job.owner, cell)
+
+		if body != null:
+			body._replay_loss(cell)
+
+	for on_split in callbacks:
+		if on_split.is_valid():
+			on_split.call(chunks, old_center, old_velocity, old_spin)
+
+
+# This body keeps what stays, as the job worked it out. The pieces that leave become chunks.
+func _take_split(job: RockSplitJob, old_center: Vector2) -> Array[Asteroid]:
+	cells = job.cells
+	_band = job.band
+	_rects = job.rects
+	_take_counts(job.counts)
+	_look.set_cells_data(job.look.get_cells_data())
+
+	for cell in job.crumb_gas:
+		_lost_gas[cell] = Vector2(job.crumb_gas[cell], get_gas_in_cell(cell))
+
+	var chunks: Array[Asteroid] = []
+
+	for piece in job.pieces:
+		var chunk := _new_chunk()
+		chunk.prepared = piece
+		chunk.cells = piece.cells
+		var center: Vector2 = piece.counts["cell_sum"] / piece.cells.size()
+		var offset := to_global(center * cell_size) - old_center
+		chunk.linear_velocity = linear_velocity + Vector2(-angular_velocity * offset.y, angular_velocity * offset.x) + offset.normalized() * split_kick
+		chunk.angular_velocity = angular_velocity
+		chunks.append(chunk)
+
+	# Flags of the cells that leave go with them. Crumbs lose theirs
+	_hand_over(revealed_ore, job.owner, chunks.map(func(c: Asteroid) -> Dictionary: return c.revealed_ore))
+	_hand_over(glowing_gems, job.owner, chunks.map(func(c: Asteroid) -> Dictionary: return c.glowing_gems))
+	_hand_over(heat_cells, job.owner, chunks.map(func(c: Asteroid) -> Dictionary: return c.heat_cells))
+	_hand_over(scanned_cells, job.owner, chunks.map(func(c: Asteroid) -> Dictionary: return c.scanned_cells))
+	_hand_over(damage, job.owner, chunks.map(func(c: Asteroid) -> Dictionary: return c.damage))
+	_hand_over(_damage_memory_left, job.owner, chunks.map(func(c: Asteroid) -> Dictionary: return c._damage_memory_left))
+	_hand_over(gas_left, job.owner, chunks.map(func(c: Asteroid) -> Dictionary: return c.gas_left))
+	_hand_over(gas_fizz, job.owner, chunks.map(func(c: Asteroid) -> Dictionary: return c.gas_fizz))
+
+	var space := _get_space()
+
+	for chunk in chunks:
+		chunk._find_scan_finds()
+		space.add_child(chunk)
+
+	_apply_shapes()
+	_update_mass()
+	_forget_gone_finds()
+	_vent_lost_gas()
+	return chunks
+
+
+# Moves the entries of cells that left to their chunk's dictionary (same index as in job.owner).
+static func _hand_over(source: Dictionary, owner: Dictionary[Vector2i, int], targets: Array) -> void:
+	for cell: Vector2i in source.keys():
+		var index: int = owner.get(cell, -2)
+
+		if index == -2:
+			continue
+
+		if index >= 0:
+			var target: Dictionary = targets[index]
+			target[cell] = source[cell]
+
+		source.erase(cell)
+
+
+# A chunk out of a job: its scanned cells came with it. Did a scanner find something in them?
+func _find_scan_finds() -> void:
+	for cell in scanned_cells:
+		if is_scan_find(cells[cell]):
+			scan_found_ore = true
+		elif CellMaterials.is_gas(cells[cell]):
+			scan_found_gas = true
+
+		if scan_found_ore and scan_found_gas:
+			return
+
+
+# The body that holds this cell since the split: this one, or the chunk of job.owner. Null for a crumb.
+# bodies: this one first, then the chunks in job order.
+static func _get_holder(bodies: Array[Asteroid], owner: Dictionary[Vector2i, int], cell: Vector2i) -> Asteroid:
+	var index: int = owner.get(cell, -2) # -2: it stayed
+
+	if index == -1:
+		return null
+
+	var body := bodies[index + 1] if index >= 0 else bodies[0]
+	return body if is_instance_valid(body) else null
+
+
+# A cell this rock lost while a job ran. Its gas already vented then. If the copy brought it
+# back, it goes again. Either way the cell goes through the deferred pass (it may split the piece).
+func _replay_loss(cell: Vector2i) -> void:
+	if cells.has(cell):
+		_is_moving_cells = true
+		_erase_cell(cell)
+		_is_moving_cells = false
+	else:
+		_removed.append(cell)
+
+	if cells.is_empty():
+		queue_free()
+		return
+
+	_request_changes()
 
 
 static func _find_search(merged_into: Array[int], search: int) -> int:
@@ -1581,26 +1872,8 @@ func _spawn_chunk(part: Array[Vector2i], parent_center: Vector2) -> Asteroid:
 # Moves these cells (their materials, and which ore has been seen) out of this body into a new
 # chunk, exactly where they were. The caller gives the chunk its velocity.
 func _cut_out(part: Array[Vector2i]) -> Asteroid:
-	var chunk: Asteroid = load(scene_file_path).instantiate()
-	chunk.cell_size = cell_size
-	chunk.mass_per_cell = mass_per_cell
-	chunk.visible_depth = visible_depth
-	chunk.ore_type = ore_type
-	chunk.look_seed = look_seed
+	var chunk := _new_chunk()
 	chunk.inherited_look = _look
-	chunk.core_shade = core_shade
-	chunk.edge_shade = edge_shade
-	chunk.outline_color = outline_color
-
-	var space: Node = space_parent if is_instance_valid(space_parent) else get_parent()
-	var space_2d := space as Node2D
-
-	if space == get_parent():
-		chunk.transform = transform # Same parent node, so local transform = same place
-	elif space_2d != null:
-		chunk.transform = space_2d.global_transform.affine_inverse() * global_transform
-	else:
-		chunk.transform = global_transform
 
 	for cell in part:
 		chunk.cells[cell] = cells[cell]
@@ -1632,12 +1905,43 @@ func _cut_out(part: Array[Vector2i]) -> Asteroid:
 		if gas_fizz.has(cell):
 			chunk.gas_fizz[cell] = true
 
-	chunk.charted = charted
-	chunk.salvage = salvage # Never live: a piece cut off a lit wreck is safe
 	_is_moving_cells = true
 	_erase_cells(part)
 	_is_moving_cells = false
-	space.add_child(chunk)
+	_get_space().add_child(chunk)
+	return chunk
+
+
+# Where cut-off chunks go: space, even while this body rides on something (space_parent).
+func _get_space() -> Node:
+	return space_parent if is_instance_valid(space_parent) else get_parent()
+
+
+# A chunk with this body's settings, exactly where this body is. No cells yet, not in the tree.
+func _new_chunk() -> Asteroid:
+	var chunk: Asteroid = load(scene_file_path).instantiate()
+	chunk.cell_size = cell_size
+	chunk.mass_per_cell = mass_per_cell
+	chunk.visible_depth = visible_depth
+	chunk.ore_type = ore_type
+	chunk.look_seed = look_seed
+	chunk.core_shade = core_shade
+	chunk.edge_shade = edge_shade
+	chunk.outline_color = outline_color
+	chunk.charted = charted
+	chunk.salvage = salvage # Never live: a piece cut off a lit wreck is safe
+	chunk.allow_split_job = allow_split_job
+
+	var space := _get_space()
+	var space_2d := space as Node2D
+
+	if space == get_parent():
+		chunk.transform = transform # Same parent node, so local transform = same place
+	elif space_2d != null:
+		chunk.transform = space_2d.global_transform.affine_inverse() * global_transform
+	else:
+		chunk.transform = global_transform
+
 	return chunk
 
 
@@ -1675,6 +1979,9 @@ func _erase_cell(cell: Vector2i) -> void:
 	_forget_damage(cell)
 	_removed.append(cell)
 	was_cut = true
+
+	if _split_job != null:
+		_split_log.append(cell)
 
 
 func _forget_damage(cell: Vector2i) -> void:
@@ -1893,10 +2200,11 @@ func _find_thin_walls() -> void:
 
 
 # A chunk starts with its parent's cells: gas cells on its edge are open, those one cell in hiss.
-func _check_gas_after_setup() -> void:
+# candidates: cells that may be gas (every cell, or a prepared chunk's gas cells).
+func _check_gas_after_setup(candidates: Array) -> void:
 	var opened := false
 
-	for cell in cells.keys():
+	for cell: Vector2i in candidates:
 		if not cells.has(cell) or not CellMaterials.is_gas(cells[cell]):
 			continue
 
@@ -1915,8 +2223,8 @@ func _check_gas_after_setup() -> void:
 
 		_request_changes()
 
-	for cell in cells:
-		if not CellMaterials.is_gas(cells[cell]):
+	for cell: Vector2i in candidates:
+		if not cells.has(cell) or not CellMaterials.is_gas(cells[cell]):
 			continue
 
 		for offset in NEIGHBOURS:

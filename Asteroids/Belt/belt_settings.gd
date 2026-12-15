@@ -4,7 +4,8 @@ extends Resource
 # The whole belt, at the scale of the undock map (km). Each run draws a new belt from its run seed:
 # the mothership's route (BeltRoute) and a slow "richness" noise. What a sector holds then depends
 # on where it sits in the belt (BeltSampler): deeper rocks are bigger, more numerous, more often
-# ore-bearing and carry rarer ores; richer areas hold more ore clusters.
+# ore-bearing and carry rarer ores; richer areas hold more ore clusters. On top of the depth's ore mix,
+# each valuable ore has regions of the belt where it dominates (a slow noise per ore, see "Ore regions").
 # The undock map shows an estimate of the same thing (get_value_estimate), blurred by the survey.
 #
 # Belt space: x = depth (0 at the station's lane), y = across the belt. 1 km = 1,000 px in the field
@@ -50,6 +51,16 @@ const PX_PER_KM: float = 1000.0
 @export var ore_weights_bottom: Dictionary[int, float] = { 3: 12.0, 4: 22.0, 5: 18.0, 6: 12.0 }
 ## No ore of this kind above this depth (km). Its weight ramps up from there to ore_weights_reference.
 @export var ore_min_depth: Dictionary[int, float] = { 6: 33.0 }
+
+@export_group("Ore regions")
+## Each valuable ore gets a slow noise of its own, drawn from the run seed: its weight (above) is
+## × region_floor outside its regions and × region_peak inside them. The regions only change the
+## mix of ores, not how much ore an area holds (that's the richness). Regions of two ores can
+## overlap, and some areas belong to no ore (the depth's mix as it is).
+@export var region_frequency: float = 0.05 # Per km. Lower = bigger regions
+@export var region_contrast: float = 2.4 # Pushes the noise toward clearly in or clearly out
+@export var region_floor: float = 0.15
+@export var region_peak: float = 4.0
 
 @export_group("Gems")
 ## Chance a rock holds a gem, at depth 0, reference_depth_km and depth_km. Linear in between.
@@ -112,6 +123,31 @@ func make_richness_noise(run_seed: int) -> FastNoiseLite:
 	noise.frequency = richness_frequency
 	noise.fractal_octaves = richness_octaves
 	return noise
+
+
+# One per ore, in CellMaterials.ORES order: null for water ice (no regions). One set per thread.
+func make_region_noises(run_seed: int) -> Array[FastNoiseLite]:
+	var noises: Array[FastNoiseLite] = []
+
+	for ore in CellMaterials.ORES:
+		if not CellMaterials.is_valuable_ore(ore):
+			noises.append(null)
+			continue
+
+		var noise := FastNoiseLite.new()
+		noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		noise.seed = hash([run_seed, "ore region", ore])
+		noise.frequency = region_frequency
+		noise.fractal_octaves = 1
+		noises.append(noise)
+
+	return noises
+
+
+# region_floor outside the ore's regions, region_peak inside, smooth in between.
+func get_region_factor(noise: FastNoiseLite, km: Vector2) -> float:
+	var t := clampf(0.5 + noise.get_noise_2dv(km) * region_contrast, 0.0, 1.0)
+	return lerpf(region_floor, region_peak, smoothstep(0.0, 1.0, t))
 
 
 # 0 (poor) to 1 (rich), at a point of the belt in km.
@@ -209,15 +245,26 @@ func get_ore_weights(depth: float) -> PackedFloat32Array:
 	return weights
 
 
-# Credits of ore an area at this depth and richness should hold, relative to other areas: what the
-# undock map draws. Follows the same factors as the field (BeltSampler, AsteroidSectorPlanner).
-func get_value_estimate(depth: float, richness: float) -> float:
-	return get_depth_value(depth) * get_richness_factor(richness)
-
-
-# The depth's part of get_value_estimate(): ore mix, ore-bearing share, ore ratio, density.
-func get_depth_value(depth: float) -> float:
+# get_ore_weights() at a point of the belt (km), with each ore's regions. noises: make_region_noises().
+func get_ore_weights_at(depth: float, km: Vector2, noises: Array[FastNoiseLite]) -> PackedFloat32Array:
 	var weights := get_ore_weights(depth)
+
+	for i in weights.size():
+		if noises[i] != null and weights[i] > 0.0:
+			weights[i] *= get_region_factor(noises[i], km)
+
+	return weights
+
+
+# Credits of ore an area should hold, relative to other areas: what the undock map draws. weights:
+# the ore mix there (get_ore_weights_at). Follows the same factors as the field (BeltSampler,
+# AsteroidSectorPlanner).
+func get_value_estimate(weights: PackedFloat32Array, depth: float, richness: float) -> float:
+	return get_mix_value(weights) * get_depth_amount(depth) * get_richness_factor(richness)
+
+
+# The value of one ore cell, averaged over this ore mix.
+func get_mix_value(weights: PackedFloat32Array) -> float:
 	var total := 0.0
 	var value := 0.0
 
@@ -225,5 +272,20 @@ func get_depth_value(depth: float) -> float:
 		total += weights[i]
 		value += weights[i] * CellMaterials.get_material(CellMaterials.ORES[i]).value
 
-	var ore_value := value / total if total > 0.0 else 0.0
-	return ore_value * get_valuable_factor(depth) * get_ore_ratio_factor(depth) * get_density_factor(depth)
+	return value / total if total > 0.0 else 0.0
+
+
+# One ore's share of this ore mix, 0 to 1.
+func get_ore_share(weights: PackedFloat32Array, ore: int) -> float:
+	var total := 0.0
+
+	for weight in weights:
+		total += weight
+
+	return weights[CellMaterials.ORES.find(ore)] / total if total > 0.0 else 0.0
+
+
+# How much ore an area at this depth holds (cells, any ore), before its richness: ore-bearing share,
+# ore ratio, density.
+func get_depth_amount(depth: float) -> float:
+	return get_valuable_factor(depth) * get_ore_ratio_factor(depth) * get_density_factor(depth)

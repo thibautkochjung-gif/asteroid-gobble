@@ -15,8 +15,9 @@ extends CanvasLayer
 # with no confirmation since nothing is lost.
 # Closing the window (title bar, Alt+F4) goes through here too (_notification): at the station it
 # saves and quits, in a run it opens this menu on the desktop confirmation.
-# Debug builds only: a small DEV button in the field opens the developer menu (res://_dev/dev_menu.gd,
-# loaded by path so release exports can leave it out: see addons/dev_tools_export).
+# Debug builds only: a small DEV button in the field and at the station opens the developer menu
+# (res://_dev/dev_menu.gd, loaded by path so release exports can leave it out: see
+# addons/dev_tools_export). At the station, its field-only commands are greyed out.
 # On the main menu, Escape doesn't open it: the menu's Settings button calls open_from_title(),
 # which shows the same pages with Back instead of Resume and the quit buttons.
 # Autoload: PauseMenu (this scene, after Settings). Everything is built in code.
@@ -67,6 +68,7 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_fit_panel)
 	get_tree().scene_changed.connect(_on_scene_changed)
 	Settings.keybinds_changed.connect(_on_keybinds_changed)
+	Settings.changed.connect(_on_setting_changed)
 	Feedback.form_closed.connect(_on_feedback_closed)
 	get_tree().set_auto_accept_quit(false) # _notification decides
 
@@ -217,6 +219,11 @@ func _on_feedback_closed() -> void:
 		_rebuild()
 
 
+func _on_setting_changed(key: StringName) -> void:
+	if key == &"ui_scale":
+		_queue_fit()
+
+
 func _on_keybinds_changed() -> void:
 	if visible and _page == Page.CONTROLS:
 		_rebuild()
@@ -284,11 +291,11 @@ func _queue_fit() -> void:
 
 
 # Shown at the station's scale (HubStyle.get_stage_scale), so its text matches the station's
-# windows, shrunk further only if it still doesn't fit, and centred.
+# windows (the UI size included), shrunk further only if it still doesn't fit, and centred.
 func _fit_panel() -> void:
 	_fit_pending = false
 	var view := get_viewport().get_visible_rect().size
-	var stage_scale := HubStyle.get_stage_scale(view)
+	var stage_scale := HubStyle.get_stage_scale(view) * Settings.ui_scale
 	_panel.reset_size() # A Control grows with its content but never shrinks back on its own
 	var shown := UiFit.shrink_to_fit(_panel, view, stage_scale)
 	_panel.position = ((view - shown) * 0.5).round()
@@ -304,7 +311,7 @@ func _rebuild() -> void:
 		child.queue_free()
 
 	_panel.set_place(_get_place_text())
-	_dev_button.visible = _dev_menu != null and _get_run_link() != null and _page != Page.DEV
+	_dev_button.visible = _dev_menu != null and not _from_title and _page != Page.DEV
 
 	match _page:
 		Page.MAIN:
@@ -523,12 +530,13 @@ func _quit(where: StringName) -> void:
 func _build_dev() -> void:
 	var run_link := _get_run_link()
 
-	if _dev_menu == null or run_link == null:
+	if _dev_menu == null or _from_title:
 		_page = Page.MAIN
 		_build_main()
 		return
 
-	_content.add_child(HubStyle.caption("Developer tools · swaps last for this sortie", HubStyle.BAD))
+	var note := "swaps last for this sortie" if run_link != null else "changes are saved"
+	_content.add_child(HubStyle.caption("Developer tools · %s" % note, HubStyle.BAD))
 	var scroll: ScrollContainer = _dev_menu.call(&"build", _content, run_link, _rebuild)
 	scroll.set_deferred(&"scroll_vertical", roundi(_list_scroll))
 	scroll.get_v_scroll_bar().value_changed.connect(func(value: float) -> void: _list_scroll = value)
@@ -563,6 +571,7 @@ func _build_settings() -> void:
 			_add_slider_row(list, "Effects", "", &"sfx_volume")
 		1:
 			_add_choice_row(list, "Window", "", &"window_mode", ["Windowed", "Fullscreen", "Exclusive"], [Settings.WindowMode.WINDOWED, Settings.WindowMode.FULLSCREEN, Settings.WindowMode.EXCLUSIVE], ["", "", "Exclusive fullscreen: can lower input lag, slower to switch windows."])
+			_add_ui_scale_row(list)
 			_add_choice_row(list, "V-Sync", "Locks the frame rate to the screen's refresh rate and stops tearing.", &"vsync", ["On", "Off"], [true, false])
 		2:
 			_add_slider_row(list, "Screen shake", "Camera and cockpit shake from hits, recoil and speed.", &"screen_shake")
@@ -601,6 +610,50 @@ func _add_slider_row(list: Container, text: String, tip: String, key: StringName
 	slider.value_changed.connect(func(value: float) -> void:
 		figure.text = _percent(value)
 		Settings.set_setting(key, value)
+	)
+
+
+# UI size: applied when the slider is let go (the menu itself changes size with it, under the
+# mouse) or at once from the keyboard. AUTO goes back to the size picked for this screen.
+func _add_ui_scale_row(list: Container) -> void:
+	var items := _add_row(list, "UI size", "Size of the menus, the station's windows and the HUD. The world keeps its size.")
+
+	var slider := HSlider.new()
+	slider.min_value = Settings.UI_SCALE_MIN
+	slider.max_value = Settings.UI_SCALE_MAX
+	slider.step = Settings.UI_SCALE_STEP
+	slider.value = Settings.ui_scale
+	slider.custom_minimum_size = Vector2(SLIDER_WIDTH - 54.0, 0.0)
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	items.add_child(slider)
+
+	var figure := HubStyle.figure(_percent(slider.value), HubStyle.SMALL_SIZE)
+	figure.custom_minimum_size = Vector2(48.0, 0.0)
+	items.add_child(figure)
+
+	var auto := HubStyle.button("AUTO", HubStyle.COMPACT_BUTTON_SIZE)
+	auto.custom_minimum_size = Vector2(46.0, 22.0)
+	auto.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	auto.tooltip_text = "The size picked for this screen (%s)" % _percent(Settings.detect_ui_scale())
+	items.add_child(auto)
+
+	var drag := { "active": false }
+	slider.drag_started.connect(func() -> void: drag.active = true)
+	slider.drag_ended.connect(func(_changed: bool) -> void:
+		drag.active = false
+		Settings.set_setting(&"ui_scale", slider.value)
+	)
+	slider.value_changed.connect(func(value: float) -> void:
+		figure.text = _percent(value)
+
+		if not drag.active:
+			Settings.set_setting(&"ui_scale", value)
+	)
+	auto.pressed.connect(func() -> void:
+		slider.set_value_no_signal(Settings.detect_ui_scale())
+		figure.text = _percent(slider.value)
+		Settings.set_setting(&"ui_scale", slider.value)
 	)
 
 

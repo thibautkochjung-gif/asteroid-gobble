@@ -6,4 +6,4 @@
 script = ExtResource("1_mat")
 display_name = "Steel plate"
 color = Color(0.62, 0.67, 0.72, 1)
-value = 50.0
+value = 65.0

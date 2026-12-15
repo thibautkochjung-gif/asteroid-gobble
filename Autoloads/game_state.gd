@@ -149,6 +149,7 @@ var save_name: String = ""
 var play_time: float = 0.0 # s played in this save, title screen and pauses not counted
 
 var _hull_layouts: Dictionary[StringName, Dictionary] = {}
+var _delivered_ships: Dictionary[StringName, ShipLoadout] = {} # Each hull as the shipyard delivers it, see _get_delivered_ship()
 var _route: BeltRoute # The next run's, cached: see get_next_route()
 var _route_seed: int = 0
 var _saves_folder: String = SAVES_FOLDER # Or DEMO_SAVES_FOLDER. Set in _ready, from the edition
@@ -673,16 +674,24 @@ func get_beacon_capacity() -> int:
 # The player pays up to the repair floor (the last run's insurance covers the rest), or to 100%.
 # Worn cutter drones (the Lyre's) are rebuilt at the same time, always at the player's cost.
 func get_repair_cost() -> int:
-	var paid_to := minf(loadout.repair_floor, 1.0)
-	var hull_cost := get_hull().price * maxf(paid_to - hull_ratio, 0.0) * ECONOMY.repair_cost_ratio
-	return ceili(hull_cost + get_cutter_wear_total() * ECONOMY.cutter_repair_price)
+	return _get_hull_repair_cost(loadout)
 
 
-# Sum of the cutter drones' wear: 1 = one drone fully worn.
-func get_cutter_wear_total() -> float:
+# Same, for any of the player's ships.
+func _get_hull_repair_cost(ship: ShipLoadout) -> int:
+	var paid_to := minf(ship.repair_floor, 1.0)
+	var hull_cost := ECONOMY.get_hull(ship.hull_id).price * maxf(paid_to - ship.hull_ratio, 0.0) * ECONOMY.repair_cost_ratio
+	return ceili(hull_cost + get_cutter_wear_total(ship) * ECONOMY.cutter_repair_price)
+
+
+# Sum of the cutter drones' wear: 1 = one drone fully worn. No ship given: the one the player flies.
+func get_cutter_wear_total(ship: ShipLoadout = null) -> float:
+	if ship == null:
+		ship = loadout
+
 	var total := 0.0
 
-	for wear in loadout.cutter_wear:
+	for wear in ship.cutter_wear:
 		total += wear
 
 	return total
@@ -942,18 +951,19 @@ static func _get_ship_slots(ship: ShipLoadout, kind: ModuleCatalog.Kind) -> Arra
 	return ship.soft_points
 
 
-# Room prices scale with the slot's area. slot_index is only used for rooms.
-func get_module_price(kind: ModuleCatalog.Kind, type: int, slot_index: int = 0) -> int:
+# Room prices scale with the slot's area. slot_index is only used for rooms. hull_id: the hull the
+# module sits on (rooms and thrusters depend on it), empty for the one the player flies.
+func get_module_price(kind: ModuleCatalog.Kind, type: int, slot_index: int = 0, hull_id: StringName = &"") -> int:
 	match kind:
 		ModuleCatalog.Kind.ROOM:
-			var size: Vector2 = get_hull_layout().room_sizes[slot_index]
+			var size: Vector2 = get_hull_layout(hull_id).room_sizes[slot_index]
 			return roundi(ECONOMY.room_prices.get(type, 0) * size.x * size.y / ECONOMY.room_reference_area)
 		ModuleCatalog.Kind.HARDPOINT:
 			return ECONOMY.hardpoint_prices.get(type, 0)
 		ModuleCatalog.Kind.COMPUTER:
 			return ECONOMY.computer_prices.get(type, 0)
 		ModuleCatalog.Kind.MAIN_THRUSTER, ModuleCatalog.Kind.RCS_THRUSTER:
-			return get_thruster_price(kind, type)
+			return get_thruster_price(kind, type, hull_id)
 		ModuleCatalog.Kind.GRINDER:
 			return ECONOMY.grinder_prices.get(type, 0)
 
@@ -999,15 +1009,15 @@ func get_module_sell_price(kind: ModuleCatalog.Kind, type: int, slot_index: int 
 
 
 # What a module is worth new: its price, or UNPRICED_VALUES for one the mechanic doesn't sell (a
-# trim computer from a wreck). Rooms: for that slot of the current hull.
-func get_module_value(kind: ModuleCatalog.Kind, type: int, slot_index: int = 0) -> int:
-	var price := get_module_price(kind, type, slot_index)
+# trim computer from a wreck). Rooms: for that slot of the hull (hull_id, empty for the current one).
+func get_module_value(kind: ModuleCatalog.Kind, type: int, slot_index: int = 0, hull_id: StringName = &"") -> int:
+	var price := get_module_price(kind, type, slot_index, hull_id)
 
 	if price > 0 or ModuleCatalog.is_thruster_kind(kind):
 		return price
 
 	if kind == ModuleCatalog.Kind.ROOM:
-		var size: Vector2 = get_hull_layout().room_sizes[slot_index]
+		var size: Vector2 = get_hull_layout(hull_id).room_sizes[slot_index]
 		return roundi(UNPRICED_VALUES[kind] * size.x * size.y / ECONOMY.room_reference_area)
 
 	return UNPRICED_VALUES.get(kind, 0)
@@ -1027,13 +1037,18 @@ const REPAIRED_KINDS: Array[int] = [ModuleCatalog.Kind.ROOM, ModuleCatalog.Kind.
 # Bringing one fitted module back to full condition: the missing share of its value, times
 # ECONOMY.module_repair_ratio.
 func get_slot_repair_cost(kind: ModuleCatalog.Kind, slot_index: int) -> int:
-	var type: int = get_slots(kind)[slot_index]
+	return _get_ship_slot_repair_cost(loadout, kind, slot_index)
+
+
+# Same, for any of the player's ships.
+func _get_ship_slot_repair_cost(ship: ShipLoadout, kind: ModuleCatalog.Kind, slot_index: int) -> int:
+	var type: int = _get_ship_slots(ship, kind)[slot_index]
 
 	if type == ShipLoadout.EMPTY:
 		return 0
 
-	var missing := 1.0 - get_condition(kind, slot_index)
-	return ceili(get_module_value(kind, type, slot_index) * missing * ECONOMY.module_repair_ratio) if missing > 0.001 else 0
+	var missing := 1.0 - ship.get_condition(kind, slot_index)
+	return ceili(get_module_value(kind, type, slot_index, ship.hull_id) * missing * ECONOMY.module_repair_ratio) if missing > 0.001 else 0
 
 
 func get_module_repair_cost() -> int:
@@ -1439,6 +1454,97 @@ func _move_modules(from_ship: ShipLoadout, to_ship: ShipLoadout, kind: ModuleCat
 
 		from[i] = ShipLoadout.EMPTY
 		from_ship.set_condition(kind, i, 1.0)
+
+
+# What the shipyard pays for one of the player's ships, in parts (credits):
+# - hull: hull_sell_back_rate of the hull's price;
+# - modules: the sell-back price, as new, of each module the hull isn't delivered with (rooms that
+#   replaced the delivered ones, hardpoints, soft points, better computers, grinders, thrusters).
+#   What comes with the hull is in its price;
+# - repairs: what the mechanic would charge to repair the hull, the cutters and every module.
+# Worn modules count as new under "modules": their wear is in "repairs", charged once.
+func get_ship_sell_breakdown(index: int) -> Dictionary:
+	var ship := ships[index]
+	var hull_value := roundi(ECONOMY.get_hull(ship.hull_id).price * ECONOMY.hull_sell_back_rate)
+	return { "hull": hull_value, "modules": _get_added_modules_value(ship), "repairs": _get_ship_repair_cost(ship) }
+
+
+# Never below zero: a wrecked ship sells for nothing, it doesn't cost money to get rid of.
+func get_ship_sell_price(index: int) -> int:
+	var parts := get_ship_sell_breakdown(index)
+	return maxi(int(parts.hull) + int(parts.modules) - int(parts.repairs), 0)
+
+
+# Why a ship can't be sold, for the shipyard. Empty: it can. The one the player flies can't (so
+# there's always one left): they switch ships first.
+func get_ship_sale_refusal(index: int) -> String:
+	if index < 0 or index >= ships.size():
+		return "no such ship"
+
+	if is_run_active:
+		return "not during a run"
+
+	if index == active_ship:
+		return "you're flying it"
+
+	return ""
+
+
+# Returns false if the ship can't be sold. Its modules go with it.
+func sell_ship(index: int) -> bool:
+	if not get_ship_sale_refusal(index).is_empty():
+		return false
+
+	var price := get_ship_sell_price(index)
+	var hull_name := ECONOMY.get_hull(ships[index].hull_id).display_name
+	ships.remove_at(index)
+
+	if index < active_ship:
+		active_ship -= 1
+
+	Feedback.log_event("sold_ship", "%s, %d cr" % [hull_name, price])
+	earn(price)
+	save_game()
+	loadout_changed.emit()
+	return true
+
+
+func _get_added_modules_value(ship: ShipLoadout) -> int:
+	var delivered := _get_delivered_ship(ship.hull_id)
+	var total := 0
+
+	for kind: ModuleCatalog.Kind in ModuleCatalog.Kind.values():
+		var slots := _get_ship_slots(ship, kind)
+		var stock := _get_ship_slots(delivered, kind)
+
+		for i in slots.size():
+			var type: int = slots[i]
+
+			if type == ShipLoadout.EMPTY or i < stock.size() and stock[i] == type:
+				continue
+
+			total += get_module_value(kind, type, i, ship.hull_id)
+
+	return roundi(total * ECONOMY.sell_back_rate)
+
+
+# The hull, its cutters and every fitted module, brought back to full condition.
+func _get_ship_repair_cost(ship: ShipLoadout) -> int:
+	var total := _get_hull_repair_cost(ship)
+
+	for kind in REPAIRED_KINDS:
+		for i in _get_ship_slots(ship, kind).size():
+			total += _get_ship_slot_repair_cost(ship, kind, i)
+
+	return total
+
+
+# The hull as the shipyard delivers it (make_ship without the fit). Built once per hull.
+func _get_delivered_ship(hull_id: StringName) -> ShipLoadout:
+	if not _delivered_ships.has(hull_id):
+		_delivered_ships[hull_id] = make_ship(hull_id, false)
+
+	return _delivered_ships[hull_id]
 
 
 # --- Runs

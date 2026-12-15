@@ -8,6 +8,7 @@ extends Cockpit
 # Art/cockpit_panels.png sits under the widgets, Art/cockpit_glass.png over them.
 
 const FREE_VIEW_TOP: float = 66.0 # Design px. Under the top corner panels
+const TOP_STRIP_HEIGHT: float = 72.0 # Design px. The top corner panels and the drop shadow under them (rows 66-71 of the art)
 const FREE_VIEW_BOTTOM: float = 526.0 # Design px. Above the radar bezel, the dashboard's highest point
 const CONTRACTS_TOP_LEFT := Vector2(16.0, 72.0) # Design px. Under the speed and spin readout (HudContracts)
 
@@ -141,8 +142,10 @@ func _fit_to_viewport() -> void:
 
 
 # The top corner panels must move on their own (see _fit_to_viewport()). The panel and glass art are
-# one picture each, so each is cut in two at FREE_VIEW_TOP: the top strip moves with the panels.
-# Everything else lying entirely above that line is a part of the top panels.
+# one picture each, so each is cut in two at TOP_STRIP_HEIGHT: the top strip moves with the panels.
+# The cut is under the panels' drop shadow, not at their edge (FREE_VIEW_TOP): cut at the edge, the
+# shadow stayed behind on the lower piece and showed as two dark lines across the view.
+# Everything else lying entirely above FREE_VIEW_TOP is a part of the top panels.
 func _split_top_strip() -> void:
 	for child in get_children():
 		var control := child as Control
@@ -154,16 +157,16 @@ func _split_top_strip() -> void:
 		var texture := art.texture
 		var top := TextureRect.new()
 		top.name = art.name + "Top"
-		top.texture = _cut(texture, Rect2(0.0, 0.0, DESIGN_SIZE.x, FREE_VIEW_TOP))
-		top.size = Vector2(DESIGN_SIZE.x, FREE_VIEW_TOP)
+		top.texture = _cut(texture, Rect2(0.0, 0.0, DESIGN_SIZE.x, TOP_STRIP_HEIGHT))
+		top.size = Vector2(DESIGN_SIZE.x, TOP_STRIP_HEIGHT)
 		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(top)
 		move_child(top, art.get_index() + 1) # Same place in the drawing order
 		_top_nodes[top] = 0.0
 
-		art.texture = _cut(texture, Rect2(0.0, FREE_VIEW_TOP, DESIGN_SIZE.x, DESIGN_SIZE.y - FREE_VIEW_TOP))
-		art.position.y = FREE_VIEW_TOP
-		art.size = Vector2(DESIGN_SIZE.x, DESIGN_SIZE.y - FREE_VIEW_TOP)
+		art.texture = _cut(texture, Rect2(0.0, TOP_STRIP_HEIGHT, DESIGN_SIZE.x, DESIGN_SIZE.y - TOP_STRIP_HEIGHT))
+		art.position.y = TOP_STRIP_HEIGHT
+		art.size = Vector2(DESIGN_SIZE.x, DESIGN_SIZE.y - TOP_STRIP_HEIGHT)
 
 
 static func _cut(texture: Texture2D, region: Rect2) -> AtlasTexture:

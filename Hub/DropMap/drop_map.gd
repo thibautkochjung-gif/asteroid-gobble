@@ -8,8 +8,9 @@ extends Control
 #
 # The survey estimate comes from the same belt the field will build (BeltSettings, BeltSampler),
 # shifted and blurred by the survey's error: the office's cartography upgrades sharpen it
-# (GameState.chart_level: Mk II and Mk III are the belt's survey levels 1 and 2, Mk IV adds the ore
-# mix by depth along the top). Prospectors' tips the player bought are marked where they point.
+# (GameState.chart_level: Mk II and Mk III are the belt's survey levels 1 and 2, Mk IV adds a filter
+# that draws one ore's concentration in its own colour).
+# Prospectors' tips the player bought are marked where they point.
 # Layers: this node draws the background and the depth grid, the Survey child the contour bands
 # (survey_contours.gdshader), the Overlay child the route, the pin and the legends.
 
@@ -33,13 +34,15 @@ const ROUTE_COLOR := HubStyle.TEXT
 const TRANSFER_COLOR := HubStyle.BAD # The hop from the route to the drop point, like the drop point itself
 const SURVEY_SHADER: Shader = preload("res://Hub/DropMap/survey_contours.gdshader")
 const CHART_NAMES: Array[String] = ["Survey chart Mk I", "Survey chart Mk II", "Deep survey Mk III", "Assay overlay Mk IV"]
-const ASSAY_STEP_KM: float = 5.0
-const ASSAY_HEIGHT: float = 10.0 # px
+const ASSAY_LEVEL: int = 3 # The chart level (Mk IV) with the ore filter
+const LEGEND_HEIGHT: float = 84.0 # px
+const FILTER_HEIGHT: float = 26.0 # px
 
-# The last survey texture: building one takes a fraction of a second, and the panel is opened
-# again and again before a run.
-static var _cached_survey: ImageTexture
-static var _cached_key := Vector2i(-1, -1) # (run seed, survey level)
+# The last survey textures: building them takes a fraction of a second, and the panel is opened
+# again and again before a run. The value first, then one per valuable ore (Mk IV only).
+static var _cached_layers: Array[ImageTexture] = []
+static var _cached_key := Vector3i(-1, -1, -1) # (run seed, survey level, 1 with the ore layers)
+static var _ore_filter: int = -1 # The ore the map shows on its own (CellMaterials.Id). -1: the value. Kept between openings
 
 var route: BeltRoute
 var run_seed: int = 0
@@ -59,6 +62,7 @@ var _hover := Vector2.ZERO # km
 var _has_hover: bool = false
 var _survey: TextureRect
 var _overlay: Control
+var _filters: HBoxContainer # Mk IV: which layer the survey shows
 
 
 func _init() -> void:
@@ -88,6 +92,13 @@ func setup(belt_route: BeltRoute, seed_value: int) -> void:
 	run_seed = seed_value
 	chart_level = GameState.chart_level
 	survey_level = mini(chart_level, _belt.survey_levels.size() - 1)
+
+	if _has_ore_filter() and _filters == null:
+		_make_filters()
+
+	if _filters != null:
+		_filters.visible = _has_ore_filter()
+
 	_build_survey()
 	_layout()
 
@@ -237,6 +248,7 @@ func _apply_view() -> void:
 	_view_center = px_to_km(room.get_center())
 	_survey.position = km_to_px(Vector2(0.0, -_belt.width_km * 0.5))
 	_survey.size = Vector2(_belt.depth_km, _belt.width_km) * _scale
+	_place_filters()
 	queue_redraw()
 	_overlay.queue_redraw()
 
@@ -249,26 +261,59 @@ func _clamp_to_belt(km: Vector2) -> Vector2:
 # --- Survey
 
 
-# The estimated value over the whole belt, shifted and blurred by the survey's error, as a texture.
+# The estimated value over the whole belt, shifted and blurred by the survey's error, as textures:
+# the value, then (Mk IV) each valuable ore's concentration.
 func _build_survey() -> void:
-	var level := _belt.survey_levels[clampi(survey_level, 0, _belt.survey_levels.size() - 1)]
+	var level := _get_level()
 	var survey_material := ShaderMaterial.new()
 	survey_material.shader = SURVEY_SHADER
 	survey_material.set_shader_parameter(&"bands", level.z)
-	survey_material.set_shader_parameter(&"fill_color", HubStyle.LINE)
-	survey_material.set_shader_parameter(&"line_color", HubStyle.ACCENT)
 	_survey.material = survey_material
 
-	var key := Vector2i(run_seed, survey_level)
+	var has_ores := _has_ore_filter()
+	var key := Vector3i(run_seed, survey_level, 1 if has_ores else 0)
 
 	if _cached_key != key:
-		_cached_survey = _make_survey_texture(level)
+		_cached_layers = _make_survey_textures(level, has_ores)
 		_cached_key = key
 
-	_survey.texture = _cached_survey
+	_show_layer()
 
 
-func _make_survey_texture(level: Vector3) -> ImageTexture:
+# Puts the filter's layer on the map, in its colours.
+func _show_layer() -> void:
+	var filter := _get_filter()
+	var colors := _get_layer_colors(filter)
+	var survey_material := _survey.material as ShaderMaterial
+	survey_material.set_shader_parameter(&"fill_color", colors[0])
+	survey_material.set_shader_parameter(&"line_color", colors[1])
+	_survey.texture = _cached_layers[0 if filter < 0 else CellMaterials.VALUABLE_ORES.find(filter) + 1]
+	_overlay.queue_redraw()
+
+
+func _get_level() -> Vector3:
+	return _belt.survey_levels[clampi(survey_level, 0, _belt.survey_levels.size() - 1)]
+
+
+func _has_ore_filter() -> bool:
+	return chart_level >= ASSAY_LEVEL
+
+
+# The ore the map shows on its own, -1 for the value. Always the value below Mk IV.
+func _get_filter() -> int:
+	return _ore_filter if _has_ore_filter() else -1
+
+
+# Fill and line colours of a layer: the scope green for the value, the ore's own colour otherwise.
+func _get_layer_colors(filter: int) -> Array[Color]:
+	if filter < 0:
+		return [HubStyle.LINE, HubStyle.ACCENT]
+
+	var color := CellMaterials.get_material(filter).color
+	return [color, color.lightened(0.35)]
+
+
+func _make_survey_textures(level: Vector3, has_ores: bool) -> Array[ImageTexture]:
 	var sampler := BeltSampler.new(_belt, run_seed, Vector2.ZERO)
 	var error := FastNoiseLite.new()
 	error.seed = run_seed + 1
@@ -276,37 +321,112 @@ func _make_survey_texture(level: Vector3) -> ImageTexture:
 	var pixels_per_km := 2.0 if level.y < SURVEY_FINE_BLUR else 1.0
 	var width := ceili(_belt.depth_km * pixels_per_km)
 	var height := ceili(_belt.width_km * pixels_per_km)
-	var values := PackedFloat32Array()
-	values.resize(width * height)
-	var top := 0.0
+	var blur_size := maxf(level.y, 0.5) * pixels_per_km
 
-	# Depth's share of the value is common knowledge (deeper pays): only the rich and poor areas are
-	# shifted by the survey's error.
+	# Depth's share is common knowledge (deeper pays): only the rich and poor areas, and the ores'
+	# regions, are shifted by the survey's error.
+	var ores: Array[int] = []
+
+	if has_ores:
+		ores = CellMaterials.VALUABLE_ORES
+
+	var layer_values: Array[PackedFloat32Array] = []
+
+	for k in ores.size() + 1:
+		var values := PackedFloat32Array()
+		values.resize(width * height)
+		layer_values.append(values)
+
 	var by_depth := PackedFloat32Array()
+	var depths := PackedFloat32Array()
 
 	for x in width:
-		by_depth.append(_belt.get_depth_value((x + 0.5) / pixels_per_km))
+		depths.append((x + 0.5) / pixels_per_km)
+		by_depth.append(_belt.get_depth_amount(depths[x]))
 
 	for y in height:
 		for x in width:
 			var km := Vector2(x + 0.5, y + 0.5) / pixels_per_km - Vector2(0.0, _belt.width_km * 0.5)
 			var shift := Vector2(error.get_noise_2dv(km), error.get_noise_3d(km.x, km.y, 50.0)) * level.x * 2.0
-			var value := by_depth[x] * _belt.get_richness_factor(sampler.get_richness_at_km(km + shift))
-			values[y * width + x] = value
-			top = maxf(top, value)
+			var amount := by_depth[x] * _belt.get_richness_factor(sampler.get_richness_at_km(km + shift))
+			var weights := sampler.get_ore_weights_at_km(depths[x], km + shift)
+			var index := y * width + x
+			layer_values[0][index] = _belt.get_mix_value(weights) * amount
+
+			for k in ores.size():
+				layer_values[k + 1][index] = _belt.get_ore_share(weights, ores[k]) * amount
+
+	var layers: Array[ImageTexture] = []
+
+	for values in layer_values:
+		layers.append(_make_layer(values, width, height, blur_size))
+
+	return layers
+
+
+# One layer, scaled to its own top (each ore fills the bands, however rare it is), then blurred.
+func _make_layer(values: PackedFloat32Array, width: int, height: int, blur_size: float) -> ImageTexture:
+	var top := 0.0
+
+	for value in values:
+		top = maxf(top, value)
 
 	var image := Image.create_empty(width, height, false, Image.FORMAT_RF)
 
 	for y in height:
 		for x in width:
-			image.set_pixel(x, y, Color(pow(values[y * width + x] / top, VALUE_CURVE) if top > 0.0 else 0.0, 0.0, 0.0))
+			var value := values[y * width + x]
+			image.set_pixel(x, y, Color(pow(value / top, VALUE_CURVE) if top > 0.0 else 0.0, 0.0, 0.0))
 
 	# Blur: down to one pixel per blur distance, then up smoothly to a size where the contour lines
 	# come out round.
-	var blur_size := maxf(level.y, 0.5) * pixels_per_km
 	image.resize(maxi(roundi(width / blur_size), 2), maxi(roundi(height / blur_size), 2), Image.INTERPOLATE_BILINEAR)
 	image.resize(ceili(_belt.depth_km * SURVEY_DISPLAY_PER_KM), ceili(_belt.width_km * SURVEY_DISPLAY_PER_KM), Image.INTERPOLATE_CUBIC)
 	return ImageTexture.create_from_image(image)
+
+
+# --- Ore filter (Mk IV)
+
+
+# A row of toggles above the legend: the value, then each valuable ore in its colour.
+func _make_filters() -> void:
+	_filters = HBoxContainer.new()
+	_filters.add_theme_constant_override(&"separation", 4)
+	var group := ButtonGroup.new()
+	var choices: Array[int] = [-1]
+	choices.append_array(CellMaterials.VALUABLE_ORES)
+
+	for ore in choices:
+		var text := "VALUE" if ore < 0 else CellMaterials.get_material(ore).display_name.to_upper()
+		var button := HubStyle.segment(text, group)
+		button.custom_minimum_size = Vector2(0.0, FILTER_HEIGHT)
+		button.add_theme_font_size_override(&"font_size", HubStyle.COMPACT_BUTTON_SIZE)
+		button.focus_mode = Control.FOCUS_NONE
+		button.button_pressed = ore == _ore_filter
+
+		if ore >= 0:
+			var color := _get_layer_colors(ore)[1]
+
+			for color_name in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_hover_pressed_color", &"font_focus_color"]:
+				button.add_theme_color_override(color_name, color)
+
+		button.pressed.connect(_on_filter_pressed.bind(ore))
+		_filters.add_child(button)
+
+	add_child(_filters)
+
+
+func _place_filters() -> void:
+	if _filters == null:
+		return
+
+	_filters.size = _filters.get_combined_minimum_size()
+	_filters.position = Vector2(8.0, size.y - LEGEND_HEIGHT - 14.0 - _filters.size.y)
+
+
+func _on_filter_pressed(ore: int) -> void:
+	_ore_filter = ore
+	_show_layer()
 
 
 # --- Drawing
@@ -364,10 +484,6 @@ func _draw_overlay() -> void:
 		return
 
 	_draw_station()
-
-	if chart_level >= 3:
-		_draw_assay()
-
 	_draw_route()
 	_draw_leads()
 	_draw_locked_depths()
@@ -467,22 +583,24 @@ func _draw_pick() -> void:
 func _draw_legends() -> void:
 	var font := get_theme_default_font()
 	var level_name: String = CHART_NAMES[clampi(chart_level, 0, CHART_NAMES.size() - 1)]
-	var error_km := _belt.survey_levels[clampi(survey_level, 0, _belt.survey_levels.size() - 1)].x
+	var error_km := _get_level().x
 	var note := "%s, ±%d km" % [level_name, roundi(error_km)] if error_km > 0.0 else level_name
-	var title := "ESTIMATED ORE VALUE"
+	var filter := _get_filter()
+	var title := "ESTIMATED ORE VALUE" if filter < 0 else "%s CONCENTRATION" % CellMaterials.get_material(filter).display_name.to_upper()
 	var bar_width := 150.0
 	var padding := 10.0
 	var note_width := font.get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 	var box_width := maxf(bar_width, maxf(note_width, font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x)) + padding * 2.0
-	var box := Rect2(Vector2(8.0, size.y - 92.0), Vector2(box_width, 84.0))
+	var box := Rect2(Vector2(8.0, size.y - LEGEND_HEIGHT - 8.0), Vector2(box_width, LEGEND_HEIGHT))
 	_overlay.draw_rect(box, Color(BACKGROUND, 0.92))
 	_overlay.draw_rect(box, HubStyle.FAINT_LINE, false, 1.0)
 	var x := box.position.x + padding
 	_overlay.draw_string(font, Vector2(x, box.position.y + 18.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, HubStyle.TEXT)
 
 	var bar := Rect2(Vector2(x, box.position.y + 26.0), Vector2(bar_width, 12.0))
-	var low := Color(HubStyle.LINE, 0.0)
-	var high := Color(HubStyle.ACCENT, 0.8)
+	var colors := _get_layer_colors(filter)
+	var low := Color(colors[0], 0.0)
+	var high := Color(colors[1], 0.8)
 	_overlay.draw_polygon(PackedVector2Array([bar.position, Vector2(bar.end.x, bar.position.y), bar.end, Vector2(bar.position.x, bar.end.y)]), PackedColorArray([low, high, high, low]))
 	_overlay.draw_rect(bar, HubStyle.FAINT_LINE, false, 1.0)
 	_overlay.draw_string(font, Vector2(x, bar.end.y + 14.0), "LESS", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, HubStyle.DIM)
@@ -518,36 +636,6 @@ func _draw_leads() -> void:
 		_overlay.draw_circle(at, 2.5, HubStyle.WARN)
 		var ore := "WRECK" if lead.is_wreck_tip() else CellMaterials.get_material(lead.get_find()).display_name.to_upper()
 		_draw_tag("TIP: %s · %d RUN%s" % [ore, runs_left, "S" if runs_left > 1 else ""], at + Vector2(-40.0, 14.0))
-
-
-# Which ores turn up at each depth, as a strip of stacked bars along the top of the belt.
-func _draw_assay() -> void:
-	var font := get_theme_default_font()
-	var top := km_to_px(Vector2(0.0, -_belt.width_km * 0.5)).y
-	var depth := 0.0
-
-	while depth < _belt.depth_km:
-		var weights := _belt.get_ore_weights(depth + ASSAY_STEP_KM * 0.5)
-		var total := 0.0
-
-		for weight in weights:
-			total += weight
-
-		var x0 := km_to_px(Vector2(depth, 0.0)).x
-		var width := ASSAY_STEP_KM * _scale.x - 1.0
-		var x := x0
-
-		for i in weights.size():
-			if total <= 0.0 or weights[i] <= 0.0:
-				continue
-
-			var part := width * weights[i] / total
-			_overlay.draw_rect(Rect2(Vector2(x, top + 2.0), Vector2(part, ASSAY_HEIGHT)), CellMaterials.get_material(CellMaterials.ORES[i]).color)
-			x += part
-
-		depth += ASSAY_STEP_KM
-
-	_overlay.draw_string(font, Vector2(km_to_px(Vector2.ZERO).x + 2.0, top + ASSAY_HEIGHT + 14.0), "ORE MIX BY DEPTH", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, HubStyle.TEXT)
 
 
 # --- Drawing helpers

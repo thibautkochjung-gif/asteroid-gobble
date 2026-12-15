@@ -5,11 +5,12 @@ extends RefCounted
 # many they have completed. Kept and saved by GameState, which handles the money and the ore.
 #
 # The board shows OFFER_COUNT offers and is drawn again after every run. The player can hold
-# MAX_ACTIVE contracts and drop any of them, at no cost. Offers get bigger with the guild rank (GameState.get_guild_rank()).
+# MAX_ACTIVE contracts, at most MAX_FIELD_ACTIVE of them field contracts, and drop any of them, at no cost. Offers get bigger with the guild rank (GameState.get_guild_rank()).
 # Balance numbers are in EconomyConfig (Guild group).
 
 const OFFER_COUNT: int = 3
 const MAX_ACTIVE: int = 2
+const MAX_FIELD_ACTIVE: int = 1 # Field contracts are done during a run, on top of the mining: one at a time
 
 # Ores asked for at each rank: rarer ores come with a better rank.
 const ORES_BY_TIER: Dictionary[int, Array] = {
@@ -53,12 +54,16 @@ func refresh_offers(rank: int) -> void:
 		offers.append(make_contract(type, rank))
 
 
-func can_accept() -> bool:
-	return active.size() < MAX_ACTIVE
+# Whether the player can take this offer now. Without an offer: whether there's room for any.
+func can_accept(offer: Contract = null) -> bool:
+	if active.size() >= MAX_ACTIVE:
+		return false
+
+	return offer == null or offer.is_delivery() or get_field_contracts().size() < MAX_FIELD_ACTIVE
 
 
 func accept(offer_index: int) -> bool:
-	if not can_accept() or offer_index < 0 or offer_index >= offers.size():
+	if offer_index < 0 or offer_index >= offers.size() or not can_accept(offers[offer_index]):
 		return false
 
 	var contract := offers[offer_index]
@@ -197,7 +202,7 @@ func make_contract(type: Contract.Type, rank: int) -> Contract:
 			var cells_by_tier: Array[Vector2i] = [Vector2i(150, 250), Vector2i(300, 450), Vector2i(500, 800)]
 			var cells := cells_by_tier[tier - 1]
 			contract.target = snappedf(_rng.randi_range(cells.x, cells.y), 10.0)
-			contract.reward = _round_reward(contract.target * economy.tow_reward_per_cell + 300.0 * tier)
+			contract.reward = _round_reward(contract.target * economy.tow_reward_per_cell + economy.tow_base_reward * tier)
 		Contract.Type.CORE_SAMPLE:
 			var sample_ores: Array = ORES_BY_TIER[tier].filter(func(id: int) -> bool: return id != CellMaterials.Id.WATER_ICE)
 			contract.ore_id = sample_ores[_rng.randi_range(0, sample_ores.size() - 1)]

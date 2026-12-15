@@ -268,10 +268,10 @@ points = PackedVector2Array(-172, -14, -160, -22, 40, -22, 40, 22, -160, 22, -17
 points = PackedVector2Array(34, -34, 86, -34, 86, 34, 34, 34)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_top_cheek"]
-points = PackedVector2Array(34, -26, 56, -46, 130, -46, 140, -38, 140, -34, 34, -34)
+points = PackedVector2Array(34, -34, 56, -46, 130, -46, 140, -38, 140, -34)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_bottom_cheek"]
-points = PackedVector2Array(34, 34, 140, 34, 140, 38, 130, 46, 56, 46, 34, 26)
+points = PackedVector2Array(34, 34, 140, 34, 140, 38, 130, 46, 56, 46)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_port_leaf"]
 points = PackedVector2Array(-150, -14, 20, -14, -6, -84, -160, -84)

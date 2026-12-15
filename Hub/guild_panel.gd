@@ -71,10 +71,10 @@ func refresh() -> void:
 	for i in guild.offers.size():
 		var offer := guild.offers[i]
 		var card := _make_card(offer, false)
-		var accept := HubStyle.button("Take it" if guild.can_accept() else "You have %d already" % Guild.MAX_ACTIVE, HubStyle.COMPACT_BUTTON_SIZE)
+		var accept := HubStyle.button(_get_accept_text(offer), HubStyle.COMPACT_BUTTON_SIZE)
 		accept.size_flags_horizontal = Control.SIZE_SHRINK_END
 		accept.custom_minimum_size.x = 110.0
-		accept.disabled = not guild.can_accept()
+		accept.disabled = not guild.can_accept(offer)
 		accept.pressed.connect(_on_accept.bind(i))
 		card.get_child(0).add_child(accept)
 		_board.add_child(card)
@@ -160,6 +160,18 @@ func _clear(container: Container) -> void:
 	for child in container.get_children():
 		container.remove_child(child)
 		child.queue_free()
+
+
+func _get_accept_text(offer: Contract) -> String:
+	var guild := GameState.guild
+
+	if guild.can_accept(offer):
+		return "Take it"
+
+	if guild.active.size() >= Guild.MAX_ACTIVE:
+		return "You have %d already" % Guild.MAX_ACTIVE
+
+	return "One field contract at a time"
 
 
 func _on_accept(offer_index: int) -> void:

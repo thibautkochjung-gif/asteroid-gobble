@@ -18,8 +18,9 @@ extends RefCounted
 #
 # Where the field sits in the belt changes what it holds (BeltSettings, read through `belt`):
 # deeper means more and bigger rocks, more of them ore-bearing, richer in ore and in rarer ores;
-# richer areas roll more ore clusters and more lone ore-bearing rocks. Without a belt (null),
-# the profile's values apply as they are.
+# richer areas roll more ore clusters and more lone ore-bearing rocks. Each ore also has regions of
+# the belt where it dominates the mix (BeltSettings "Ore regions"): every ore pick reads the mix at
+# the rock's own position. Without a belt (null), the profile's values apply as they are.
 
 const PEBBLE_MAX_RADIUS: float = 8.0 # Cells. Rocks this small or smaller may carry a speck of ore (_roll_pebble_ore)
 const PEBBLE_SHALLOW_CHANCE: float = 0.3 # Of those, the share with a speck at the station's lane...
@@ -215,7 +216,7 @@ func _spawn_formation(formation: AsteroidFormation, center: Vector2, formation_s
 	var axis := rng.randf() * TAU
 	var drift := Vector2.from_angle(rng.randf() * TAU) * rng.randf() * formation.max_drift
 	var is_forced := not forced_ores.is_empty()
-	var ores := forced_ores.duplicate() if is_forced else _pick_ores(formation, rng, get_depth(center))
+	var ores := forced_ores.duplicate() if is_forced else _pick_ores(formation, rng, get_depth(center), center)
 	var size_factor := belt.settings.get_size_factor(get_depth(center)) if belt != null else 1.0
 	var inner := 0.0
 	var fleck := -1
@@ -298,7 +299,7 @@ func _add_heart(core: Spec, is_forced: bool) -> void:
 		core.heart_kind = AsteroidBlueprint.Heart.ORE
 
 		if not is_forced:
-			core.ore_type = _pick_heart_ore(heart_rng, depth, deeper)
+			core.ore_type = _pick_heart_ore(heart_rng, depth, deeper, core.position)
 
 		core.heart_material = core.ore_type
 	elif roll < HEART_ORE_CHANCE + HEART_GEM_CHANCE:
@@ -315,24 +316,25 @@ func _add_heart(core: Spec, is_forced: bool) -> void:
 
 
 # A valuable ore worth more than an average ore-bearing rock at `depth`, weighted by the mix at
-# `deeper`. When none of those can be found there, the dearest ore that can.
-func _pick_heart_ore(rng: RandomNumberGenerator, depth: float, deeper: float) -> int:
-	var usual := _get_usual_ore_value(depth)
+# `deeper` (and the ores' regions at `point`). When none of those can be found there, the dearest ore that can.
+func _pick_heart_ore(rng: RandomNumberGenerator, depth: float, deeper: float, point: Vector2) -> int:
+	var usual := _get_usual_ore_value(depth, point)
 	var dearer: Array[int] = []
 
 	for ore in CellMaterials.VALUABLE_ORES:
 		if CellMaterials.get_material(ore).value > usual:
 			dearer.append(ore)
 
-	var picked := _pick_ore(rng, dearer, deeper)
+	var picked := _pick_ore(rng, dearer, deeper, point)
 
 	if picked >= 0:
 		return picked
 
 	var best := -1
+	var weights := _get_weights(deeper, point)
 
 	for ore in CellMaterials.VALUABLE_ORES:
-		if _get_base_weight(ore, deeper) <= 0.0:
+		if weights[CellMaterials.ORES.find(ore)] <= 0.0:
 			continue
 
 		if best < 0 or CellMaterials.get_material(ore).value > CellMaterials.get_material(best).value:
@@ -341,13 +343,14 @@ func _pick_heart_ore(rng: RandomNumberGenerator, depth: float, deeper: float) ->
 	return best if best >= 0 else CellMaterials.Id.PLATINUM
 
 
-# The value of one ore cell at this depth, averaged over the ore mix found there.
-func _get_usual_ore_value(depth: float) -> float:
+# The value of one ore cell at this depth and place, averaged over the ore mix found there.
+func _get_usual_ore_value(depth: float, point: Vector2) -> float:
 	var total := 0.0
 	var value := 0.0
+	var weights := _get_weights(depth, point)
 
 	for ore in CellMaterials.VALUABLE_ORES:
-		var weight := _get_base_weight(ore, depth)
+		var weight := weights[CellMaterials.ORES.find(ore)]
 		total += weight
 		value += weight * CellMaterials.get_material(ore).value
 
@@ -386,7 +389,7 @@ func _make_spec(rng: RandomNumberGenerator, position: Vector2, radius: float, id
 	var ratio_factor := belt.settings.get_ore_ratio_factor(depth) if belt != null else 1.0
 
 	if ores.is_empty():
-		spec.ore_type = _pick_ore(rng, CellMaterials.VALUABLE_ORES, depth, radius)
+		spec.ore_type = _pick_ore(rng, CellMaterials.VALUABLE_ORES, depth, position, radius)
 		var chance := profile.lone_valuable_chance * valuable_factor * get_richness_factor(position)
 		valuable = rng.randf() < minf(chance, MAX_VALUABLE_CHANCE)
 
@@ -400,11 +403,11 @@ func _make_spec(rng: RandomNumberGenerator, position: Vector2, radius: float, id
 		if valuable:
 			spec.ore_ratio = rng.randf_range(formation.min_ore_ratio, formation.max_ore_ratio) * ratio_factor
 	else:
-		spec.ore_type = _pick_ore(rng, ores, depth, radius, cluster_t)
+		spec.ore_type = _pick_ore(rng, ores, depth, position, radius, cluster_t)
 
 		# The formation's ores were picked at its centre: a rock a bit shallower may find none of them.
 		if spec.ore_type < 0:
-			spec.ore_type = _pick_ore(rng, CellMaterials.VALUABLE_ORES, depth, radius)
+			spec.ore_type = _pick_ore(rng, CellMaterials.VALUABLE_ORES, depth, position, radius)
 
 		valuable = rng.randf() < minf(formation.valuable_chance * valuable_factor, MAX_VALUABLE_CHANCE)
 
@@ -490,9 +493,9 @@ func _roll_pebble_ore(spec: Spec, depth: float) -> int:
 	return pebble_rng.randi_range(1, 3)
 
 
-# The formation's shared ores: distinct, the common ones (at this depth) more likely. Empty if it
-# has none. Fewer than asked when too few ores can be found at this depth.
-func _pick_ores(formation: AsteroidFormation, rng: RandomNumberGenerator, depth: float) -> Array[int]:
+# The formation's shared ores: distinct, the common ones (at this depth and place) more likely. Empty
+# if it has none. Fewer than asked when too few ores can be found here.
+func _pick_ores(formation: AsteroidFormation, rng: RandomNumberGenerator, depth: float, center: Vector2) -> Array[int]:
 	var picked: Array[int] = []
 
 	if not formation.has_shared_ores():
@@ -502,13 +505,13 @@ func _pick_ores(formation: AsteroidFormation, rng: RandomNumberGenerator, depth:
 	var count := mini(rng.randi_range(formation.min_ore_types, formation.max_ore_types), left.size())
 
 	for i in count:
-		var ore := _pick_ore(rng, left, depth)
+		var ore := _pick_ore(rng, left, depth, center)
 
 		# Affinity: the second ore is often the first one's partner, when it can be found at this depth.
 		if i == 1:
 			var partner := OreTraits.get_partner(picked[0])
 
-			if left.has(partner) and _get_base_weight(partner, depth) > 0.0 and rng.randf() < OreTraits.PARTNER_CHANCE:
+			if left.has(partner) and _get_weights(depth, center)[CellMaterials.ORES.find(partner)] > 0.0 and rng.randf() < OreTraits.PARTNER_CHANCE:
 				ore = partner
 
 		if ore < 0:
@@ -520,14 +523,16 @@ func _pick_ores(formation: AsteroidFormation, rng: RandomNumberGenerator, depth:
 	return picked
 
 
-# One of these ores, weighted for this depth (the materials' spawn weights without a belt), and for
-# the rock's size and place in its cluster (OreTraits) when given. -1 if none of them can be found here.
-func _pick_ore(rng: RandomNumberGenerator, ores: Array[int], depth: float, radius: float = -1.0, cluster_t: float = -1.0) -> int:
+# One of these ores, weighted for this depth and the ores' regions at `point` (the materials' spawn
+# weights without a belt), and for the rock's size and place in its cluster (OreTraits) when given.
+# -1 if none of them can be found here.
+func _pick_ore(rng: RandomNumberGenerator, ores: Array[int], depth: float, point: Vector2, radius: float = -1.0, cluster_t: float = -1.0) -> int:
+	var base := _get_weights(depth, point)
 	var weights := PackedFloat32Array()
 	var total := 0.0
 
 	for ore in ores:
-		var weight := _get_base_weight(ore, depth)
+		var weight := base[CellMaterials.ORES.find(ore)]
 
 		if radius >= 0.0:
 			weight *= OreTraits.get_weight_factor(ore, radius, cluster_t)
@@ -542,12 +547,18 @@ func _pick_ore(rng: RandomNumberGenerator, ores: Array[int], depth: float, radiu
 	return ores[rng.rand_weighted(weights)]
 
 
-# How often an ore comes up at this depth, before its traits.
-func _get_base_weight(ore: int, depth: float) -> float:
-	if belt == null:
-		return CellMaterials.get_material(ore).spawn_weight
+# How often each ore comes up at this depth and point of the field, before its traits, in
+# CellMaterials.ORES order. Without a belt: the materials' spawn weights.
+func _get_weights(depth: float, point: Vector2) -> PackedFloat32Array:
+	if belt != null:
+		return belt.get_ore_weights(depth, point)
 
-	return belt.settings.get_ore_weights(depth)[CellMaterials.ORES.find(ore)]
+	var weights := PackedFloat32Array()
+
+	for ore in CellMaterials.ORES:
+		weights.append(CellMaterials.get_material(ore).spawn_weight)
+
+	return weights
 
 
 # The depth (km) of a point of the field. 0 without a belt.

@@ -128,6 +128,33 @@ func get_look_image() -> Image:
 	return _look_image
 
 
+func get_seed() -> int:
+	return _seed
+
+
+func get_cells_data() -> PackedByteArray:
+	return _cells_data
+
+
+# A copy of the images and the cells bytes, for a worker thread (RockSplitJob): the rock goes on
+# changing its own meanwhile. No textures: nothing done to the copy reaches the GPU.
+func copy_for_thread() -> AsteroidLook:
+	var copy := AsteroidLook.new([grid_origin + Vector2i.ONE], _seed)
+	copy.wreck = wreck
+	copy.grid_origin = grid_origin
+	copy.grid_size = grid_size
+	copy._look_image = _look_image.duplicate()
+	copy._shine_image = _shine_image.duplicate()
+	copy._cells_data = _cells_data.duplicate()
+	return copy
+
+
+# Takes cells bytes worked out on a copy (RockSplitJob). Same grid as this look.
+func set_cells_data(data: PackedByteArray) -> void:
+	_cells_data = data
+	_push_cells()
+
+
 # Where to draw the texture, in the body's space.
 func get_draw_rect(cell_size: float) -> Rect2:
 	return Rect2(Vector2(grid_origin) * cell_size, Vector2(grid_size) * cell_size)

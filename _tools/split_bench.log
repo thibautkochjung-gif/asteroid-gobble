@@ -1,0 +1,13 @@
+hit parts r150: cells.duplicate 13.7 ms (71115)
+hit parts r150: band.duplicate 1.1 ms (5111)
+hit parts r150: look copy_for_thread 0.1 ms
+hit parts r150: erase cut + starts 3.9 ms (740 cut, 1361 starts)
+lance r40 (4833 cells): hit 17.5 ms, worst frame after it 48.1 ms, pieces parted after 2 frames, 11 bodies
+charges r40 (5072 cells): hit 10.1 ms, worst frame after it 21.4 ms, pieces parted after 5 frames, 2 bodies
+lance r90 (25425 cells): hit 34.4 ms, worst frame after it 24.2 ms, pieces parted after 15 frames, 12 bodies
+charges r90 (25747 cells): hit 20.3 ms, worst frame after it 33.2 ms, pieces parted after 14 frames, 3 bodies
+lance r150 (70731 cells): hit 57.3 ms, worst frame after it 33.2 ms, pieces parted after 36 frames, 10 bodies
+charges r150 (71115 cells): hit 34.2 ms, worst frame after it 33.2 ms, pieces parted after 39 frames, 5 bodies
+compare r40: 16 pieces in frame, 16 on thread, 0 mismatches
+compare r90: 15 pieces in frame, 15 on thread, 0 mismatches
+compare r90 with late cuts: 17 pieces in frame, 17 on thread, 0 mismatches

@@ -53,8 +53,10 @@ func _test_rock(weapon: BreachingLance, radius: int) -> void:
 	var lance := LanceRound.new()
 	lance.weapon = weapon
 	add_child(lance)
-	lance._detonate(rock, center)
-	lance.queue_free()
+	lance._detonate(rock, center) # The round frees itself once it has pushed the pieces (a big rock's come a few frames later)
+
+	while is_instance_valid(lance):
+		await get_tree().physics_frame
 
 	for _i in 3:
 		await get_tree().physics_frame

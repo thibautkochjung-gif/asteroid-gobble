@@ -25,7 +25,9 @@ func _process(_delta: float) -> void:
 		return
 
 	var screen_size := get_viewport().get_visible_rect().size
-	var layer_scale := get_depth_scale(camera.zoom.x)
+	# The camera's zoom makes up for the UI size (ShipCamera): the depth is read from the world's zoom,
+	# and the layer drawn smaller by as much as the window scales it up.
+	var layer_scale := get_depth_scale(camera.zoom.x * Settings.ui_scale) / Settings.ui_scale
 	var scroll := get_sky_camera_position(camera) * scroll_scale
 	transform = Transform2D(0.0, Vector2(layer_scale, layer_scale), 0.0, screen_size / 2.0 - scroll * layer_scale)
 

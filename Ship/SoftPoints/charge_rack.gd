@@ -57,6 +57,7 @@ const BLAST_STREAMS: Array[AudioStream] = [
 const SIGNAL_VOLUME_DB: float = -10.0
 const BLAST_VOLUME_DB: float = 0.0
 const SIGNAL_DELAY: float = 0.24 # s from the hold to the blast: the length of the beep
+const REPORT_WAIT_LIMIT: float = 5.0 # s. Reports a detonation after this even if a rock's pieces never came (the rock went away)
 
 var _next_order: int = 0
 var _signal_sound: SfxShot
@@ -142,9 +143,11 @@ func detonate() -> void:
 		launched.erase(charge)
 		charge.queue_free()
 
-	var pieces: Array[RigidBody2D] = []
-	var split_count := 0
-	var lone_count := 0
+	var cut_rocks: Array[RigidBody2D] = [] # The blast doesn't push them: their pieces part along the cut (_part)
+	# Pieces of a big rock come a few frames later (Asteroid.split_along): the detonation is reported
+	# once every rock has answered. "waiting" starts at 1 for the loop below, so a rock that answers
+	# at once can't report too early.
+	var tally := { "planted": planted.size(), "split": 0, "lone": 0, "waiting": 1, "reported": false }
 
 	for rock in by_rock:
 		var points := by_rock[rock]
@@ -156,26 +159,41 @@ func detonate() -> void:
 			continue
 
 		if points.size() < 2:
-			lone_count += 1
+			tally["lone"] += 1
 			continue
 
-		var rock_pieces := _split_rock(rock, points)
+		cut_rocks.append(rock)
+		tally["waiting"] += 1
+		_split_rock(rock, points, tally)
 
-		if rock_pieces.size() > 1:
-			split_count += 1
-
-		pieces.append_array(rock_pieces)
-
-	_push_bodies.call_deferred(blast_points, pieces)
+	_push_bodies.call_deferred(blast_points, cut_rocks)
 	SfxOutside.play_at(world, middle, BLAST_STREAMS, BLAST_VOLUME_DB)
 	Fx.shake(minf(shake_base + shake_per_charge * planted.size(), max_shake))
+	get_tree().create_timer(REPORT_WAIT_LIMIT).timeout.connect(_report.bind(tally))
+	_count_answer(tally)
+
+
+# One rock answered (or the loop is done). The last answer reports.
+func _count_answer(tally: Dictionary) -> void:
+	tally["waiting"] -= 1
+
+	if tally["waiting"] <= 0:
+		_report(tally)
+
+
+func _report(tally: Dictionary) -> void:
+	if tally["reported"]:
+		return
+
+	tally["reported"] = true
+	var split_count: int = tally["split"]
 
 	if split_count > 0:
-		say("Charges: %d detonated, %d rock%s split" % [planted.size(), split_count, "" if split_count == 1 else "s"])
-	elif lone_count > 0:
+		say("Charges: %d detonated, %d rock%s split" % [tally["planted"], split_count, "" if split_count == 1 else "s"])
+	elif tally["lone"] > 0:
 		say("Charges: a cut needs two charges on the same rock")
 	else:
-		say("Charges: %d detonated, rock not cut through" % planted.size())
+		say("Charges: %d detonated, rock not cut through" % tally["planted"])
 
 	detonated.emit(split_count)
 
@@ -208,30 +226,27 @@ func _get_planted() -> Array[DemolitionCharge]:
 # --- Cutting
 
 
-# Splits the rock along the line through the charge points (see the header). Returns every piece,
-# this rock included, or just the rock if the line didn't cut it through.
-func _split_rock(rock: Asteroid, points: PackedVector2Array) -> Array[RigidBody2D]:
+# Splits the rock along the line through the charge points (see the header). The pieces come now
+# for a small rock, a few frames later for a big one (_on_rock_split).
+func _split_rock(rock: Asteroid, points: PackedVector2Array, tally: Dictionary) -> void:
 	var line := _extend_to_edges(rock, points)
 	var crack := _get_line_cells(rock, _zigzag(rock, line))
-	var old_center := rock.get_global_center()
-	var old_velocity := rock.linear_velocity
-	var old_spin := rock.angular_velocity
-	Fx.spawn_vaporize(RockFracture.get_points(rock, crack), (line[line.size() - 1] - line[0]).orthogonal().normalized(), rock.get_cell_color(rock.get_cell_near(points[0])), old_velocity)
+	Fx.spawn_vaporize(RockFracture.get_points(rock, crack), (line[line.size() - 1] - line[0]).orthogonal().normalized(), rock.get_cell_color(rock.get_cell_near(points[0])), rock.linear_velocity)
+	rock.split_along(crack, _on_rock_split.bind(rock, line, tally))
 
-	var new_pieces := rock.split_along(crack)
-	var pieces: Array[RigidBody2D] = []
 
-	if is_instance_valid(rock) and not rock.cells.is_empty():
-		pieces.append(rock)
+func _on_rock_split(new_pieces: Array[Asteroid], old_center: Vector2, old_velocity: Vector2, old_spin: float, rock: Asteroid, line: PackedVector2Array, tally: Dictionary) -> void:
+	if not new_pieces.is_empty():
+		tally["split"] += 1
+		var pieces: Array[RigidBody2D] = []
 
-	for piece in new_pieces:
-		pieces.append(piece)
+		if is_instance_valid(rock) and not rock.cells.is_empty():
+			pieces.append(rock)
 
-	if new_pieces.is_empty():
-		return pieces
+		pieces.append_array(new_pieces)
+		_part(pieces, line, old_center, old_velocity, old_spin)
 
-	_part(pieces, line, old_center, old_velocity, old_spin)
-	return pieces
+	_count_answer(tally)
 
 
 # The charge points, with the line carried on past the first and the last until it's clear of

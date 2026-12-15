@@ -40,6 +40,8 @@ signal hull_changed
 signal destroyed
 
 const GROUP: StringName = &"ship_damage" # Every ShipDamage in flight: blasts that aren't hits find the ships through it
+const FLING_JUMP: float = 3000.0 # px/s gained or lost in one step. Past this, a physics blow-up (see _undo_fling)
+const FLING_SPIN_JUMP: float = 60.0 # rad/s, same for the spin
 
 @export var ship: RigidBody2D
 @export var lethal_speed: float = 566.0 # px/s. One head-on hit at this speed destroys the hull. Hull points grow with its square (was 400, before that 283: each x1.41 halves hull damage)
@@ -99,8 +101,46 @@ func _physics_process(delta: float) -> void:
 	if state == null:
 		return
 
+	if _undo_fling(state):
+		return # Not an impact, and the velocities recorded before the jump are the ones to keep
+
 	_detect_impacts(state)
 	_record_velocities(state)
+
+
+# Physics blow-up guard (12 Dec 2026). Twice the solver threw the ship tens of millions of px in a
+# few seconds, out past the camera's limits, with no tool out. Nothing in the game changes the
+# ship's speed by more than ~1 000 px/s in one step (a lethal hit is 566 px/s, blasts are capped
+# under 100), so a bigger jump is a glitch: the ship gets its velocity from before the step back.
+# Logs what it was touching, the contacts of the step that threw it, to find the cause.
+# Returns true if it undid a jump.
+func _undo_fling(state: PhysicsDirectBodyState2D) -> bool:
+	if ship.freeze:
+		return false
+
+	var jump := (state.linear_velocity - _ship_velocity).length()
+	var spin_jump := absf(state.angular_velocity - _ship_spin)
+
+	if jump < FLING_JUMP and spin_jump < FLING_SPIN_JUMP:
+		return false
+
+	var contacts: PackedStringArray = []
+
+	for i in state.get_contact_count():
+		var collider_object := state.get_contact_collider_object(i)
+		var collider := collider_object as Node if is_instance_valid(collider_object) else null
+		var shape_owner := _get_contact_owner(state, i) as Node
+		var collider_name := str(collider.get_path()) if collider != null else "freed"
+		var owner_name := str(shape_owner.name) if shape_owner != null else "none"
+		var frozen := str(collider.get("freeze")) if collider != null else "?"
+		contacts.append("%s (freeze %s) on %s, its velocity %s" % [collider_name, frozen, owner_name, state.get_contact_collider_velocity_at_position(i)])
+
+	push_warning("Ship flung, undone: velocity %s (spin %.1f), was %s (spin %.1f), at %s. Contacts: %s" % [
+		state.linear_velocity, state.angular_velocity, _ship_velocity, _ship_spin, state.transform.origin, ", ".join(contacts) if not contacts.is_empty() else "none"])
+
+	ship.linear_velocity = _ship_velocity
+	ship.angular_velocity = _ship_spin
+	return true
 
 
 func get_hull_ratio() -> float:

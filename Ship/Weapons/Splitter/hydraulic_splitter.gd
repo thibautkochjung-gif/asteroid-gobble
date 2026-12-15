@@ -203,9 +203,7 @@ func _split(rock: Asteroid, start: Vector2i, forward: Vector2) -> void:
 	var crack := RockFracture.trace(rock, start, direction, _rng)
 	var points := RockFracture.get_points(rock, crack)
 	var dust_color := rock.get_cell_color(start)
-	var old_center := rock.get_global_center()
 	var old_velocity := rock.linear_velocity
-	var old_spin := rock.angular_velocity
 
 	progress = 0.0
 	progress_rock = null
@@ -213,22 +211,29 @@ func _split(rock: Asteroid, start: Vector2i, forward: Vector2) -> void:
 	_cooldown = cooldown_time
 	_set_driving(false)
 
-	var pieces := rock.split_along(crack)
 	Fx.spawn_vaporize(points, forward.orthogonal(), dust_color, old_velocity)
 	Fx.shake(0.35)
+	rock.split_along(crack, _on_split.bind(rock, forward.orthogonal(), _contact_point))
 
-	if pieces.is_empty():
+
+# The pieces come now for a small rock, a few frames later for a big one (Asteroid.split_along).
+func _on_split(new_pieces: Array[Asteroid], old_center: Vector2, old_velocity: Vector2, old_spin: float, rock: Asteroid, across: Vector2, contact: Vector2) -> void:
+	if new_pieces.is_empty():
 		message.emit("cracked, not split") # A thin bridge left somewhere: the next push finishes it
 		return
 
-	pieces.append(rock)
-	_push_apart(pieces, forward.orthogonal(), old_center, old_velocity, old_spin)
+	var pieces: Array[Asteroid] = new_pieces.duplicate()
+
+	if is_instance_valid(rock):
+		pieces.append(rock)
+
+	_push_apart(pieces, across, contact, old_center, old_velocity, old_spin)
 	message.emit("rock split")
 
 
 # Each piece keeps the motion it had as part of the rock, plus a push away from the crack line.
 # Lighter pieces move more, so the pair's momentum doesn't change.
-func _push_apart(pieces: Array[Asteroid], across: Vector2, old_center: Vector2, old_velocity: Vector2, old_spin: float) -> void:
+func _push_apart(pieces: Array[Asteroid], across: Vector2, contact: Vector2, old_center: Vector2, old_velocity: Vector2, old_spin: float) -> void:
 	var total_mass := 0.0
 
 	for piece in pieces:
@@ -241,7 +246,7 @@ func _push_apart(pieces: Array[Asteroid], across: Vector2, old_center: Vector2, 
 		var center := piece.get_global_center()
 		var offset := center - old_center
 		var carried := old_velocity + Vector2(-old_spin * offset.y, old_spin * offset.x)
-		var side := signf((center - _contact_point).dot(across))
+		var side := signf((center - contact).dot(across))
 		var piece_mass := piece.cells.size() * piece.mass_per_cell
 		var share := 1.0 - piece_mass / total_mass if total_mass > 0.0 else 0.5
 		piece.linear_velocity = carried + across * side * separation_speed * share

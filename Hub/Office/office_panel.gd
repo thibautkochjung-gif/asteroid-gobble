@@ -20,7 +20,7 @@ const CHART_TEXTS: Array[String] = [
 	"The belt's value in broad bands, shifted up to 8 km off. Comes with the office.",
 	"Sharper bands, off by 3 km at most.",
 	"Fine contours, right where the value is.",
-	"Adds which ores turn up at each depth, along the top of the map.",
+	"Adds a filter that maps each ore on its own, so you can see where its regions are.",
 ]
 const TIER_TEXTS: Array[String] = [
 	"",

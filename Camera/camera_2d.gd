@@ -52,10 +52,12 @@ var ambient_trauma := 0.0 # Steady shake floor, doesn't decay. Set every frame b
 var look_offset := Vector2.ZERO # World px
 var mouse_look_enabled := true # False: the view stays centred on the ship (the dev menu's clean view)
 var speed_zoom_factor := 1.0 # Multiplies target_zoom. 1 at rest, 1 - max_speed_zoom_out at full speed
+var _is_lost := false # Debug: true while the view has lost the ship (logged once per incident, see _check_lost)
 
 
 func _ready() -> void:
 	noise.frequency = noise_frequency
+	zoom /= Settings.ui_scale # Starts at the right size rather than easing into it
 	Fx.screenshake_requested.connect(_on_screenshake_requested)
 	Fx.recoil_requested.connect(_on_recoil_requested)
 
@@ -66,6 +68,7 @@ func _process(delta: float) -> void:
 
 	_update_speed_zoom(delta)
 	var final_zoom := maxf(target_zoom.x * speed_zoom_factor, min_zoom) # Never wider than the widest manual zoom (the tractor beam's release distance relies on it)
+	final_zoom /= Settings.ui_scale # A bigger UI scales the whole window up: zooming out by as much keeps the world's size
 	zoom = zoom.lerp(Vector2(final_zoom, final_zoom), 1.0 - exp(-zoom_speed * delta))
 
 	_update_look_offset(delta)
@@ -88,6 +91,27 @@ func _process(delta: float) -> void:
 
 	var shake_offset := (Vector2(jitter_x, jitter_y) + kick_offset + recoil_offset) * Settings.screen_shake
 	offset = look_offset + shake_offset
+	_check_lost()
+
+
+# Debug (12 Dec 2026): the view once lost the CDS Bulwark mid-flight, the ship ending up off screen
+# while it still flew. Logs the camera's state once when the ship leaves the view, to find out why.
+func _check_lost() -> void:
+	var ship := get_parent() as Node2D
+
+	if not enabled or ship == null or not ship.is_inside_tree():
+		return
+
+	var view_half := get_viewport().get_visible_rect().size / 2.0 / zoom
+	var gap := get_screen_center_position() - ship.global_position
+	var current := get_viewport().get_camera_2d()
+	var lost := absf(gap.x) > view_half.x or absf(gap.y) > view_half.y or current != self
+
+	if lost and not _is_lost:
+		push_warning("ShipCamera lost the ship: current camera %s, top_level %s, position %s, offset %s (look %s, kick %s, recoil %s), zoom %s, gap %s, ship at %s, ship freeze %s" % [
+			str(current.get_path()) if current != null else "none", top_level, position, offset, look_offset, kick_offset, recoil_offset, zoom, gap, ship.global_position, ship.get("freeze")])
+
+	_is_lost = lost
 
 
 func _update_speed_zoom(delta: float) -> void:
@@ -132,6 +156,12 @@ func _on_screenshake_requested(amount: float, direction: Vector2) -> void:
 
 func _on_recoil_requested(amount: float, direction: Vector2) -> void:
 	recoil_velocity += direction * (max_jitter_offset * kick_relative_force) * amount * recoil_strength
+
+
+# The camera's widest zoom, as set on the camera (the UI size included): what the view can show
+# at most is the viewport's visible rect / this.
+func get_widest_zoom() -> float:
+	return min_zoom / Settings.ui_scale
 
 
 func set_ambient_trauma(amount: float) -> void:

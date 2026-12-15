@@ -23,7 +23,7 @@ extends Node2D
 # tick lands on the blast whatever fuse_time is. A dud stops it, since the fuse player is a child
 # of the lance. Only the player's ship carries lances, so the cockpit sound is always theirs.
 
-enum State { FLYING, ARMED }
+enum State { FLYING, ARMED, SPENT } # SPENT: blown, out of sight, waiting for the rock's pieces (Asteroid.split_along)
 
 const TEXEL: float = 2.0
 const REFERENCE_PIECE_CELLS: float = 300.0 # A shell piece this big (or smaller) gets blast_speed. Bigger ones less
@@ -47,6 +47,7 @@ const FUSE_SOUND_LENGTH: float = 1.5 # s from the file's first tick to the blast
 const HIT_VOLUME_DB: float = -6.0
 const BLAST_VOLUME_DB: float = 0.0 # Raised on request: the blast is the lance's payoff
 const FUSE_VOLUME_DB: float = -10.0
+const SPLIT_WAIT_LIMIT: float = 5.0 # s. A spent round frees itself after this even if the pieces never came (the rock went away)
 
 var weapon: BreachingLance
 var velocity: Vector2 = Vector2.ZERO
@@ -141,7 +142,6 @@ func _tick_fuse(delta: float) -> void:
 
 	if _fuse_left <= 0.0:
 		_detonate(anchor.get_asteroid(), anchor.cell)
-		queue_free()
 
 
 # Starts the ticking when FUSE_SOUND_LENGTH is left (later than the hit if the fuse is longer),
@@ -154,8 +154,11 @@ func _update_fuse_sound() -> void:
 	_fuse_sound.play(maxf(FUSE_SOUND_LENGTH - _fuse_left, 0.0))
 
 
+# The blast shows and sounds now. The pieces part now for a small rock, a few frames later for a big
+# one (Asteroid.split_along): the round waits for them out of sight, then pushes them and goes.
 func _detonate(rock: Asteroid, center: Vector2i) -> void:
 	if rock == null or not rock.cells.has(center):
+		queue_free()
 		return
 
 	var blast_at := rock.get_cell_global_position(center)
@@ -186,18 +189,34 @@ func _detonate(rock: Asteroid, center: Vector2i) -> void:
 	var dust_color := rock.get_cell_color(center)
 	var old_center := rock.get_global_center()
 	var old_velocity := rock.linear_velocity
-	var old_spin := rock.angular_velocity
 	var out_of_rock := (blast_at - old_center).normalized() if blast_at != old_center else Vector2.RIGHT
-
-	var pieces := rock.split_along(cut)
-
-	if is_instance_valid(rock) and not rock.cells.is_empty():
-		pieces.append(rock)
 
 	Fx.spawn_explosion(blast_at, out_of_rock, dust_color, old_velocity)
 	SfxOutside.play_at(get_parent(), blast_at, BLAST_STREAMS, BLAST_VOLUME_DB)
 	Fx.spawn_vaporize(dust, out_of_rock, dust_color, old_velocity)
 	Fx.shake(weapon.blast_shake)
+
+	state = State.SPENT
+	hide()
+	get_tree().create_timer(SPLIT_WAIT_LIMIT).timeout.connect(queue_free)
+	rock.split_along(cut, _push_pieces.bind(rock, rock.to_local(blast_at), zone))
+
+
+# Shell pieces fly off the blast, fragments of the shatter zone drift off slower. Then the round is done.
+func _push_pieces(new_pieces: Array[Asteroid], old_center: Vector2, old_velocity: Vector2, old_spin: float, rock: Asteroid, blast_local: Vector2, zone: Dictionary[Vector2i, int]) -> void:
+	queue_free()
+
+	if not is_instance_valid(weapon):
+		return
+
+	var pieces: Array[Asteroid] = new_pieces.duplicate()
+	var blast_at := old_center
+
+	if is_instance_valid(rock):
+		blast_at = rock.to_global(blast_local)
+
+		if not rock.cells.is_empty():
+			pieces.append(rock)
 
 	for piece in pieces:
 		if piece.freeze:

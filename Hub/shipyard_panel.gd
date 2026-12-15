@@ -5,6 +5,8 @@ extends HubPanel
 # Left: the hulls for sale. Each is shown as it's delivered, with its rooms but no hardpoints or
 # soft points (that's the mechanic's job). Right: your ships.
 # Switching ships asks whether the hardpoints and soft points come along (GameState.switch_ship).
+# Selling a ship (not the one flown) shows what the price is made of first (GameState.sell_ship).
+# Buying one opens NewShipDialog, which offers to fly it right away.
 
 const SHIP_LIST_HEIGHT: float = 380.0
 
@@ -17,6 +19,8 @@ var _buy: Button
 var _ships: VBoxContainer
 var _selected_hull: int = 0
 var _pending_switch: int = -1 # Ship waiting for the "bring the modules?" answer
+var _pending_sale: int = -1 # Ship waiting for the "sell it?" answer
+var _new_ship_dialog: NewShipDialog
 
 
 func _init() -> void:
@@ -145,10 +149,43 @@ func _refresh_ships() -> void:
 			_add_answer(answers, "Cancel", func() -> void:
 				_pending_switch = -1
 				refresh())
+		elif i == _pending_sale:
+			_add_sale_question(row, i)
 		else:
-			_add_answer(row, "Fly this one", func() -> void:
+			var actions := HBoxContainer.new()
+			actions.add_theme_constant_override(&"separation", 6)
+			row.add_child(actions)
+			_add_answer(actions, "Fly this one", func() -> void:
 				_pending_switch = i
+				_pending_sale = -1
 				refresh())
+			_add_answer(actions, "Sell · %s" % HubStyle.format_credits(GameState.get_ship_sell_price(i)), func() -> void:
+				_pending_sale = i
+				_pending_switch = -1
+				refresh())
+
+
+# What the price is made of, then the answers. The ship's modules are sold with it.
+func _add_sale_question(row: VBoxContainer, index: int) -> void:
+	var parts := GameState.get_ship_sell_breakdown(index)
+	var price := GameState.get_ship_sell_price(index)
+	var lines := "Hull %s" % HubStyle.format_credits(int(parts.hull))
+
+	if int(parts.modules) > 0:
+		lines += " + modules %s" % HubStyle.format_credits(int(parts.modules))
+
+	if int(parts.repairs) > 0:
+		lines += " - repairs %s" % HubStyle.format_credits(int(parts.repairs))
+
+	row.add_child(_wrapped(HubStyle.label(lines, HubStyle.SMALL_SIZE, HubStyle.MUTED)))
+	row.add_child(_wrapped(HubStyle.label("Sell it for %s? Its modules go with it." % HubStyle.format_credits(price), HubStyle.SMALL_SIZE, HubStyle.TEXT)))
+	var answers := HBoxContainer.new()
+	answers.add_theme_constant_override(&"separation", 6)
+	row.add_child(answers)
+	_add_answer(answers, "Sell", func() -> void: _sell(index))
+	_add_answer(answers, "Cancel", func() -> void:
+		_pending_sale = -1
+		refresh())
 
 
 # Labels in the ship list wrap, so a long hull name can't push the panel wider.
@@ -171,5 +208,20 @@ func _switch(index: int, move_modules: bool) -> void:
 	GameState.switch_ship(index, move_modules)
 
 
+func _sell(index: int) -> void:
+	_pending_sale = -1
+	_pending_switch = -1
+	GameState.sell_ship(index)
+
+
 func _on_buy() -> void:
-	GameState.buy_hull(_hulls[_selected_hull].id)
+	if _new_ship_dialog != null or not GameState.buy_hull(_hulls[_selected_hull].id):
+		return
+
+	_pending_switch = -1
+	_pending_sale = -1
+	var dialog := NewShipDialog.new()
+	dialog.setup(GameState.ships.size() - 1)
+	dialog.finished.connect(func() -> void: _new_ship_dialog = null)
+	_new_ship_dialog = dialog
+	add_child(dialog)

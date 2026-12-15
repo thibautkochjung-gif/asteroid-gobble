@@ -268,7 +268,7 @@ func _queue_fit() -> void:
 func _fit_panel() -> void:
 	_fit_pending = false
 	var view := get_viewport().get_visible_rect().size
-	var stage_scale := HubStyle.get_stage_scale(view)
+	var stage_scale := HubStyle.get_stage_scale(view) * Settings.ui_scale
 	_panel.reset_size()
 	var shown := UiFit.shrink_to_fit(_panel, view, stage_scale)
 	_panel.position = ((view - shown) * 0.5).round()

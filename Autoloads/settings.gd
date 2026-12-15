@@ -3,6 +3,11 @@ extends Node
 # The player's settings: sound, display, accessibility and key bindings (Keybinds). Saved in the
 # same file as PlayerSettings (user://settings.cfg), apart from the save game, so a new game keeps them.
 # The pause menu changes them with set_setting() and set_binding(). Each change is saved at once.
+# UI size (ui_scale) is the root window's content_scale_factor: the field's HUD and prompts grow
+# with it on their own. Everything that fits itself to the screen (the station's stage, the pause
+# menu, the main menu) multiplies its own scale by it, and ShipCamera divides its zoom by it so the
+# world keeps its size. On the first launch it's picked from the screen (detect_ui_scale()) and the
+# window opens maximized, at the screen's resolution.
 # Gameplay reads them where they apply: the camera (screen_shake, camera_lean), SpeedFx
 # (speed_effects, reduce_flashing), the cockpit (screen_shake, reduce_flashing), the fuel alert
 # (reduce_flashing) and the trajectory computer (get_base_time_scale()).
@@ -21,6 +26,13 @@ const KEYBINDS_SECTION: String = "keybinds"
 const FILTER_LAYER: int = 128 # Above every other layer
 const COLOR_FILTER_SHADER: Shader = preload("res://UI/Pause/color_filter.gdshader")
 const SILENT: float = 0.001 # Linear volume at or below which a bus is muted
+const UI_SCALE_MIN: float = 0.75
+const UI_SCALE_MAX: float = 1.5
+const UI_SCALE_STEP: float = 0.05
+# Auto UI size: screens shorter than this (inches, as Windows reports them, its display scaling
+# included) get a bigger UI, up to AUTO_UI_SCALE_MAX. A desktop monitor stays at 100%.
+const AUTO_UI_REFERENCE_HEIGHT: float = 9.0
+const AUTO_UI_SCALE_MAX: float = 1.3
 
 # Each saved setting: [file section, default].
 const DEFAULTS := {
@@ -29,6 +41,7 @@ const DEFAULTS := {
 	&"sfx_volume": ["audio", 0.8],
 	&"window_mode": ["display", WindowMode.WINDOWED],
 	&"vsync": ["display", true],
+	&"ui_scale": ["display", 1.0],
 	&"screen_shake": ["accessibility", 1.0],
 	&"speed_effects": ["accessibility", 1.0],
 	&"camera_lean": ["accessibility", true],
@@ -44,6 +57,7 @@ var music_volume: float = 0.8
 var sfx_volume: float = 0.8
 var window_mode: WindowMode = WindowMode.WINDOWED
 var vsync: bool = true
+var ui_scale: float = 1.0 # Size of the menus and HUD. 1 = as designed
 var screen_shake: float = 1.0 # 0-1. Scales camera and cockpit shake
 var speed_effects: float = 1.0 # 0-1. Scales SpeedFx's look (not its overspeed alert)
 var camera_lean: bool = true # The view leans toward the mouse
@@ -64,12 +78,19 @@ func _ready() -> void:
 	_build_filter()
 	var saved := _load()
 
+	if not saved.has(&"ui_scale"):
+		ui_scale = detect_ui_scale()
+
 	for key in DEFAULTS:
-		# The window is left as the engine opened it unless the player chose otherwise
-		if DEFAULTS[key][0] == "display" and not saved.has(key):
+		# V-Sync is left as the engine set it unless the player chose otherwise
+		if key == &"vsync" and not saved.has(key):
 			continue
 
 		_apply(key)
+
+	# First launch: the UI size picked for this screen is kept from now on
+	if not saved.has(&"ui_scale"):
+		save()
 
 	get_tree().scene_changed.connect(_apply_time_scale)
 
@@ -98,6 +119,22 @@ func reset_bindings() -> void:
 # relative to this and comes back to it.
 func get_base_time_scale() -> float:
 	return game_speed if is_in_field() else 1.0
+
+
+# The UI size that suits the main screen: 100% on a desktop monitor, up to AUTO_UI_SCALE_MAX on a
+# small one (laptop, handheld). The window already fills the screen, at any resolution (the
+# "canvas_items" stretch), so only the screen's physical height matters here.
+func detect_ui_scale() -> float:
+	var screen := DisplayServer.window_get_current_screen()
+	var dpi := DisplayServer.screen_get_dpi(screen)
+	var height_px := DisplayServer.screen_get_size(screen).y
+
+	if dpi <= 0 or height_px <= 0:
+		return 1.0
+
+	var height_inches := float(height_px) / dpi
+	var wanted := AUTO_UI_REFERENCE_HEIGHT / height_inches
+	return snappedf(clampf(wanted, 1.0, AUTO_UI_SCALE_MAX), UI_SCALE_STEP)
 
 
 func is_in_field() -> bool:
@@ -155,6 +192,9 @@ func _apply(key: StringName) -> void:
 			_apply_volume(BUSES[key], get(key))
 		&"window_mode":
 			_apply_window_mode()
+		&"ui_scale":
+			ui_scale = clampf(ui_scale, UI_SCALE_MIN, UI_SCALE_MAX)
+			get_tree().root.content_scale_factor = ui_scale
 		&"vsync":
 			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 		&"color_filter":
@@ -174,10 +214,15 @@ func _apply_volume(bus_name: StringName, volume: float) -> void:
 	AudioServer.set_bus_mute(index, volume <= SILENT)
 
 
+# Windowed opens maximized: the window fills the screen at its resolution, and the player can still
+# make it smaller. A game run inside the editor's Game tab keeps the editor's size.
 func _apply_window_mode() -> void:
+	if Engine.is_embedded_in_editor():
+		return
+
 	match window_mode:
 		WindowMode.WINDOWED:
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
 		WindowMode.FULLSCREEN:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 		WindowMode.EXCLUSIVE:

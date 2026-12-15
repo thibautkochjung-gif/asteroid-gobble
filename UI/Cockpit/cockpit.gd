@@ -365,18 +365,9 @@ func _get_spin_arrow() -> String:
 	return ""
 
 
-# How full the fullest store is: ore bins or ingot holds, whichever is closer to full. That's
-# the one that stops the work when it fills (the grinder or the smelter waits).
+# How full the fullest store is (ShipRooms.get_cargo_ratio).
 func _get_cargo_ratio() -> float:
-	var ratio := 0.0
-
-	if rooms.get_ore_bin_capacity() > 0:
-		ratio = float(rooms.get_ore_bin_cells()) / rooms.get_ore_bin_capacity()
-
-	if rooms.get_ingot_capacity() > 0.0:
-		ratio = maxf(ratio, rooms.get_ingot_units() / rooms.get_ingot_capacity())
-
-	return clampf(ratio, 0.0, 1.0)
+	return rooms.get_cargo_ratio()
 
 
 ## All the fuel aboard, drop tanks included.

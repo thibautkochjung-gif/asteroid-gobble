@@ -217,10 +217,16 @@ shader_parameter/distortion = 0.5
 points = PackedVector2Array(-124, -30, -116, -34, 60, -34, 60, 34, -116, 34, -124, 30)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_left_nose"]
-points = PackedVector2Array(60, -34, 74, -26, 96, -20, 96, -16, 60, -16)
+points = PackedVector2Array(60, -34, 74, -26, 74, -16, 60, -16)
+
+[sub_resource type="ConvexPolygonShape2D" id="Shape_left_nose_tip"]
+points = PackedVector2Array(74, -26, 96, -20, 96, -16, 74, -16)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_right_nose"]
-points = PackedVector2Array(60, 34, 74, 26, 96, 20, 96, 16, 60, 16)
+points = PackedVector2Array(60, 34, 74, 26, 74, 16, 60, 16)
+
+[sub_resource type="ConvexPolygonShape2D" id="Shape_right_nose_tip"]
+points = PackedVector2Array(74, 26, 96, 20, 96, 16, 74, 16)
 
 [sub_resource type="ConvexPolygonShape2D" id="Shape_left_pod"]
 points = PackedVector2Array(-172, -42, 34, -42, 50, -50, 50, -66, 40, -72, -166, -72)
@@ -386,8 +392,14 @@ shape = SubResource("Shape_core")
 [node name="LeftNoseCollision" type="CollisionShape2D" parent="."]
 shape = SubResource("Shape_left_nose")
 
+[node name="LeftNoseTipCollision" type="CollisionShape2D" parent="."]
+shape = SubResource("Shape_left_nose_tip")
+
 [node name="RightNoseCollision" type="CollisionShape2D" parent="."]
 shape = SubResource("Shape_right_nose")
+
+[node name="RightNoseTipCollision" type="CollisionShape2D" parent="."]
+shape = SubResource("Shape_right_nose_tip")
 
 [node name="LeftPodCollision" type="CollisionShape2D" parent="."]
 shape = SubResource("Shape_left_pod")

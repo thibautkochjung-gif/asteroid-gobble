@@ -88,10 +88,10 @@ func get_receding_speed(point: Vector2) -> float:
 func get_zoomed_out_width() -> float:
 	var view := ship.get_viewport().get_visible_rect().size
 	var camera := ship.get_viewport().get_camera_2d()
-	var widest := 0.3
+	var widest := 0.3 / Settings.ui_scale
 
-	if camera != null and "min_zoom" in camera:
-		widest = camera.get("min_zoom")
+	if camera != null and camera.has_method(&"get_widest_zoom"):
+		widest = camera.call(&"get_widest_zoom")
 
 	return view.x / maxf(widest, 0.05)
 

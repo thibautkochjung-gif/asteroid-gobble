@@ -1,10 +1,13 @@
 extends RefCounted
 
-# Developer menu: the pause menu's DEV page, in the field. Swaps any module in flight (rooms,
-# hardpoints, soft points, computer, thrusters), refuels, repairs, fills the ore bins and empties the cargo,
-# and turns on the clean view (no HUD, no mouse look: clean_view.gd) for screenshots.
-# Swaps only last for this sortie: the saved loadout isn't touched, so docking brings back the
-# ship's real fit.
+# Developer menu: the pause menu's DEV page, in the field and at the station. Swaps any module in
+# flight (rooms, hardpoints, soft points, computer, thrusters), refuels, repairs, fills the ore bins and
+# empties the cargo, adds credits and any material to the station locker, and turns on the clean view
+# (no HUD, no mouse look: clean_view.gd) for screenshots.
+# In the field, changes only last for this sortie: the saved loadout isn't touched, so docking brings
+# back the ship's real fit, and quitting the sortie undoes the rest.
+# At the station (no RunLink), the commands that need the ship in space are greyed out, and every
+# change is saved at once, as the station does after a purchase.
 # Developer tool, never in a release build: it lives in res://_dev/, the pause menu loads it by
 # path and only in debug builds (OS.is_debug_build()), and the Dev tools export plugin
 # (addons/dev_tools_export) leaves the folder out of release exports.
@@ -19,13 +22,27 @@ const ORE_FILL_CELLS: int = 20 # "+20 ore in bins": cells per press
 const PROMO_GIANT_RADIUS: float = 150.0 # Cells. The biggest a field giant gets (belt_default.tres, Giant)
 const PROMO_HEART_CELLS: int = 1000 # Platinum heart, both lumps together. A field giant's tops out at 900 (AsteroidBlueprint.HEART_MAX_ORE_CELLS)
 const PROMO_HEART_LUMPS: int = 2
+const LANCE_WRECK_SEED_TRIES: int = 5000 # Seeds tried per hull for a wreck with a breaching lance
+const LANCE_WRECK_MIN_CONDITION: float = 0.85 # The lance's module condition, at least
+const LANCE_WRECK_RICHNESS: float = 1.0
+const LOCKER_MAX_AMOUNT: int = 100000
+const GEM_STONE_CELLS := Vector2i(3, 12) # Gem cells of each stone added to the specimen locker, rolled in this range
+
+static var _locker_state: Dictionary = { "id": CellMaterials.Id.IRON, "amount": 100 } # The locker row's picks, kept across page rebuilds
 
 
-# Fills `parent`. `refresh` rebuilds the page after a change. Returns the module list's scroll box,
-# so the page can keep its place across rebuilds.
+# Fills `parent`. `run_link`: null at the station. `refresh` rebuilds the page after a change.
+# Returns the module list's scroll box, so the page can keep its place across rebuilds.
 static func build(parent: Container, run_link: RunLink, refresh: Callable) -> ScrollContainer:
-	var ship := run_link.ship_rooms.get_parent()
-	_build_actions(parent, run_link, ship, refresh)
+	var after := refresh
+
+	if run_link == null:
+		after = func() -> void:
+			GameState.save_game() # The station saves after each change
+			refresh.call()
+
+	_build_actions(parent, run_link, after)
+	_build_locker(parent, after)
 
 	var scroll := HubStyle.scroll(LIST_HEIGHT)
 	parent.add_child(scroll)
@@ -34,6 +51,12 @@ static func build(parent: Container, run_link: RunLink, refresh: Callable) -> Sc
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
 
+	if run_link == null:
+		list.add_child(_heading("Modules"))
+		list.add_child(HubStyle.label("Module swaps: in the field only", HubStyle.SMALL_SIZE, HubStyle.DIM))
+		return scroll
+
+	var ship := run_link.ship_rooms.get_parent()
 	_build_rooms(list, run_link.ship_rooms, refresh)
 	_build_hardpoints(list, run_link.hardpoints, refresh)
 	_build_soft_points(list, run_link.get_soft_points(), refresh)
@@ -43,36 +66,42 @@ static func build(parent: Container, run_link: RunLink, refresh: Callable) -> Sc
 	return scroll
 
 
-static func _build_actions(parent: Container, run_link: RunLink, ship: Node, refresh: Callable) -> void:
+# At the station (run_link null), the field's commands are shown greyed out, with no action.
+static func _build_actions(parent: Container, run_link: RunLink, refresh: Callable) -> void:
 	var rows := HFlowContainer.new()
 	rows.add_theme_constant_override(&"h_separation", 8)
 	rows.add_theme_constant_override(&"v_separation", 8)
 	parent.add_child(rows)
 
-	var clean_state := "on" if _find_clean_view(ship.get_tree()) != null else "off"
-	_add_action(rows, "Clean view: %s" % clean_state, _toggle_clean_view.bind(ship.get_tree()), refresh)
-	_add_action(rows, "Refuel & restock", run_link.refill_for_testing, refresh)
-	_add_action(rows, "Repair all", run_link.ship_damage.repair_all, refresh)
-	_add_action(rows, "Empty cargo rooms", run_link.ship_rooms.empty_cargo, refresh)
+	var in_field := run_link != null
+	var ship: Node = run_link.ship_rooms.get_parent() if in_field else null
+	var none := Callable() # Greyed-out buttons never call it
 
-	if run_link.ship_rooms.has_ore_bin():
-		_add_action(rows, "+%d ore in bins" % ORE_FILL_CELLS, _fill_ore_bins.bind(run_link.ship_rooms), refresh)
+	var clean_state := "on" if in_field and _find_clean_view(ship.get_tree()) != null else "off"
+	_add_action(rows, "Clean view: %s" % clean_state, _toggle_clean_view.bind(ship.get_tree()) if in_field else none, refresh, in_field)
+	_add_action(rows, "Refuel & restock", run_link.refill_for_testing if in_field else none, refresh, in_field)
+	_add_action(rows, "Repair all", run_link.ship_damage.repair_all if in_field else none, refresh, in_field)
+	_add_action(rows, "Empty cargo rooms", run_link.ship_rooms.empty_cargo if in_field else none, refresh, in_field)
 
-	var hangar := ship.get_node_or_null(^"Hangar") as Hangar
+	if not in_field or run_link.ship_rooms.has_ore_bin():
+		_add_action(rows, "+%d ore in bins" % ORE_FILL_CELLS, _fill_ore_bins.bind(run_link.ship_rooms) if in_field else none, refresh, in_field)
 
-	if hangar != null:
-		_add_action(rows, "Eject hold", func() -> void: hangar.clear_hold(), refresh)
+	var hangar: Hangar = ship.get_node_or_null(^"Hangar") as Hangar if in_field else null
+
+	if not in_field or hangar != null:
+		_add_action(rows, "Eject hold", (func() -> void: hangar.clear_hold()) if in_field else none, refresh, in_field)
 
 	_add_action(rows, "+10,000 cr", GameState.earn.bind(10000), refresh)
-	_add_action(rows, "Spawn wreck", _spawn_wreck.bind(ship), refresh)
-	_add_action(rows, "Promo giant: platinum heart", _spawn_platinum_giant.bind(ship), refresh)
+	_add_action(rows, "Spawn wreck", _spawn_wreck.bind(ship), refresh, in_field)
+	_add_action(rows, "Promo wreck: breaching lance", _spawn_lance_wreck.bind(ship), refresh, in_field)
+	_add_action(rows, "Promo giant: platinum heart", _spawn_platinum_giant.bind(ship), refresh, in_field)
 
 	for kind: StringName in EncounterDirector.KINDS:
-		_add_action(rows, "Encounter: %s" % String(kind).capitalize(), _start_encounter.bind(ship, kind), refresh)
+		_add_action(rows, "Encounter: %s" % String(kind).capitalize(), _start_encounter.bind(ship, kind), refresh, in_field)
 
 	for gas in CellMaterials.GASES:
 		var gas_name := CellMaterials.get_material(gas).display_name
-		_add_action(rows, "Gas rock: %s" % gas_name, _spawn_gas_rock.bind(ship, gas), refresh)
+		_add_action(rows, "Gas rock: %s" % gas_name, _spawn_gas_rock.bind(ship, gas), refresh, in_field)
 
 
 # No HUD, no mouse look (clean_view.gd). Off again on the next press, or when the scene changes.
@@ -152,6 +181,85 @@ static func _spawn_wreck(ship: Node) -> void:
 	WreckSalvage.spawn(parent, local, hull, rolls.randi(), rolls.randf())
 
 
+# For promotional shots: a lit wreck (every part on board) 450 px ahead of the ship, with a whole
+# breaching lance on one of its mounts, in LANCE_WRECK_MIN_CONDITION condition or better.
+# A wreck's modules come from its seed (WreckSalvage._name_modules), so this tries seeds until one
+# gives a lance: the wreck itself is an ordinary one, saved and reloaded like any other.
+static func _spawn_lance_wreck(ship: Node) -> void:
+	var found := _find_lance_wreck()
+
+	if found.is_empty():
+		push_warning("Dev menu: no wreck seed with a breaching lance (not in this edition?)")
+		return
+
+	var salvage: WreckSalvage = found.salvage
+	var body := ship as Node2D
+	var field := AsteroidField.find(ship.get_tree())
+	var parent: Node = field if field != null else ship.get_parent()
+	var at := body.global_position + body.global_transform.x.normalized() * 450.0
+
+	if field != null:
+		at = field.find_clear_spot(at, 200.0)
+
+	var rolls := RandomNumberGenerator.new()
+	rolls.randomize()
+	var rock := salvage.make_body(found.cells)
+	rock.position = (parent as Node2D).to_local(at) if parent is Node2D else at
+	rock.rotation = rolls.randf_range(-PI, PI)
+	rock.angular_velocity = rolls.randf_range(-0.02, 0.02) # Slower than a field wreck: easier to frame
+	parent.add_child(rock)
+	salvage.set_adrift(rock, rolls)
+	print("Dev menu: breaching lance wreck, hull %s, seed %d, lance at %d%%" % [salvage.hull_id, salvage.wreck_seed, roundi(salvage.get_part_condition(found.part) * 100.0)])
+
+
+# { "salvage": WreckSalvage, "cells", "part": the lance's part } for a lit wreck whose lance is in
+# good condition, any hull with a baked template. Empty if none turns up.
+static func _find_lance_wreck() -> Dictionary:
+	var hulls: Array[StringName] = []
+
+	for hull in Edition.get_hulls(GameState.ECONOMY):
+		if WreckTemplate.load_for(hull.id) != null:
+			hulls.append(hull.id)
+
+	hulls.shuffle()
+
+	for hull_id in hulls:
+		var template := WreckTemplate.load_for(hull_id)
+
+		for i in LANCE_WRECK_SEED_TRIES:
+			var probe := WreckSalvage.new() # Names its modules from the seed alone: no cells built yet
+			probe.template = template
+			probe.hull_id = hull_id
+			probe.wreck_seed = randi()
+			var part := _find_lance_part(probe)
+
+			if part < 0:
+				continue
+
+			var made := WreckSalvage.create(hull_id, probe.wreck_seed, WreckSalvage.Condition.LIT, LANCE_WRECK_RICHNESS)
+
+			if made.is_empty():
+				break
+
+			var salvage: WreckSalvage = made.salvage
+
+			if salvage.get_part_condition(part) >= LANCE_WRECK_MIN_CONDITION:
+				return { "salvage": salvage, "cells": made.cells, "part": part }
+
+	return {}
+
+
+# The part that was a breaching lance, or -1.
+static func _find_lance_part(salvage: WreckSalvage) -> int:
+	for part in salvage.template.get_part_count():
+		var info := salvage.get_module_info(part)
+
+		if info.kind == ModuleCatalog.Kind.HARDPOINT and info.type == HardpointWeapon.Type.BREACHING_LANCE:
+			return part
+
+	return -1
+
+
 # A rock 450 px ahead of the ship, sure to hold pockets of this gas (AsteroidBlueprint._place_gas_pockets).
 # The pockets stay hidden, as in the field: a scanner or the hiss finds them.
 static func _spawn_gas_rock(ship: Node, gas: int) -> void:
@@ -219,13 +327,82 @@ static func _spawn_platinum_giant(ship: Node) -> void:
 	print("Dev menu: promo giant at %s, %d px from the ship" % [at.round(), roundi(at.distance_to(body.global_position))])
 
 
-static func _add_action(parent: Container, text: String, action: Callable, refresh: Callable) -> void:
+# `enabled` false: greyed out, for a command that needs the ship in the field.
+static func _add_action(parent: Container, text: String, action: Callable, refresh: Callable, enabled: bool = true) -> void:
 	var button := HubStyle.button(text, HubStyle.COMPACT_BUTTON_SIZE)
+	parent.add_child(button)
+
+	if not enabled:
+		button.disabled = true
+		button.tooltip_text = "In the field only"
+		return
+
 	button.pressed.connect(func() -> void:
 		action.call()
 		refresh.call()
 	)
-	parent.add_child(button)
+
+
+# --- Station locker
+# Adds any material the exchange deals in (CellMaterials.EXCHANGE) to the station: ore, ice, gas,
+# products and salvage to storage, in units; gems to the specimen locker, in stones of
+# GEM_STONE_CELLS gem cells. In the field, like everything on this page, it's undone if the sortie
+# is quit (GameState.cancel_run) and kept once the ship docks. At the station it's saved at once.
+
+
+static func _build_locker(parent: Container, refresh: Callable) -> void:
+	parent.add_child(_heading("Station locker"))
+
+	var line := PanelContainer.new()
+	line.add_theme_stylebox_override(&"panel", HubStyle.row(3))
+	parent.add_child(line)
+
+	var items := HBoxContainer.new()
+	items.add_theme_constant_override(&"separation", 8)
+	line.add_child(items)
+
+	var picker := _make_picker()
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	for id in CellMaterials.EXCHANGE:
+		picker.add_item(CellMaterials.get_material(id).display_name, id)
+
+	picker.select(maxi(picker.get_item_index(_locker_state.id), 0))
+	picker.item_selected.connect(func(index: int) -> void: _locker_state.id = picker.get_item_id(index))
+	items.add_child(picker)
+
+	var amount := SpinBox.new()
+	amount.min_value = 1.0
+	amount.max_value = LOCKER_MAX_AMOUNT
+	amount.value = _locker_state.amount
+	amount.custom_minimum_size.x = 110.0
+	amount.tooltip_text = "Units. Gems: stones of %d to %d cells" % [GEM_STONE_CELLS.x, GEM_STONE_CELLS.y]
+	amount.get_line_edit().add_theme_font_size_override(&"font_size", HubStyle.COMPACT_BUTTON_SIZE)
+	amount.value_changed.connect(func(value: float) -> void: _locker_state.amount = roundi(value))
+	items.add_child(amount)
+
+	var add := HubStyle.button("Add", HubStyle.COMPACT_BUTTON_SIZE)
+	add.pressed.connect(func() -> void:
+		amount.apply() # A number typed without Enter counts too
+		_add_to_locker(_locker_state.id, _locker_state.amount)
+		refresh.call()
+	)
+	items.add_child(add)
+
+
+static func _add_to_locker(id: int, amount: int) -> void:
+	var material_name := CellMaterials.get_material(id).display_name
+
+	if CellMaterials.is_gem(id):
+		for i in amount:
+			GameState.gems.append(Vector2i(id, randi_range(GEM_STONE_CELLS.x, GEM_STONE_CELLS.y)))
+
+		print("Dev menu: %d %s stones added to the specimen locker" % [amount, material_name])
+	else:
+		GameState.storage[id] = GameState.get_stored(id) + amount
+		print("Dev menu: %d u of %s added to storage (%d u now)" % [amount, material_name, roundi(GameState.get_stored(id))])
+
+	GameState.storage_changed.emit()
 
 
 # --- Modules
@@ -363,13 +540,7 @@ static func _add_picker(list: Container, text: String, kind: int, current: int, 
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	items.add_child(name_label)
 
-	var picker := OptionButton.new()
-	picker.custom_minimum_size = Vector2(PICKER_WIDTH, 28.0)
-	picker.add_theme_font_size_override(&"font_size", HubStyle.COMPACT_BUTTON_SIZE)
-	picker.add_theme_stylebox_override(&"normal", HubStyle.box(Color.TRANSPARENT, HubStyle.FAINT_LINE, 1, 6))
-	picker.add_theme_stylebox_override(&"hover", HubStyle.box(Color(HubStyle.LINE, 0.1), HubStyle.LINE, 1, 6))
-	picker.add_theme_stylebox_override(&"pressed", HubStyle.box(Color(HubStyle.LINE, 0.2), HubStyle.LINE, 1, 6))
-	picker.add_theme_stylebox_override(&"focus", StyleBoxEmpty.new())
+	var picker := _make_picker()
 
 	if allow_empty:
 		picker.add_item("Empty", EMPTY_ID)
@@ -383,3 +554,14 @@ static func _add_picker(list: Container, text: String, kind: int, current: int, 
 		refresh.call()
 	)
 	items.add_child(picker)
+
+
+static func _make_picker() -> OptionButton:
+	var picker := OptionButton.new()
+	picker.custom_minimum_size = Vector2(PICKER_WIDTH, 28.0)
+	picker.add_theme_font_size_override(&"font_size", HubStyle.COMPACT_BUTTON_SIZE)
+	picker.add_theme_stylebox_override(&"normal", HubStyle.box(Color.TRANSPARENT, HubStyle.FAINT_LINE, 1, 6))
+	picker.add_theme_stylebox_override(&"hover", HubStyle.box(Color(HubStyle.LINE, 0.1), HubStyle.LINE, 1, 6))
+	picker.add_theme_stylebox_override(&"pressed", HubStyle.box(Color(HubStyle.LINE, 0.2), HubStyle.LINE, 1, 6))
+	picker.add_theme_stylebox_override(&"focus", StyleBoxEmpty.new())
+	return picker

@@ -49,7 +49,7 @@ const DOOR_PATH_STARBOARD: NodePath = ^"StarboardDoor"
 @export_group("Wear")
 @export var heavy_rock_mass: float = 150.0
 @export var heavy_impact_speed: float = 160.0
-@export var hits_to_buckle: int = 12
+@export var hits_to_buckle: int = 24 # Doubled from 12 on Dec. 12, 2026
 @export var hit_shake: float = 0.3
 
 @export_group("Look")
